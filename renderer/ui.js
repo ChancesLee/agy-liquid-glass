@@ -9,6 +9,7 @@
   const THEME_STORAGE_KEY = 'aglg.themeMode';
   const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
+  const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const USD_TO_CNY = 6.7;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -68,6 +69,21 @@
     } catch {}
   }
 
+  function readStoredSmoothStreaming() {
+    try {
+      const v = localStorage.getItem(SMOOTH_STREAMING_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredSmoothStreaming(enabled) {
+    try {
+      localStorage.setItem(SMOOTH_STREAMING_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
   function readStoredLocalizeHostUi() {
     try {
       const v = localStorage.getItem(I18N_STORAGE_KEY);
@@ -92,6 +108,7 @@
       enabled: true,
       glassThemeEnabled: true,
       layoutRefinementEnabled: readStoredLayoutRefinement(),
+      smoothStreamingEnabled: readStoredSmoothStreaming(),
       localizeHostUi: readStoredLocalizeHostUi(),
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
@@ -156,7 +173,9 @@
     runningProjects: {},
     runningProjectsJson: '{}',
     runningProjectsRpcUnsupported: false,
-    pendingSend: null,
+    pendingSends: [],
+    trackedQueuedItems: [],
+    lastFocusedComposer: null,
     activeSendFlight: null,
     activeFileMenu: null,
     activeFallbackDrawer: null,
@@ -332,11 +351,13 @@
     const pluginEnabled = Boolean(state.settings.enabled);
     const glassOn = Boolean(pluginEnabled && state.settings.glassThemeEnabled && hostCss.trim());
     const layoutOn = Boolean(pluginEnabled && state.settings.layoutRefinementEnabled);
+    const smoothStreamOn = Boolean(pluginEnabled && state.settings.smoothStreamingEnabled);
 
     upsertStyleTag(STYLE_ID, hostCss, glassOn);
     upsertStyleTag(WIDGET_STYLE_ID, widgetsCss, Boolean(pluginEnabled && widgetsCss.trim()));
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
+    document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
     document.documentElement.dataset.aglgColorMode = resolveColorMode();
 
     if (pluginEnabled) {
@@ -347,6 +368,7 @@
     }
     syncThemeQuickButton();
     if (typeof refreshAllOrbThemes === 'function') refreshAllOrbThemes();
+    if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
   }
 
   function setThemeMode(mode) {
@@ -403,6 +425,18 @@
     void callHost('settings.set', { layoutRefinementEnabled: clean }).catch(() => {});
   }
 
+  function setSmoothStreaming(enabled) {
+    const clean = Boolean(enabled);
+    state.settings.smoothStreamingEnabled = clean;
+    writeStoredSmoothStreaming(clean);
+    syncStyleTags();
+    if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
+    if (state.dashboardOpen && state.activeTab === 'settings') {
+      renderDashboardViewportOnly();
+    }
+    void callHost('settings.set', { smoothStreamingEnabled: clean }).catch(() => {});
+  }
+
   function setMacAutoRelaunch(enabled) {
     const clean = Boolean(enabled);
     state.settings.macAutoRelaunch = clean;
@@ -429,6 +463,7 @@
     if (state.disposed || !nextSettings) return;
     const prevThemeMode = state.settings.themeMode;
     const prevLayoutRefinement = state.settings.layoutRefinementEnabled;
+    const prevSmoothStreaming = state.settings.smoothStreamingEnabled;
     const prevLocalizeHostUi = state.settings.localizeHostUi;
     const prevMacAutoRelaunch = state.settings.macAutoRelaunch;
     const prevOrbs = {
@@ -444,6 +479,9 @@
     if (nextSettings.layoutRefinementEnabled === undefined) {
       state.settings.layoutRefinementEnabled = prevLayoutRefinement;
     }
+    if (nextSettings.smoothStreamingEnabled === undefined) {
+      state.settings.smoothStreamingEnabled = prevSmoothStreaming;
+    }
     if (nextSettings.localizeHostUi === undefined) {
       state.settings.localizeHostUi = prevLocalizeHostUi;
     }
@@ -456,6 +494,7 @@
     if (!nextSettings.orbsMode) state.settings.orbsMode = prevOrbs.orbsMode;
     syncStyleTags();
     syncI18nState();
+    if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
     scheduleMount();
     if (state.dashboardOpen) renderDashboard();
   };
@@ -2326,6 +2365,472 @@
     return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
   }
 
+  // ---------------------------------------------------------------------------
+  // Smooth Streaming Controller (damped auto-follow + zero-reflow block fade-in)
+  // ---------------------------------------------------------------------------
+  const RESPONSE_MD_SELECTOR = '[data-testid="planner-response-text"], [data-markdown-root]';
+  const STREAM_FADE_TAGS = new Set([
+    'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    'BLOCKQUOTE', 'PRE', 'TR', 'HR', 'DT', 'DD', 'TABLE', 'FIGCAPTION'
+  ]);
+  const smoothStream = {
+    scroller: null,
+    cleanupScroller: null,
+    resizeObserver: null,
+    rafId: 0,
+    lastFrameTs: 0,
+    internalWrite: false,
+    followLocked: false,
+    targetScrollTop: 0,
+    userScrollUntil: 0,
+    pointerDown: false,
+    lastStreamMutationTs: 0,
+    lastConvId: '',
+    convSwitchedAt: 0,
+    seenMarkdownRoots: new WeakSet(),
+    fadeTimers: new Set(),
+    nativeGet: null,
+    nativeSet: null
+  };
+
+  function isInsideResponseMarkdown(node) {
+    const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+    return Boolean(elNode?.closest?.(RESPONSE_MD_SELECTOR));
+  }
+
+  function isSmoothStreamingActive() {
+    return Boolean(
+      !state.disposed
+      && state.settings.enabled
+      && state.settings.smoothStreamingEnabled
+      && !isReducedMotion()
+    );
+  }
+
+  function isHostGeneratingNow() {
+    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) return true;
+    return (performance.now() - smoothStream.lastStreamMutationTs) < 1600;
+  }
+
+  function getActiveMainScroller() {
+    return document.querySelector('[data-main-content-body="true"] .overflow-y-auto.md-table-bleed')
+      || document.querySelector('[data-main-content-body="true"] .overflow-y-auto');
+  }
+
+  function getCurrentScrollerTop(scroller) {
+    if (!scroller) return 0;
+    if (smoothStream.nativeGet) {
+      return Number(smoothStream.nativeGet.call(scroller)) || 0;
+    }
+    return Number(scroller.scrollTop) || 0;
+  }
+
+  function setRawScrollerTop(scroller, value) {
+    if (!scroller) return;
+    smoothStream.internalWrite = true;
+    try {
+      if (smoothStream.nativeSet) smoothStream.nativeSet.call(scroller, value);
+      else scroller.scrollTop = value;
+    } finally {
+      smoothStream.internalWrite = false;
+    }
+  }
+
+  function stopSmoothScrollRaf(clearFollow = true) {
+    if (smoothStream.rafId) {
+      cancelAnimationFrame(smoothStream.rafId);
+      smoothStream.rafId = 0;
+    }
+    smoothStream.lastFrameTs = 0;
+    if (clearFollow) {
+      smoothStream.followLocked = false;
+      if (smoothStream.scroller?.dataset?.aglgStreamFollow) {
+        delete smoothStream.scroller.dataset.aglgStreamFollow;
+      }
+    }
+  }
+
+  function tickSmoothScroll(now) {
+    smoothStream.rafId = 0;
+    const scroller = smoothStream.scroller;
+    if (
+      !scroller
+      || !scroller.isConnected
+      || !isSmoothStreamingActive()
+      || smoothStream.pointerDown
+      || now <= smoothStream.userScrollUntil
+    ) {
+      stopSmoothScrollRaf(true);
+      return;
+    }
+    const dt = smoothStream.lastFrameTs ? Math.min(48, Math.max(4, now - smoothStream.lastFrameTs)) : 16;
+    smoothStream.lastFrameTs = now;
+
+    const cur = getCurrentScrollerTop(scroller);
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    if (smoothStream.followLocked) {
+      smoothStream.targetScrollTop = maxScroll;
+    }
+    const remaining = smoothStream.targetScrollTop - cur;
+    if (remaining <= 0.6) {
+      if (remaining > 0.05) {
+        setRawScrollerTop(scroller, smoothStream.targetScrollTop);
+      }
+      smoothStream.lastFrameTs = 0;
+      if (!isHostGeneratingNow()) {
+        smoothStream.followLocked = false;
+        delete scroller.dataset.aglgStreamFollow;
+      }
+      return;
+    }
+
+    const tau = remaining > 140 ? 40 : 58;
+    const step = remaining * (1 - Math.exp(-dt / tau));
+    setRawScrollerTop(scroller, cur + step);
+    smoothStream.rafId = requestAnimationFrame(tickSmoothScroll);
+  }
+
+  function startSmoothScrollRaf() {
+    if (smoothStream.rafId || !smoothStream.scroller) return;
+    smoothStream.lastFrameTs = 0;
+    smoothStream.rafId = requestAnimationFrame(tickSmoothScroll);
+  }
+
+  function shouldSmoothFollowTarget(scroller, rawTarget) {
+    const target = Number(rawTarget);
+    if (!Number.isFinite(target) || !isSmoothStreamingActive()) return false;
+    const now = performance.now();
+    if (smoothStream.pointerDown || now <= smoothStream.userScrollUntil) return false;
+    if ((now - smoothStream.convSwitchedAt) <= 600) return false;
+    if (!isHostGeneratingNow()) return false;
+
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const clampedTarget = Math.max(0, Math.min(maxScroll, target));
+    const currentTop = getCurrentScrollerTop(scroller);
+    const delta = clampedTarget - currentTop;
+    const nearBottomBefore = (maxScroll - currentTop) <= Math.max(220, scroller.clientHeight * 0.45);
+    const targetNearBottom = (maxScroll - clampedTarget) <= 48;
+    const maxStepJump = Math.max(480, scroller.clientHeight * 0.75);
+
+    return (nearBottomBefore || smoothStream.followLocked)
+      && targetNearBottom
+      && (delta > 1.5 || (smoothStream.followLocked && delta >= 0))
+      && delta < maxStepJump;
+  }
+
+  function detachSmoothScroller() {
+    stopSmoothScrollRaf(true);
+    smoothStream.resizeObserver?.disconnect();
+    smoothStream.resizeObserver = null;
+    if (smoothStream.cleanupScroller) {
+      try { smoothStream.cleanupScroller(); } catch {}
+      smoothStream.cleanupScroller = null;
+    }
+    smoothStream.scroller = null;
+    smoothStream.pointerDown = false;
+    smoothStream.userScrollUntil = 0;
+  }
+
+  function attachSmoothScroller(scroller) {
+    const protoDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+      || Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop');
+    if (!protoDesc || typeof protoDesc.get !== 'function' || typeof protoDesc.set !== 'function') {
+      return;
+    }
+
+    const nativeGet = protoDesc.get;
+    const nativeSet = protoDesc.set;
+    smoothStream.nativeGet = nativeGet;
+    smoothStream.nativeSet = nativeSet;
+    smoothStream.scroller = scroller;
+
+    const hadOwnScrollTop = Object.prototype.hasOwnProperty.call(scroller, 'scrollTop');
+    const prevOwnScrollTopDesc = hadOwnScrollTop ? Object.getOwnPropertyDescriptor(scroller, 'scrollTop') : null;
+    const hadOwnScrollTo = Object.prototype.hasOwnProperty.call(scroller, 'scrollTo');
+    const prevOwnScrollToDesc = hadOwnScrollTo ? Object.getOwnPropertyDescriptor(scroller, 'scrollTo') : null;
+    const origScrollTo = scroller.scrollTo;
+
+    const engageFollow = targetVal => {
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const clamped = Math.max(0, Math.min(maxScroll, Number(targetVal) || 0));
+      smoothStream.targetScrollTop = smoothStream.followLocked
+        ? Math.max(smoothStream.targetScrollTop, clamped)
+        : clamped;
+      smoothStream.followLocked = true;
+      scroller.dataset.aglgStreamFollow = '1';
+      startSmoothScrollRaf();
+    };
+
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      enumerable: protoDesc.enumerable ?? false,
+      get() {
+        return nativeGet.call(this);
+      },
+      set(val) {
+        if (smoothStream.internalWrite) {
+          nativeSet.call(this, val);
+          return;
+        }
+        if (shouldSmoothFollowTarget(scroller, val)) {
+          engageFollow(val);
+          return;
+        }
+        stopSmoothScrollRaf(true);
+        setRawScrollerTop(scroller, val);
+      }
+    });
+
+    scroller.scrollTo = function patchedScrollTo(xOrOpts, y) {
+      if (typeof xOrOpts === 'object' && xOrOpts !== null) {
+        const leftOk = xOrOpts.left === undefined || xOrOpts.left === scroller.scrollLeft;
+        if (xOrOpts.behavior !== 'instant' && xOrOpts.top !== undefined && leftOk && shouldSmoothFollowTarget(scroller, xOrOpts.top)) {
+          engageFollow(xOrOpts.top);
+          return;
+        }
+        stopSmoothScrollRaf(true);
+        return origScrollTo.apply(this, arguments);
+      }
+      if (typeof y === 'number' && (xOrOpts === scroller.scrollLeft || xOrOpts === 0) && shouldSmoothFollowTarget(scroller, y)) {
+        engageFollow(y);
+        return;
+      }
+      stopSmoothScrollRaf(true);
+      return origScrollTo.apply(this, arguments);
+    };
+
+    const syncFollowReleaseAtBottom = () => {
+      if (smoothStream.pointerDown) return;
+      const dist = scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight;
+      if (dist <= 36) {
+        smoothStream.userScrollUntil = 0;
+      }
+    };
+
+    const onWheel = e => {
+      if (e.deltaY < 0) {
+        smoothStream.userScrollUntil = performance.now() + 400;
+        stopSmoothScrollRaf(true);
+      } else if (e.deltaY > 0) {
+        syncFollowReleaseAtBottom();
+      }
+    };
+
+    const onTouchStart = () => {
+      smoothStream.pointerDown = true;
+      smoothStream.userScrollUntil = performance.now() + 400;
+      stopSmoothScrollRaf(true);
+    };
+
+    const onTouchMove = () => {
+      smoothStream.userScrollUntil = performance.now() + 400;
+      stopSmoothScrollRaf(true);
+    };
+
+    const onPointerDown = e => {
+      smoothStream.pointerDown = true;
+      if (e.offsetX >= scroller.clientWidth - 18) {
+        smoothStream.userScrollUntil = performance.now() + 400;
+        stopSmoothScrollRaf(true);
+      }
+    };
+
+    const onPointerUp = () => {
+      smoothStream.pointerDown = false;
+      syncFollowReleaseAtBottom();
+    };
+
+    const onKeyDown = e => {
+      if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) return;
+      const target = e.target;
+      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
+      if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+        smoothStream.userScrollUntil = performance.now() + 400;
+        stopSmoothScrollRaf(true);
+      }
+    };
+
+    const onDocClickScrollBtn = e => {
+      const btn = e.target?.closest?.('.agy-scroll-bottom, [data-main-content-body="true"] button.agy-button-custom.rounded-full');
+      if (!btn) return;
+      smoothStream.userScrollUntil = 0;
+      smoothStream.pointerDown = false;
+      stopSmoothScrollRaf(true);
+    };
+
+    scroller.addEventListener('wheel', onWheel, { passive: true });
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: true });
+    scroller.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerUp, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('click', onDocClickScrollBtn, true);
+
+    if (typeof ResizeObserver === 'function') {
+      const observeTarget = scroller.firstElementChild || scroller;
+      const ro = new ResizeObserver(() => {
+        if (
+          !smoothStream.followLocked
+          || !isSmoothStreamingActive()
+          || !isHostGeneratingNow()
+          || smoothStream.pointerDown
+          || performance.now() <= smoothStream.userScrollUntil
+        ) {
+          return;
+        }
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (maxScroll > getCurrentScrollerTop(scroller) + 1) {
+          smoothStream.targetScrollTop = maxScroll;
+          scroller.dataset.aglgStreamFollow = '1';
+          startSmoothScrollRaf();
+        }
+      });
+      ro.observe(observeTarget);
+      smoothStream.resizeObserver = ro;
+    }
+
+    smoothStream.cleanupScroller = () => {
+      scroller.removeEventListener('wheel', onWheel);
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('click', onDocClickScrollBtn, true);
+      delete scroller.dataset.aglgStreamFollow;
+      if (hadOwnScrollTop && prevOwnScrollTopDesc) {
+        Object.defineProperty(scroller, 'scrollTop', prevOwnScrollTopDesc);
+      } else {
+        delete scroller.scrollTop;
+      }
+      if (hadOwnScrollTo && prevOwnScrollToDesc) {
+        Object.defineProperty(scroller, 'scrollTo', prevOwnScrollToDesc);
+      } else {
+        delete scroller.scrollTo;
+      }
+    };
+  }
+
+  function mountSmoothScroller() {
+    if (!isSmoothStreamingActive()) {
+      detachSmoothScroller();
+      return;
+    }
+    const activeConvId = document.querySelector('[data-aglg-root="composer"]')?.dataset?.convId || '';
+    const scroller = getActiveMainScroller();
+    const convChanged = activeConvId !== smoothStream.lastConvId;
+    if (convChanged || scroller !== smoothStream.scroller) {
+      smoothStream.lastConvId = activeConvId;
+      smoothStream.convSwitchedAt = performance.now();
+      stopSmoothScrollRaf(true);
+    }
+    if (!scroller) {
+      if (smoothStream.scroller) detachSmoothScroller();
+      return;
+    }
+    if (scroller === smoothStream.scroller) return;
+    detachSmoothScroller();
+    attachSmoothScroller(scroller);
+  }
+
+  function syncSmoothStreamingState() {
+    if (!isSmoothStreamingActive()) {
+      disposeSmoothStreaming();
+      return;
+    }
+    mountSmoothScroller();
+  }
+
+  function disposeSmoothStreaming() {
+    detachSmoothScroller();
+    for (const timer of smoothStream.fadeTimers) {
+      clearTimeout(timer);
+    }
+    smoothStream.fadeTimers.clear();
+    for (const elNode of document.querySelectorAll('.aglg-stream-in')) {
+      elNode.classList.remove('aglg-stream-in');
+    }
+  }
+
+  function handleResponseMarkdownMutations(records) {
+    const now = performance.now();
+    smoothStream.lastStreamMutationTs = now;
+
+    if (
+      smoothStream.followLocked
+      && smoothStream.scroller
+      && isSmoothStreamingActive()
+      && !smoothStream.pointerDown
+      && now > smoothStream.userScrollUntil
+    ) {
+      const maxScroll = Math.max(0, smoothStream.scroller.scrollHeight - smoothStream.scroller.clientHeight);
+      if (maxScroll > getCurrentScrollerTop(smoothStream.scroller) + 1) {
+        smoothStream.targetScrollTop = maxScroll;
+        smoothStream.scroller.dataset.aglgStreamFollow = '1';
+        startSmoothScrollRaf();
+      }
+    }
+
+    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 600 || !isHostGeneratingNow()) {
+      return;
+    }
+
+    const rawCandidates = [];
+    for (const rec of records) {
+      const mdRoot = rec.target?.nodeType === 1
+        ? rec.target.closest?.(RESPONSE_MD_SELECTOR)
+        : rec.target?.parentElement?.closest?.(RESPONSE_MD_SELECTOR);
+      if (mdRoot && !smoothStream.seenMarkdownRoots.has(mdRoot)) {
+        smoothStream.seenMarkdownRoots.add(mdRoot);
+        if (mdRoot.children.length > 8) continue;
+      }
+      for (const node of rec.addedNodes || []) {
+        if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+        if (STREAM_FADE_TAGS.has(node.tagName) || node.classList?.contains('md-code-surface')) {
+          rawCandidates.push(node);
+        } else if (node.children.length > 0 && node.children.length <= 6) {
+          for (const child of node.children) {
+            if (STREAM_FADE_TAGS.has(child.tagName) || child.classList?.contains('md-code-surface')) {
+              rawCandidates.push(child);
+            }
+          }
+        }
+      }
+    }
+
+    if (!rawCandidates.length) return;
+    const candidateSet = new Set(rawCandidates);
+    const targets = [];
+    for (const node of rawCandidates) {
+      if (!node.isConnected || node.classList.contains('aglg-stream-in')) continue;
+      if (node.parentElement?.closest?.('.aglg-stream-in')) continue;
+      let covered = false;
+      for (let p = node.parentElement; p; p = p.parentElement) {
+        if (candidateSet.has(p)) { covered = true; break; }
+      }
+      if (!covered) targets.push(node);
+    }
+
+    if (targets.length === 0 || targets.length > 14) return;
+    for (const target of targets.slice(0, 10)) {
+      target.classList.add('aglg-stream-in');
+      let cleaned = false;
+      const clean = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearTimeout(timer);
+        smoothStream.fadeTimers.delete(timer);
+        target.removeEventListener('animationend', clean);
+        target.classList.remove('aglg-stream-in');
+      };
+      const timer = setTimeout(clean, 260);
+      smoothStream.fadeTimers.add(timer);
+      target.addEventListener('animationend', clean, { once: true });
+    }
+  }
+
   function measureComposerTextRect(editable, composerEl) {
     const host = editable || composerEl;
     const hostRect = host.getBoundingClientRect();
@@ -2376,16 +2881,139 @@
     return clone;
   }
 
-  function capturePendingSend(composerEl) {
+  function normalizeFlightText(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+
+  function readEditableText(editable) {
+    if (!editable) return '';
+    if (editable.value !== undefined) return String(editable.value);
+    return String(editable.textContent || '');
+  }
+
+  function readActionLabelText(elNode) {
+    if (!elNode || elNode.nodeType !== 1) return [];
+    const out = [];
+    const origText = typeof globalThis.__aglgI18n?.originalText === 'function'
+      ? globalThis.__aglgI18n.originalText(elNode)
+      : '';
+    const candidates = [
+      origText,
+      elNode.textContent,
+      elNode.getAttribute?.('aria-label'),
+      elNode.getAttribute?.('data-agy-original-aria-label'),
+      elNode.getAttribute?.('title'),
+      elNode.getAttribute?.('data-agy-original-title')
+    ];
+    for (const raw of candidates) {
+      const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (cleaned) out.push(cleaned);
+    }
+    return out;
+  }
+
+  function stripShortcutSuffix(label) {
+    return String(label || '')
+      .replace(/(?:\s*(?:↵|⏎|⌘↵|⌃↵|⌥↵|⇧↵|(?:cmd|ctrl|alt|opt|shift|enter|return|\+|⌘|⌃|⌥|⇧)+\s*(?:enter|return|↵)))\s*$/i, '')
+      .trim();
+  }
+
+  function classifySendTrigger(elNode, { inComposer = false, inMenu = false } = {}) {
+    if (!elNode || elNode.nodeType !== 1 || elNode.closest?.('[data-aglg-root]')) return null;
+    if (elNode.matches?.('[data-testid="input-cancel-button"], .agy-stop-button, [data-testid="model-selector-trigger"], [data-testid="voice-start-button"], [data-testid="voice-live-pill"]')) {
+      return null;
+    }
+    const testId = String(elNode.getAttribute?.('data-testid') || '');
+    const labels = readActionLabelText(elNode);
+    const excludeRe = /\b(?:cancel|stop|select\s+model|with\s+enter|shortcut|pin|setting)\b|取消|停止|请选择模型|快捷键|置顶|设置/i;
+    for (const lbl of labels) {
+      if (excludeRe.test(lbl)) return null;
+    }
+
+    if (/queue/i.test(testId) && !/cancel|delete|remove|edit|clear/i.test(testId)) {
+      return 'queue';
+    }
+    for (const lbl of labels) {
+      if (/^(?:queue(?:\s+message)?|add\s+to\s+queue|排队发送|加入队列|排队)$/i.test(stripShortcutSuffix(lbl))) {
+        return 'queue';
+      }
+    }
+
+    if (/send[-_]?now|send[-_]?immediately|interrupt[-_]?send|steer/i.test(testId)) {
+      return 'immediate';
+    }
+    for (const lbl of labels) {
+      if (/^(?:send\s+(?:now|immediately)|interrupt\s*(?:and|&)\s*send|立即发送|立刻发送|中断并发送)$/i.test(stripShortcutSuffix(lbl))) {
+        return 'immediate';
+      }
+    }
+
+    if (inComposer || inMenu) {
+      if (inComposer && elNode.matches?.('[data-testid="send-button"], .agy-send-button, button[type="submit"]')) {
+        return 'send';
+      }
+      for (const lbl of labels) {
+        if (/^(?:send(?:\s+(?:message|reply|and\s+regenerate))?|发送消息|发送回复|发送并重新生成|发送)$/i.test(stripShortcutSuffix(lbl))) {
+          return 'send';
+        }
+      }
+    }
+    return null;
+  }
+
+  function pushPendingSend(entry) {
+    if (!entry) return;
+    const list = state.pendingSends;
+    const last = list[list.length - 1];
+    if (
+      last
+      && (entry.ts - last.ts) < 280
+      && last.sourceKind === entry.sourceKind
+      && last.textSnippet === entry.textSnippet
+      && last.hasAttachment === entry.hasAttachment
+    ) {
+      Object.assign(last, entry);
+      return;
+    }
+    list.push(entry);
+    while (list.length > 8) list.shift();
+  }
+
+  function resolveActiveComposer() {
+    const composers = [...document.querySelectorAll('.surface-composer')];
+    const hasContent = comp => {
+      if (!comp?.isConnected) return false;
+      const editable = comp.querySelector('[contenteditable="true"], textarea');
+      if (normalizeFlightText(readEditableText(editable))) return true;
+      return Boolean(comp.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    };
+    if (state.lastFocusedComposer && hasContent(state.lastFocusedComposer)) {
+      return state.lastFocusedComposer;
+    }
+    const nonEmpty = composers.find(hasContent);
+    if (nonEmpty) return nonEmpty;
+    if (state.lastFocusedComposer?.isConnected) return state.lastFocusedComposer;
+    return composers[0] || null;
+  }
+
+  function capturePendingSend(composerEl, mode = 'send') {
     if (!state.settings.enabled || isReducedMotion() || !composerEl) return;
     const editable = composerEl.querySelector('[contenteditable="true"], textarea');
-    const textSnippet = (editable?.textContent || '').trim().slice(0, 80);
+    const rawText = readEditableText(editable);
+    const textSnippet = normalizeFlightText(rawText);
     const hasAttachment = Boolean(composerEl.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
     if (!textSnippet && !hasAttachment) return;
     const targetEl = editable || composerEl;
     const cs = getComputedStyle(targetEl);
-    state.pendingSend = {
-      ts: performance.now(),
+    const now = performance.now();
+    pushPendingSend({
+      ts: now,
+      expiresAt: now + 6000,
+      mode,
+      sourceKind: 'composer',
+      composerEl,
+      editableEl: editable || null,
+      initialEditableText: textSnippet,
       composerRect: composerEl.getBoundingClientRect(),
       inputRect: targetEl.getBoundingClientRect(),
       textRect: measureComposerTextRect(editable, composerEl),
@@ -2398,76 +3026,322 @@
       },
       textSnippet,
       hasAttachment
-    };
+    });
   }
 
-  function animateSentMessageBubble(bubble, pending) {
-    if (!bubble || !pending || isReducedMotion()) return;
+  function extractCardMessageText(cardEl) {
+    if (!cardEl) return '';
+    try {
+      const walker = document.createTreeWalker(cardEl, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest('button, [role="button"], [data-aglg-root]')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const parts = [];
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.textContent) parts.push(node.textContent);
+      }
+      return normalizeFlightText(parts.join(' '));
+    } catch {
+      return normalizeFlightText(cardEl.textContent || '');
+    }
+  }
+
+  function measureCardTextRect(cardEl) {
+    const fallback = measureComposerTextRect(null, cardEl);
+    if (!cardEl) return fallback;
+    try {
+      const walker = document.createTreeWalker(cardEl, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest('button, [role="button"], [data-aglg-root]')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return node.textContent && node.textContent.trim().length > 0
+            ? NodeFilter.FILTER_ACCEPT
+            : NodeFilter.FILTER_SKIP;
+        }
+      });
+      let firstText = null;
+      let lastText = null;
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!firstText) firstText = node;
+        lastText = node;
+      }
+      if (firstText && lastText) {
+        const range = document.createRange();
+        range.setStart(firstText, 0);
+        range.setEnd(lastText, lastText.textContent.length);
+        const r = range.getBoundingClientRect();
+        if (r && r.width > 0 && r.height > 0) {
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
+      }
+    } catch {}
+    return fallback;
+  }
+
+  function capturePendingFromQueueCard(cardEl, mode = 'immediate', cachedItem = null) {
+    if (!state.settings.enabled || isReducedMotion()) return;
+    const isLive = Boolean(cardEl?.isConnected);
+    const cardRect = isLive ? cardEl.getBoundingClientRect() : cachedItem?.lastRect;
+    if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return;
+    const textSnippet = cachedItem?.textSnippet || (isLive ? extractCardMessageText(cardEl) : '');
+    const hasAttachment = cachedItem?.hasAttachment ?? Boolean(isLive && cardEl.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    if (!textSnippet && !hasAttachment) return;
+    const textRect = isLive ? measureCardTextRect(cardEl) : (cachedItem?.lastTextRect || cardRect);
+    const cs = isLive ? getComputedStyle(cardEl) : null;
+    const fontStyle = cachedItem?.fontStyle || (cs ? {
+      fontSize: cs.fontSize,
+      lineHeight: cs.lineHeight,
+      fontWeight: cs.fontWeight,
+      fontFamily: cs.fontFamily,
+      color: cs.color
+    } : null);
+    const now = performance.now();
+    pushPendingSend({
+      ts: now,
+      expiresAt: now + 5000,
+      mode,
+      sourceKind: 'queue-card',
+      sourceCardEl: cardEl || cachedItem?.el || null,
+      composerRect: cardRect,
+      inputRect: cardRect,
+      textRect,
+      fontStyle,
+      textSnippet,
+      hasAttachment
+    });
+  }
+
+  function findQueueCardForButton(btn) {
+    if (!btn || btn.nodeType !== 1) return null;
+    if (btn.closest('[data-testid="user-input-step"], [role="menu"], [role="listbox"], .agy-composer-footer, [contenteditable="true"], textarea, [data-aglg-root]')) {
+      return null;
+    }
+    let cur = btn.parentElement;
+    for (let depth = 0; cur && depth < 6; depth += 1, cur = cur.parentElement) {
+      if (cur.matches('.surface-composer, .surface-composer-card, [data-main-content-body="true"], [data-testid="conversation-view"], [data-testid="agent-response"], body, html')) {
+        break;
+      }
+      if (cur.querySelector('[contenteditable="true"], textarea, .surface-composer-card')) {
+        break;
+      }
+      const rect = cur.getBoundingClientRect();
+      if (rect.width >= 60 && rect.height >= 22 && rect.height <= 260) {
+        const text = extractCardMessageText(cur);
+        const hasAtt = Boolean(cur.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+        if (text || hasAtt) return cur;
+      }
+    }
+    return null;
+  }
+
+  function refreshTrackedQueuedItemRects() {
+    if (!state.trackedQueuedItems.length) return;
+    const now = performance.now();
+    state.trackedQueuedItems = state.trackedQueuedItems.filter(item => {
+      if (!item?.el || (now - item.ts) > 15 * 60_000) return false;
+      if (item.el.isConnected) {
+        const rect = item.el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          item.lastRect = rect;
+          item.lastTextRect = measureCardTextRect(item.el);
+        }
+      }
+      return true;
+    });
+  }
+
+  function findQueuedCardCandidate(addedNodes, pending) {
+    if (!pending || pending.sourceKind !== 'composer') return null;
+    const snippet = pending.textSnippet || '';
+    if (snippet.length < 2) return null;
+    if (pending.editableEl?.isConnected) {
+      const curEditable = normalizeFlightText(readEditableText(pending.editableEl));
+      if (curEditable === pending.initialEditableText) return null;
+    }
+    const probe = snippet.slice(0, 28);
+    const trackedEls = new Set(state.trackedQueuedItems.map(i => i.el));
+    const skipAncestors = '[data-testid="user-input-step"], [data-testid="agent-response"], [data-testid="planner-response-text"], [data-markdown-root], [contenteditable="true"], textarea, [role="menu"], [role="listbox"], [role="dialog"], div.bg-sidebar, [data-aglg-root]';
+
+    let best = null;
+    let bestArea = Infinity;
+    const consider = node => {
+      if (!node || node.nodeType !== 1 || !node.isConnected) return;
+      if (trackedEls.has(node) || node.closest(skipAncestors)) return;
+      if (node.querySelector('[contenteditable="true"], textarea, .surface-composer-card')) return;
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 60 || rect.height < 22 || rect.height > 260) return;
+      const cardText = extractCardMessageText(node);
+      if (!cardText || !cardText.includes(probe)) return;
+      const area = rect.width * rect.height;
+      if (area < bestArea) {
+        best = node;
+        bestArea = area;
+      }
+    };
+
+    for (const root of addedNodes) {
+      if (!root || root.nodeType !== 1 || !root.isConnected) continue;
+      if (root.closest(skipAncestors)) continue;
+      consider(root);
+      if (root.querySelectorAll) {
+        const children = root.querySelectorAll('div, li, article, section');
+        if (children.length <= 48) {
+          for (const child of children) consider(child);
+        }
+      }
+    }
+    return best;
+  }
+
+  function collectUserStepFooterNodes(stepEl, bubble) {
+    if (!stepEl || !bubble) return [];
+    const seen = new Set();
+    let cur = bubble;
+    while (cur && cur !== stepEl) {
+      for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {
+        if (!sib.contains(bubble)) seen.add(sib);
+      }
+      cur = cur.parentElement;
+    }
+    const actionsEl = stepEl.querySelector('[data-testid="user-message-actions"]');
+    if (actionsEl) {
+      let covered = false;
+      for (const n of seen) {
+        if (n === actionsEl || n.contains(actionsEl)) {
+          covered = true;
+          break;
+        }
+      }
+      if (!covered) seen.add(actionsEl);
+    }
+    return [...seen];
+  }
+
+  function animateMessageFlight(targetEl, pending, { isBubble = true } = {}) {
+    if (!targetEl || !pending || isReducedMotion()) return;
     if (state.activeSendFlight) {
-      state.activeSendFlight.finish();
+      state.activeSendFlight.finish(false);
     }
 
-    bubble.dataset.aglgFlying = '1';
+    const stepEl = isBubble ? targetEl.closest('[data-testid="user-input-step"]') : null;
+    targetEl.dataset.aglgFlying = '1';
+    if (stepEl) stepEl.dataset.aglgFlyingStep = '1';
     let finished = false;
     let rafId = 0;
     let flightEl = null;
 
-    const finish = () => {
+    const finish = (landed = false) => {
       if (finished) return;
       finished = true;
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      if (bubble.isConnected) {
-        delete bubble.dataset.aglgFlying;
+      if (targetEl.isConnected) {
+        delete targetEl.dataset.aglgFlying;
+      }
+      if (stepEl?.isConnected) {
+        delete stepEl.dataset.aglgFlyingStep;
       }
       flightEl?.remove();
       flightEl = null;
       if (state.activeSendFlight?.finish === finish) {
         state.activeSendFlight = null;
       }
+      if (isBubble && landed && !state.disposed && stepEl?.isConnected && !isReducedMotion()) {
+        for (const node of collectUserStepFooterNodes(stepEl, targetEl)) {
+          if (typeof node.animate === 'function') {
+            node.animate([
+              { opacity: 0 },
+              { opacity: 1 }
+            ], {
+              duration: 160,
+              easing: 'ease-out',
+              fill: 'backwards'
+            });
+          }
+        }
+      }
     };
 
     state.activeSendFlight = { finish };
 
     rafId = requestAnimationFrame(() => {
-      if (finished || state.disposed || !bubble.isConnected) {
-        finish();
+      if (finished || state.disposed || !targetEl.isConnected) {
+        finish(false);
         return;
       }
 
-      const bRect = bubble.getBoundingClientRect();
+      const bRect = targetEl.getBoundingClientRect();
       if (
         bRect.width <= 0
         || bRect.height <= 0
         || bRect.bottom < -40
         || bRect.top > window.innerHeight + 40
       ) {
-        finish();
+        finish(false);
         return;
       }
 
-      const contentHost = bubble.querySelector('[data-testid="user-message-content"]');
-      const textNodeHost = contentHost?.firstElementChild || contentHost || bubble;
-      const tRect = textNodeHost.getBoundingClientRect();
-      const padX = Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : 12;
-      const padY = Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : 8;
+      const bStyle = getComputedStyle(targetEl);
+      const contentHost = isBubble ? targetEl.querySelector('[data-testid="user-message-content"]') : null;
+      const tRect = isBubble
+        ? (contentHost?.firstElementChild || contentHost || targetEl).getBoundingClientRect()
+        : measureCardTextRect(targetEl);
+      const padLeft = isBubble
+        ? (Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : 12)
+        : (parseFloat(bStyle.paddingLeft) || 0);
+      const padTop = isBubble
+        ? (Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : 8)
+        : (parseFloat(bStyle.paddingTop) || 0);
+      const padRight = isBubble
+        ? Math.max(0, bRect.right - tRect.right)
+        : (parseFloat(bStyle.paddingRight) || 0);
+      const padBottom = isBubble
+        ? Math.max(0, bRect.bottom - tRect.bottom)
+        : (parseFloat(bStyle.paddingBottom) || 0);
 
-      const originLeft = (pending.textRect?.left ?? pending.inputRect.left) - padX;
-      const originTop = (pending.textRect?.top ?? pending.inputRect.top) - padY;
+      const textOffsetX = Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : padLeft;
+      const textOffsetY = Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : padTop;
+      const originLeft = (pending.textRect?.left ?? pending.inputRect.left) - textOffsetX;
+      const originTop = (pending.textRect?.top ?? pending.inputRect.top) - textOffsetY;
       const dist = Math.hypot(bRect.left - originLeft, bRect.top - originTop);
-      const duration = Math.max(320, Math.min(480, Math.round(270 + dist * 0.28)));
+      const duration = isBubble
+        ? Math.max(320, Math.min(480, Math.round(270 + dist * 0.28)))
+        : Math.max(220, Math.min(360, Math.round(190 + dist * 0.25)));
 
-      const bStyle = getComputedStyle(bubble);
+      const beforeStyle = getComputedStyle(targetEl, '::before');
+      const useBeforeGlass = Boolean(
+        beforeStyle
+        && beforeStyle.content
+        && beforeStyle.content !== 'none'
+        && (
+          beforeStyle.backgroundImage !== 'none'
+          || (beforeStyle.backdropFilter && beforeStyle.backdropFilter !== 'none')
+          || (beforeStyle.backgroundColor && beforeStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && beforeStyle.backgroundColor !== 'transparent')
+        )
+      );
+      const glassSrc = useBeforeGlass ? beforeStyle : bStyle;
+      const combinedShadow = [bStyle.boxShadow, useBeforeGlass ? beforeStyle.boxShadow : '']
+        .filter(s => s && s !== 'none')
+        .join(', ') || 'none';
       const bgEl = el('div', {
         className: 'aglg-send-flight-bg',
         style: {
           borderRadius: bStyle.borderRadius,
-          background: bStyle.background,
-          boxShadow: bStyle.boxShadow,
-          backdropFilter: bStyle.backdropFilter,
-          WebkitBackdropFilter: bStyle.webkitBackdropFilter || bStyle.backdropFilter,
+          background: glassSrc.background,
+          boxShadow: combinedShadow,
+          backdropFilter: glassSrc.backdropFilter,
+          WebkitBackdropFilter: glassSrc.webkitBackdropFilter || glassSrc.backdropFilter,
           opacity: '0',
           transform: 'scale(0.93)'
         }
@@ -2476,10 +3350,10 @@
       const bodyEl = el('div', {
         className: 'aglg-send-flight-body',
         style: {
-          paddingTop: `${padY.toFixed(1)}px`,
-          paddingRight: `${Math.max(0, bRect.right - tRect.right).toFixed(1)}px`,
-          paddingBottom: `${Math.max(0, bRect.bottom - tRect.bottom).toFixed(1)}px`,
-          paddingLeft: `${padX.toFixed(1)}px`,
+          paddingTop: `${padTop.toFixed(1)}px`,
+          paddingRight: `${padRight.toFixed(1)}px`,
+          paddingBottom: `${padBottom.toFixed(1)}px`,
+          paddingLeft: `${padLeft.toFixed(1)}px`,
           fontSize: pending.fontStyle?.fontSize || bStyle.fontSize,
           lineHeight: bStyle.lineHeight,
           fontWeight: bStyle.fontWeight,
@@ -2489,18 +3363,33 @@
       });
 
       const extraNodes = [];
-      for (const child of bubble.children) {
+      for (const child of targetEl.children) {
         const cloned = sanitizeFlightClone(child);
-        if (child === contentHost) {
-          bodyEl.append(cloned);
+        if (isBubble) {
+          if (child === contentHost) {
+            bodyEl.append(cloned);
+          } else {
+            cloned.style.opacity = '0';
+            extraNodes.push(cloned);
+            bodyEl.append(cloned);
+          }
         } else {
-          cloned.style.opacity = '0';
-          extraNodes.push(cloned);
+          const isButtonOnly = child.matches?.('button, [role="button"]')
+            || (Boolean(child.querySelector?.('button, [role="button"]')) && !extractCardMessageText(child));
+          if (isButtonOnly) {
+            cloned.style.opacity = '0';
+            extraNodes.push(cloned);
+          } else {
+            for (const btnNode of cloned.querySelectorAll?.('button, [role="button"]') || []) {
+              btnNode.style.opacity = '0';
+              extraNodes.push(btnNode);
+            }
+          }
           bodyEl.append(cloned);
         }
       }
-      if (!bubble.children.length) {
-        bodyEl.textContent = bubble.textContent || pending.textSnippet || '';
+      if (!targetEl.children.length) {
+        bodyEl.textContent = targetEl.textContent || pending.textSnippet || '';
       }
 
       flightEl = el('div', {
@@ -2515,30 +3404,17 @@
       }, bgEl, bodyEl);
       document.body.append(flightEl);
 
-      const actionsEl = bubble.closest('[data-testid="user-input-step"]')?.querySelector('[data-testid="user-message-actions"]');
-      if (actionsEl && typeof actionsEl.animate === 'function') {
-        actionsEl.animate([
-          { opacity: 0 },
-          { opacity: 1 }
-        ], {
-          duration: 200,
-          delay: Math.round(duration * 0.78),
-          easing: 'ease-out',
-          fill: 'backwards'
-        });
-      }
-
       const startTime = performance.now();
       const tick = now => {
-        if (finished || state.disposed || !bubble.isConnected) {
-          finish();
+        if (finished || state.disposed || !targetEl.isConnected) {
+          finish(false);
           return;
         }
         const u = Math.min(1, (now - startTime) / duration);
         const easeY = 1 - Math.pow(1 - u, 3.4);
         const easeX = 1 - Math.pow(1 - u, 2.55);
 
-        const curDest = bubble.getBoundingClientRect();
+        const curDest = targetEl.getBoundingClientRect();
         if (curDest.width > 0 && curDest.height > 0) {
           flightEl.style.width = `${curDest.width.toFixed(2)}px`;
           flightEl.style.height = `${curDest.height.toFixed(2)}px`;
@@ -2565,7 +3441,7 @@
         }
 
         if (u >= 1) {
-          finish();
+          finish(true);
           return;
         }
         rafId = requestAnimationFrame(tick);
@@ -2573,6 +3449,10 @@
 
       rafId = requestAnimationFrame(tick);
     });
+  }
+
+  function animateSentMessageBubble(bubble, pending) {
+    return animateMessageFlight(bubble, pending, { isBubble: true });
   }
 
   function findSidebarEl() {
@@ -3882,6 +4762,12 @@
           )
         ),
         el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label' }, '流式输出顺滑防抖'),
+          el('div', { className: 'aglg-setting-control' },
+            switchControl(s.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
+          )
+        ),
+        el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '币种'),
           el('div', { className: 'aglg-setting-control' },
             el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '币种' },
@@ -4697,6 +5583,11 @@
       return Boolean(elNode?.closest?.(pluginExcluded));
     };
 
+    const inResponseMarkdown = node => {
+      const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+      return Boolean(elNode?.closest?.(responseBody));
+    };
+
     const observerOpts = {
       childList: true,
       subtree: true,
@@ -4711,6 +5602,22 @@
       const added = new Set();
       for (const record of records) {
         if (inPluginRoot(record.target)) continue;
+        if (record.type === 'childList' && inResponseMarkdown(record.target)) {
+          for (const node of record.addedNodes || []) {
+            if (inPluginRoot(node)) continue;
+            if (node.nodeType === 3 && !translatedSubtrees.has(node)) continue;
+            if (node.nodeType === 1) {
+              const tag = String(node.tagName || '').toUpperCase();
+              const isPlainProse = proseNoMenuTags.has(tag) || tag === 'CODE' || tag === 'PRE';
+              if (isPlainProse && !translatedSubtrees.has(node) && !node.matches?.(`${nativeMenuPopup},${menuRoles}`)) {
+                continue;
+              }
+            }
+            added.add(node);
+          }
+          if (record.removedNodes?.length) removedAny = true;
+          continue;
+        }
         for (const node of record.addedNodes || []) {
           if (!inPluginRoot(node)) added.add(node);
         }
@@ -4728,6 +5635,7 @@
         const target = record.target;
         if (inPluginRoot(target)) continue;
         if (record.type === 'characterData') {
+          if (inResponseMarkdown(target) && !originals.has(target)) continue;
           if (added.has(target) || coveredByAncestor(target) || originals.get(target)?.last === target.nodeValue) continue;
           textNode(target);
         } else if (record.type === 'attributes') {
@@ -5458,6 +6366,8 @@
     mountComposerCapsules();
     mountSidebarEntry();
     mountSidebarScrollState();
+    mountSmoothScroller();
+    refreshTrackedQueuedItemRects();
     mountThinkingOrbs();
     mountSmoothCarets();
     mountSettingsEnhancements();
@@ -5518,9 +6428,30 @@
         }
       }
     }
-    const sendBtn = e.target?.closest?.('.surface-composer [data-testid="send-button"], .surface-composer button[type="submit"]');
-    if (sendBtn) {
-      capturePendingSend(sendBtn.closest('.surface-composer'));
+    const composerBtn = e.target?.closest?.('.surface-composer button, .surface-composer [role="button"]');
+    if (composerBtn) {
+      const mode = classifySendTrigger(composerBtn, { inComposer: true });
+      if (mode) {
+        capturePendingSend(composerBtn.closest('.surface-composer'), mode);
+      }
+    } else {
+      const menuBtn = e.target?.closest?.('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"], [data-testid*="menu"] button');
+      if (menuBtn) {
+        const mode = classifySendTrigger(menuBtn, { inMenu: true });
+        if (mode) {
+          capturePendingSend(resolveActiveComposer(), mode);
+        }
+      } else {
+        const actionBtn = e.target?.closest?.('button, [role="button"]');
+        if (actionBtn && classifySendTrigger(actionBtn) === 'immediate') {
+          const cardEl = findQueueCardForButton(actionBtn);
+          if (cardEl) {
+            capturePendingFromQueueCard(cardEl, 'immediate');
+          } else {
+            capturePendingSend(resolveActiveComposer(), 'immediate');
+          }
+        }
+      }
     }
     if (e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
@@ -5533,6 +6464,15 @@
   };
   document.addEventListener('click', onDocClick, true);
   cleanupFns.push(() => document.removeEventListener('click', onDocClick, true));
+
+  const onFocusIn = e => {
+    const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
+    if (editable) {
+      state.lastFocusedComposer = editable.closest('.surface-composer');
+    }
+  };
+  document.addEventListener('focusin', onFocusIn, true);
+  cleanupFns.push(() => document.removeEventListener('focusin', onFocusIn, true));
 
   const onDocContextMenu = e => {
     if (!state.settings.enabled) return;
@@ -5560,10 +6500,12 @@
       else if (state.activePopover) closePopover();
       else if (state.activeFallbackDrawer) closeFallbackDrawer();
       else if (state.dashboardOpen) closeDashboard();
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229) {
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
       if (editable) {
-        capturePendingSend(editable.closest('.surface-composer'));
+        const composerEl = editable.closest('.surface-composer');
+        state.lastFocusedComposer = composerEl;
+        capturePendingSend(composerEl, (e.metaKey || e.ctrlKey || e.altKey) ? 'immediate' : 'send');
       }
     } else if ((e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
@@ -5581,31 +6523,75 @@
     closeDropdown();
     if (state.activePopover) positionPopover(state.activePopover.el, state.activePopover.anchorEl);
     if (state.dashboardOpen) syncSidebarOffset();
+    refreshTrackedQueuedItemRects();
     const active = document.activeElement;
     if (active && caretEntries.has(active)) scheduleSmoothCaret(active);
   };
   window.addEventListener('resize', onResize);
   cleanupFns.push(() => window.removeEventListener('resize', onResize));
 
+  function clearStaleFlyingAttrs() {
+    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
+      delete node.dataset.aglgFlying;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-flying-step]')) {
+      delete node.dataset.aglgFlyingStep;
+    }
+  }
+
+  function matchPendingForBubble(bubble, isLastBubble) {
+    const list = state.pendingSends;
+    if (!list.length || !bubble) return null;
+    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
+    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const snippet = p.textSnippet || '';
+      if (snippet.length >= 2 && bubbleSnippet) {
+        const prefix = snippet.slice(0, Math.min(28, snippet.length));
+        const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+        if (bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix)) {
+          list.splice(i, 1);
+          return p;
+        }
+      }
+    }
+
+    if (!bubbleSnippet && bubbleHasAtt) {
+      const idx = list.findIndex(p => !p.textSnippet && p.hasAttachment);
+      if (idx >= 0) return list.splice(idx, 1)[0];
+    }
+
+    if (isLastBubble && list.length === 1) {
+      const only = list[0];
+      if (!only.textSnippet || !bubbleSnippet || bubbleSnippet.includes(only.textSnippet.slice(0, 12))) {
+        list.shift();
+        return only;
+      }
+    }
+    return null;
+  }
+
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
     let needDialogSync = false;
     let needOrbsSync = false;
     let needScheduleMount = false;
-    const watchSendBubble = Boolean(state.pendingSend && (performance.now() - state.pendingSend.ts) < 2200);
-    if (state.pendingSend && !watchSendBubble) {
-      state.pendingSend = null;
-    state.activeSendFlight?.finish?.();
-    state.activeSendFlight = null;
-    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
-      delete node.dataset.aglgFlying;
-    }
+    const nowPerf = performance.now();
+    state.pendingSends = state.pendingSends.filter(p => p && nowPerf < p.expiresAt);
+    if (!state.pendingSends.length && !state.activeSendFlight) {
+      clearStaleFlyingAttrs();
     }
     const addedUserBubbles = [];
+    const addedNonBubbleNodes = [];
+    let hasRemovedNodes = false;
     const orbWatchSelector = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
     let needFilePreviewSync = false;
+    const responseMarkdownRecords = [];
     for (const rec of records) {
       if (rec.type === 'attributes') {
+        if (rec.attributeName === 'class' && isInsideResponseMarkdown(rec.target)) continue;
         if (rec.attributeName === 'data-status') {
           needOrbsSync = true;
           needScheduleMount = true;
@@ -5619,7 +6605,12 @@
         }
         continue;
       }
+      if (rec.type === 'childList' && isInsideResponseMarkdown(rec.target)) {
+        responseMarkdownRecords.push(rec);
+        continue;
+      }
       needScheduleMount = true;
+      if (rec.removedNodes?.length) hasRemovedNodes = true;
       if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-side-panel-body="true"]') && !rec.target.closest?.('[data-aglg-root]')) {
         needFilePreviewSync = true;
       }
@@ -5634,34 +6625,86 @@
         if (node.matches?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]') || node.querySelector?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]')) {
           needFilePreviewSync = true;
         }
-        if (watchSendBubble) {
+        let matchedBubble = false;
+        if (state.pendingSends.length || state.trackedQueuedItems.length) {
           if (node.matches?.('[data-testid="user-message-bubble"]')) {
             addedUserBubbles.push(node);
+            matchedBubble = true;
           } else if (node.querySelectorAll) {
-            for (const bubble of node.querySelectorAll('[data-testid="user-message-bubble"]')) {
-              addedUserBubbles.push(bubble);
+            const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
+            if (innerBubbles.length) {
+              for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
+              matchedBubble = true;
             }
+          }
+          if (!matchedBubble) {
+            addedNonBubbleNodes.push(node);
           }
         }
       }
     }
-    if (watchSendBubble && addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
-      const candidate = addedUserBubbles[addedUserBubbles.length - 1];
-      const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
-      const isLastBubble = allBubbles[allBubbles.length - 1] === candidate;
-      const snippet = state.pendingSend?.textSnippet || '';
-      const matchesSnippet = snippet && (candidate.textContent || '').trim().includes(snippet.slice(0, 24));
-      if (isLastBubble || matchesSnippet) {
-        const pending = state.pendingSend;
-        state.pendingSend = null;
-    state.activeSendFlight?.finish?.();
-    state.activeSendFlight = null;
-    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
-      delete node.dataset.aglgFlying;
+
+    if (hasRemovedNodes && state.trackedQueuedItems.length > 0) {
+      const remaining = [];
+      for (const item of state.trackedQueuedItems) {
+        if (item.el.isConnected) {
+          remaining.push(item);
+          continue;
+        }
+        const rect = item.lastRect;
+        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom >= -40 && rect.top <= window.innerHeight + 40) {
+          const alreadyPending = state.pendingSends.some(p =>
+            p.sourceCardEl === item.el
+            || (p.sourceKind === 'queue-card' && (nowPerf - p.ts) < 500 && p.textSnippet === item.textSnippet && p.hasAttachment === item.hasAttachment)
+          );
+          if (!alreadyPending) {
+            capturePendingFromQueueCard(null, 'dequeue', item);
+          }
+        }
+      }
+      state.trackedQueuedItems = remaining;
     }
-        animateSentMessageBubble(candidate, pending);
+
+    if (state.pendingSends.length > 0 && addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
+      const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
+      const lastGlobalBubble = allBubbles[allBubbles.length - 1];
+      for (const candidate of addedUserBubbles) {
+        const pending = matchPendingForBubble(candidate, candidate === lastGlobalBubble);
+        if (pending) {
+          state.activeSendFlight?.finish?.(false);
+          state.activeSendFlight = null;
+          clearStaleFlyingAttrs();
+          animateSentMessageBubble(candidate, pending);
+        }
       }
     }
+
+    if (addedNonBubbleNodes.length > 0 && state.pendingSends.some(p => p.sourceKind === 'composer')) {
+      for (let i = 0; i < state.pendingSends.length; i++) {
+        const pending = state.pendingSends[i];
+        if (pending.sourceKind !== 'composer') continue;
+        const cardEl = findQueuedCardCandidate(addedNonBubbleNodes, pending);
+        if (!cardEl) continue;
+        state.pendingSends.splice(i, 1);
+        i -= 1;
+        const cardRect = cardEl.getBoundingClientRect();
+        state.trackedQueuedItems.push({
+          el: cardEl,
+          textSnippet: pending.textSnippet || extractCardMessageText(cardEl),
+          hasAttachment: pending.hasAttachment,
+          fontStyle: pending.fontStyle,
+          lastRect: cardRect,
+          lastTextRect: measureCardTextRect(cardEl),
+          ts: nowPerf
+        });
+        while (state.trackedQueuedItems.length > 12) state.trackedQueuedItems.shift();
+        state.activeSendFlight?.finish?.(false);
+        state.activeSendFlight = null;
+        clearStaleFlyingAttrs();
+        animateMessageFlight(cardEl, pending, { isBubble: false });
+      }
+    }
+    if (responseMarkdownRecords.length > 0) handleResponseMarkdownMutations(responseMarkdownRecords);
     if (needDialogSync) mountSettingsEnhancements();
     if (needOrbsSync) mountThinkingOrbs();
     if (needFilePreviewSync) mountSidePanelFilePreviews();
@@ -5748,15 +6791,16 @@
     sidebarScrollCleanup?.();
     sidebarScrollCleanup = null;
     observedSidebarScroller = null;
+    disposeSmoothStreaming();
     for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
       delete scroller.dataset.aglgScrolled;
     }
-    state.pendingSend = null;
-    state.activeSendFlight?.finish?.();
+    state.pendingSends = [];
+    state.trackedQueuedItems = [];
+    state.lastFocusedComposer = null;
+    state.activeSendFlight?.finish?.(false);
     state.activeSendFlight = null;
-    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
-      delete node.dataset.aglgFlying;
-    }
+    clearStaleFlyingAttrs();
     closeFileMenu();
     closeFallbackDrawer();
     if (state.toastTimer) {
@@ -5790,6 +6834,7 @@
     document.getElementById(WIDGET_STYLE_ID)?.remove();
     delete document.documentElement.dataset.aglgGlass;
     delete document.documentElement.dataset.aglgLayout;
+    delete document.documentElement.dataset.aglgSmoothStream;
     delete document.documentElement.dataset.aglgColorMode;
     delete document.documentElement.dataset.aglgDashboard;
     delete document.documentElement.dataset.aglgOrbsChat;
