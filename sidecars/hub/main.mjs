@@ -21,6 +21,7 @@ import { createPricingCache } from '../../lib/pricing.mjs';
 import { createSettingsStore, defaultDataDir, migrateLegacyDataDir } from '../../lib/settings.mjs';
 import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
 import {
+  copyLocalFileToClipboard,
   prepareFileDownload,
   previewLocalFile,
   readFileTextForCopy,
@@ -298,6 +299,9 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'file.reveal') {
     return revealLocalFile(params.uri);
+  }
+  if (method === 'file.copy') {
+    return copyLocalFileToClipboard(params.uri, params.mode || 'file');
   }
   throw new Error(`Unknown RPC method: ${method}`);
 }
