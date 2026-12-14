@@ -8,8 +8,9 @@ import {
   listCdpTargets,
   readDebugPort
 } from '../../lib/cdp.mjs';
-import { getAppDataDir } from '../../lib/database.mjs';
-import { createSettingsStore } from '../../lib/settings.mjs';
+import { getAppDataDir, getRunningProjects } from '../../lib/database.mjs';
+import { createPricingCache } from '../../lib/pricing.mjs';
+import { createSettingsStore, defaultDataDir } from '../../lib/settings.mjs';
 import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -18,6 +19,7 @@ const THEME_CSS_PATH = join(PLUGIN_ROOT, 'renderer', 'theme.css');
 const RENDERER_UI_PATH = join(PLUGIN_ROOT, 'renderer', 'ui.js');
 
 const settingsStore = createSettingsStore();
+const pricingCache = createPricingCache(defaultDataDir());
 const appDataDir = getAppDataDir();
 
 const hubClients = new Map(); // targetId -> { client, scriptId }
@@ -27,6 +29,7 @@ let cachedThemeCss = '';
 let cachedThemeMtime = 0;
 let cachedUiJs = '';
 let cachedUiMtime = 0;
+let lastRunningProjectsJson = '';
 let polling = false;
 let stopping = false;
 
@@ -71,16 +74,22 @@ function buildSwarmCssExpression(css, enabled, intensity) {
   })();`;
 }
 
-function handleRpcMethod(method, params = {}) {
+async function handleRpcMethod(method, params = {}) {
   const currentSettings = settingsStore.get();
 
   if (method === 'telemetry.conversation') {
     return getConversationTelemetry(appDataDir, params.conversationId || '', currentSettings);
   }
+  if (method === 'telemetry.runningProjects') {
+    return getRunningProjects(appDataDir);
+  }
   if (method === 'telemetry.dashboard') {
     return getDashboardTelemetry(appDataDir, {
       range: params.range || 'weeklyQuota',
-      settings: currentSettings
+      settings: currentSettings,
+      weeklyStartMs: params.weeklyStartMs ?? null,
+      weeklyPoolStarts: params.weeklyPoolStarts ?? null,
+      livePricing: pricingCache.get()
     });
   }
   if (method === 'settings.get') {
@@ -105,6 +114,9 @@ function handleRpcMethod(method, params = {}) {
   if (method === 'pricing.reset') {
     return settingsStore.set({ customPricing: {} });
   }
+  if (method === 'pricing.refresh') {
+    return pricingCache.refresh();
+  }
   throw new Error(`Unknown RPC method: ${method}`);
 }
 
@@ -119,6 +131,13 @@ async function broadcastSettingsAndCss(settingsObj) {
   const swarmExpr = buildSwarmCssExpression(css, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity);
   for (const entry of swarmClients.values()) {
     void entry.client.send('Runtime.evaluate', { expression: swarmExpr }).catch(() => {});
+  }
+}
+
+async function broadcastRunningProjects(payload) {
+  const expr = `globalThis.__aglgApplyRunningProjects?.(${JSON.stringify(payload)});`;
+  for (const entry of hubClients.values()) {
+    void entry.client.send('Runtime.evaluate', { expression: expr }).catch(() => {});
   }
 }
 
@@ -139,7 +158,7 @@ async function attachHubTarget(target) {
     }
     const { id, method, params: rpcParams } = payload;
     try {
-      const result = handleRpcMethod(method, rpcParams || {});
+      const result = await handleRpcMethod(method, rpcParams || {});
       await client.send('Runtime.evaluate', {
         expression: `globalThis.__aglgResolve?.(${JSON.stringify(id)}, ${JSON.stringify(result)}, null);`
       });
@@ -156,7 +175,8 @@ async function attachHubTarget(target) {
 
   const { css, ui } = getAssets();
   const s = settingsStore.get();
-  const initBundle = `${ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});`;
+  const running = getRunningProjects(appDataDir);
+  const initBundle = `${ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${JSON.stringify(running)});`;
 
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: initBundle }).catch(() => null);
   await client.send('Runtime.evaluate', { expression: initBundle });
@@ -188,9 +208,11 @@ async function pollOnce() {
   try {
     const assets = getAssets();
     const s = settingsStore.get();
+    const runningPayload = getRunningProjects(appDataDir);
+    const runningJson = JSON.stringify(runningPayload);
     if (assets.cssChanged || assets.uiChanged) {
       if (assets.uiChanged) {
-        const initBundle = `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});`;
+        const initBundle = `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${runningJson});`;
         for (const entry of hubClients.values()) {
           void entry.client.send('Runtime.evaluate', { expression: initBundle }).catch(() => {});
         }
@@ -227,6 +249,15 @@ async function pollOnce() {
           console.error('[agy-liquid-glass] swarm attach error:', err.message);
         });
       }
+    }
+
+    if (hubClients.size > 0) {
+      if (runningJson !== lastRunningProjectsJson) {
+        lastRunningProjectsJson = runningJson;
+        await broadcastRunningProjects(runningPayload);
+      }
+    } else {
+      lastRunningProjectsJson = '';
     }
   } finally {
     polling = false;
