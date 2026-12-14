@@ -660,7 +660,7 @@ body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
 }
 
 /* Keep backdrop-filter on ::before for menus/listboxes without isolation/opacity delay so glass renders on frame 1 */
-[role="menu"],
+[role="menu"]:not(.aglg-file-menu),
 [role="listbox"]:not(.aglg-dropdown-menu) {
   isolation: auto !important;
   transition: none !important;
@@ -677,7 +677,7 @@ body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
   color: var(--studio-ink-body) !important;
 }
 
-[role="menu"].animate-slideIn,
+[role="menu"]:not(.aglg-file-menu).animate-slideIn,
 [role="listbox"]:not(.aglg-dropdown-menu).animate-slideIn,
 [data-testid="context-menu-popup"],
 [data-testid="context-menu-submenu-popup"],
@@ -687,17 +687,17 @@ body[data-agy-theme] .agy-overlay.animate-slideIn:has(> [role="listbox"]) {
   animation: none !important;
 }
 
-:is([role="menu"], [role="listbox"]:not(.aglg-dropdown-menu), [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"], body[data-agy-theme] .agy-overlay:has(> [role="menu"]), body[data-agy-theme] .agy-overlay:has(> [role="listbox"]))[data-starting-style] {
+:is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"], body[data-agy-theme] .agy-overlay:has(> [role="menu"]), body[data-agy-theme] .agy-overlay:has(> [role="listbox"]))[data-starting-style] {
   opacity: 1 !important;
   transform: none !important;
 }
 
-[role="menu"]:not(.fixed):not(.absolute),
+[role="menu"]:not(.aglg-file-menu):not(.fixed):not(.absolute),
 [role="listbox"]:not(.aglg-dropdown-menu):not(.fixed):not(.absolute) {
   position: relative !important;
 }
 
-[role="menu"] > :not(.fixed):not(.absolute):not([style*="position: fixed"]):not([style*="position: absolute"]),
+[role="menu"]:not(.aglg-file-menu) > :not(.fixed):not(.absolute):not([style*="position: fixed"]):not([style*="position: absolute"]),
 [role="listbox"]:not(.aglg-dropdown-menu) > :not(.fixed):not(.absolute):not([style*="position: fixed"]):not([style*="position: absolute"]) {
   position: relative;
   z-index: 1;
@@ -710,7 +710,7 @@ body[data-agy-theme] .agy-overlay.animate-slideIn:has(> [role="listbox"]) {
   border-radius: 0 !important;
 }
 
-[role="menu"]::before,
+[role="menu"]:not(.aglg-file-menu)::before,
 [role="listbox"]:not(.aglg-dropdown-menu)::before {
   content: '';
   position: absolute;
@@ -1244,7 +1244,7 @@ html[data-aglg-color-mode="dark"] [data-testid="status-unread-dot"] > div:last-c
 /* === AGLG_WIDGETS_START === */
 
 /* Fallback studio tokens for widgets & dashboard when host glass theme is toggled off */
-html:not([data-aglg-glass="on"]) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar) {
+html:not([data-aglg-glass="on"]) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar) {
   --studio-bg-solid: #eceae4;
   --studio-bg-glass: rgb(252 251 248 / 82%);
   --studio-popover-bg: rgb(252 251 248 / 90%);
@@ -1283,8 +1283,8 @@ html:not([data-aglg-glass="on"]) :where(.aglg-composer-group, .aglg-popover, .ag
   --studio-card-edge: inset 0 0 0 0.5px rgb(20 18 16 / 12%), inset 0 0.5px 0 rgb(255 255 255 / 70%);
 }
 
-html:not([data-aglg-glass="on"]) :is([data-aglg-color-mode="dark"], html:not([data-aglg-color-mode="light"]) .dark, html:not([data-aglg-color-mode="light"]) body.theme-dark) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar),
-html:not([data-aglg-glass="on"])[data-aglg-color-mode="dark"] :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar) {
+html:not([data-aglg-glass="on"]) :is([data-aglg-color-mode="dark"], html:not([data-aglg-color-mode="light"]) .dark, html:not([data-aglg-color-mode="light"]) body.theme-dark) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar),
+html:not([data-aglg-glass="on"])[data-aglg-color-mode="dark"] :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar) {
   --studio-bg-solid: #1c1b1a;
   --studio-bg-glass: rgb(25 24 23 / 78%);
   --studio-popover-bg: rgb(27 26 25 / 86%);
@@ -3490,7 +3490,7 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
 }
 
 .aglg-file-menu {
-  position: fixed;
+  position: fixed !important;
   z-index: 2147483645;
   min-width: 196px;
   max-width: 260px;
@@ -3500,8 +3500,8 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
   flex-direction: column;
   gap: 2px;
   background: var(--studio-glass-light) var(--studio-popover-bg);
-  backdrop-filter: blur(calc(26px * var(--aglg-glass-scale))) saturate(195%) brightness(var(--studio-glass-brightness));
-  -webkit-backdrop-filter: blur(calc(26px * var(--aglg-glass-scale))) saturate(195%) brightness(var(--studio-glass-brightness));
+  backdrop-filter: blur(calc(26px * var(--aglg-glass-scale, 1))) saturate(195%) brightness(var(--studio-glass-brightness, 1));
+  -webkit-backdrop-filter: blur(calc(26px * var(--aglg-glass-scale, 1))) saturate(195%) brightness(var(--studio-glass-brightness, 1));
   color: var(--studio-ink);
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 26%), 0 18px 44px rgb(18 16 14 / 30%), 0 4px 12px rgb(18 16 14 / 16%), var(--studio-glass-hairline);
   user-select: none;
@@ -3995,6 +3995,7 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
 [data-aglg-flying-step="1"] {
   opacity: 0 !important;
   visibility: hidden !important;
+  transition: none !important;
 }
 
 .aglg-send-flight {
@@ -4061,7 +4062,7 @@ html[data-aglg-smooth-stream="on"] .aglg-stream-in {
   [data-testid="model-selector-trigger"],
   [role="dialog"]:not(.aglg-panel):not(.aglg-popover),
   body[data-agy-theme] .agy-dialog,
-  [role="menu"]::before,
+  [role="menu"]:not(.aglg-file-menu)::before,
   [role="listbox"]:not(.aglg-dropdown-menu)::before,
   [role="tooltip"],
   .surface-glass,

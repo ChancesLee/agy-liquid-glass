@@ -3202,26 +3202,92 @@
     return best;
   }
 
-  function collectUserStepFooterNodes(stepEl, bubble) {
-    if (!stepEl || !bubble) return [];
-    const seen = new Set();
-    let cur = bubble;
-    while (cur && cur !== stepEl) {
-      for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {
-        if (!sib.contains(bubble)) seen.add(sib);
+  const USER_TURN_FOREIGN_SELECTOR = '[data-testid="agent-response"], [data-testid="planner-response-text"], [data-markdown-root], [data-testid="step-plan"], [data-testid="browser-subagent-step"], [data-testid="computer-subagent-step"], .surface-composer, [contenteditable="true"], textarea';
+
+  function resolveUserTurnRoot(bubble) {
+    if (!bubble) return null;
+    let root = bubble.closest('[data-testid="user-input-step"]') || bubble;
+    for (let d = 0; d < 3 && root.parentElement; d += 1) {
+      const p = root.parentElement;
+      if (!p || p === document.body || p === document.documentElement) break;
+      if (p.matches('[data-main-content-body="true"], [data-testid="conversation-view"], [data-aglg-root], main, section, ul, ol')) {
+        break;
       }
-      cur = cur.parentElement;
+      const ovY = getComputedStyle(p).overflowY;
+      if (ovY === 'auto' || ovY === 'scroll') break;
+      if (p.querySelectorAll('[data-testid="user-message-bubble"]').length > 1) break;
+      if (p.querySelector(USER_TURN_FOREIGN_SELECTOR)) break;
+      const curRect = root.getBoundingClientRect();
+      const pRect = p.getBoundingClientRect();
+      if (pRect.height <= 0 || curRect.height <= 0) break;
+      if ((pRect.height - curRect.height) > 96 || pRect.height > curRect.height * 3 + 96) break;
+      root = p;
     }
-    const actionsEl = stepEl.querySelector('[data-testid="user-message-actions"]');
-    if (actionsEl) {
+    return root;
+  }
+
+  function findExternalFooterSiblings(turnRoot, bubble) {
+    if (!turnRoot || !bubble || !turnRoot.isConnected) return [];
+    const bRect = bubble.getBoundingClientRect();
+    if (bRect.height <= 0) return [];
+    const matched = [];
+    let sib = turnRoot.nextElementSibling;
+    for (let i = 0; sib && i < 2; i += 1, sib = sib.nextElementSibling) {
+      if (sib.nodeType !== 1) break;
+      if (
+        sib.matches('[data-testid="user-message-bubble"], [data-testid="user-input-step"], [data-aglg-root]')
+        || sib.matches(USER_TURN_FOREIGN_SELECTOR)
+        || sib.querySelector('[data-testid="user-message-bubble"], [data-testid="user-input-step"], [data-aglg-root]')
+        || sib.querySelector(USER_TURN_FOREIGN_SELECTOR)
+      ) {
+        break;
+      }
+      const sRect = sib.getBoundingClientRect();
+      if (sRect.height <= 0 || sRect.height > 56 || sRect.top < bRect.bottom - 10 || sRect.top > bRect.bottom + 44) {
+        break;
+      }
+      const isSemanticFooter = sib.matches('[data-testid="user-message-actions"], [data-testid*="user-message-"], [data-testid*="actions"]')
+        || Boolean(sib.querySelector('[data-testid="user-message-actions"], button, [role="button"]'))
+        || /\b(?:\d+\s*[smhd]\s+ago|just\s+now)\b|刚刚|\d+\s*[秒分时天]前/i.test(sib.textContent || '');
+      if (!isSemanticFooter) break;
+      matched.push(sib);
+    }
+    return matched;
+  }
+
+  function collectUserStepFooterNodes(turnRoot, bubble, externalFooters = []) {
+    if (!bubble) return [];
+    const seen = new Set();
+    if (turnRoot) {
+      let cur = bubble;
+      while (cur && cur !== turnRoot) {
+        for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {
+          if (!sib.contains(bubble)) seen.add(sib);
+        }
+        cur = cur.parentElement;
+      }
+      const actionsEl = turnRoot.querySelector('[data-testid="user-message-actions"]');
+      if (actionsEl) {
+        let covered = false;
+        for (const n of seen) {
+          if (n === actionsEl || n.contains(actionsEl)) {
+            covered = true;
+            break;
+          }
+        }
+        if (!covered) seen.add(actionsEl);
+      }
+    }
+    for (const ext of externalFooters) {
+      if (!ext || !ext.isConnected || ext.contains(bubble)) continue;
       let covered = false;
       for (const n of seen) {
-        if (n === actionsEl || n.contains(actionsEl)) {
+        if (n === ext || n.contains(ext)) {
           covered = true;
           break;
         }
       }
-      if (!covered) seen.add(actionsEl);
+      if (!covered) seen.add(ext);
     }
     return [...seen];
   }
@@ -3232,12 +3298,28 @@
       state.activeSendFlight.finish(false);
     }
 
-    const stepEl = isBubble ? targetEl.closest('[data-testid="user-input-step"]') : null;
+    const turnRoot = isBubble ? resolveUserTurnRoot(targetEl) : null;
+    const hiddenStepNodes = new Set();
+    const externalFooterNodes = new Set();
     targetEl.dataset.aglgFlying = '1';
-    if (stepEl) stepEl.dataset.aglgFlyingStep = '1';
     let finished = false;
     let rafId = 0;
     let flightEl = null;
+
+    const syncExternalFooters = () => {
+      if (!isBubble || finished || state.disposed || !targetEl.isConnected) return;
+      if (turnRoot?.isConnected) {
+        turnRoot.dataset.aglgFlyingStep = '1';
+        hiddenStepNodes.add(turnRoot);
+      }
+      for (const sib of findExternalFooterSiblings(turnRoot || targetEl, targetEl)) {
+        sib.dataset.aglgFlyingStep = '1';
+        hiddenStepNodes.add(sib);
+        externalFooterNodes.add(sib);
+      }
+    };
+
+    syncExternalFooters();
 
     const finish = (landed = false) => {
       if (finished) return;
@@ -3249,22 +3331,31 @@
       if (targetEl.isConnected) {
         delete targetEl.dataset.aglgFlying;
       }
-      if (stepEl?.isConnected) {
-        delete stepEl.dataset.aglgFlyingStep;
+      for (const node of hiddenStepNodes) {
+        if (node?.isConnected) {
+          delete node.dataset.aglgFlyingStep;
+        }
       }
+      hiddenStepNodes.clear();
       flightEl?.remove();
       flightEl = null;
       if (state.activeSendFlight?.finish === finish) {
         state.activeSendFlight = null;
       }
-      if (isBubble && landed && !state.disposed && stepEl?.isConnected && !isReducedMotion()) {
-        for (const node of collectUserStepFooterNodes(stepEl, targetEl)) {
+      if (isBubble && landed && !state.disposed && targetEl.isConnected && !isReducedMotion()) {
+        const footerNodes = collectUserStepFooterNodes(
+          turnRoot?.isConnected ? turnRoot : null,
+          targetEl,
+          [...externalFooterNodes]
+        );
+        for (const node of footerNodes) {
           if (typeof node.animate === 'function') {
             node.animate([
               { opacity: 0 },
               { opacity: 1 }
             ], {
-              duration: 160,
+              duration: 180,
+              delay: 30,
               easing: 'ease-out',
               fill: 'backwards'
             });
@@ -3273,7 +3364,7 @@
       }
     };
 
-    state.activeSendFlight = { finish };
+    state.activeSendFlight = { finish, syncExternalFooters };
 
     rafId = requestAnimationFrame(() => {
       if (finished || state.disposed || !targetEl.isConnected) {
@@ -3281,6 +3372,7 @@
         return;
       }
 
+      syncExternalFooters();
       const bRect = targetEl.getBoundingClientRect();
       if (
         bRect.width <= 0
@@ -3297,18 +3389,10 @@
       const tRect = isBubble
         ? (contentHost?.firstElementChild || contentHost || targetEl).getBoundingClientRect()
         : measureCardTextRect(targetEl);
-      const padLeft = isBubble
-        ? (Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : 12)
-        : (parseFloat(bStyle.paddingLeft) || 0);
-      const padTop = isBubble
-        ? (Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : 8)
-        : (parseFloat(bStyle.paddingTop) || 0);
-      const padRight = isBubble
-        ? Math.max(0, bRect.right - tRect.right)
-        : (parseFloat(bStyle.paddingRight) || 0);
-      const padBottom = isBubble
-        ? Math.max(0, bRect.bottom - tRect.bottom)
-        : (parseFloat(bStyle.paddingBottom) || 0);
+      const padLeft = parseFloat(bStyle.paddingLeft) || 0;
+      const padTop = parseFloat(bStyle.paddingTop) || 0;
+      const padRight = parseFloat(bStyle.paddingRight) || 0;
+      const padBottom = parseFloat(bStyle.paddingBottom) || 0;
 
       const textOffsetX = Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : padLeft;
       const textOffsetY = Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : padTop;
@@ -3347,26 +3431,34 @@
         }
       });
 
+      const bodyStyle = {
+        paddingTop: `${padTop.toFixed(1)}px`,
+        paddingRight: `${padRight.toFixed(1)}px`,
+        paddingBottom: `${padBottom.toFixed(1)}px`,
+        paddingLeft: `${padLeft.toFixed(1)}px`,
+        fontSize: isBubble ? (bStyle.fontSize || pending.fontStyle?.fontSize) : (pending.fontStyle?.fontSize || bStyle.fontSize),
+        lineHeight: bStyle.lineHeight,
+        fontWeight: bStyle.fontWeight,
+        fontFamily: bStyle.fontFamily,
+        color: bStyle.color
+      };
+      if (bStyle.display && bStyle.display.includes('flex')) {
+        bodyStyle.display = bStyle.display;
+        bodyStyle.flexDirection = bStyle.flexDirection;
+        bodyStyle.alignItems = bStyle.alignItems;
+        bodyStyle.justifyContent = bStyle.justifyContent;
+        bodyStyle.gap = bStyle.gap;
+      }
       const bodyEl = el('div', {
         className: 'aglg-send-flight-body',
-        style: {
-          paddingTop: `${padTop.toFixed(1)}px`,
-          paddingRight: `${padRight.toFixed(1)}px`,
-          paddingBottom: `${padBottom.toFixed(1)}px`,
-          paddingLeft: `${padLeft.toFixed(1)}px`,
-          fontSize: pending.fontStyle?.fontSize || bStyle.fontSize,
-          lineHeight: bStyle.lineHeight,
-          fontWeight: bStyle.fontWeight,
-          fontFamily: bStyle.fontFamily,
-          color: bStyle.color
-        }
+        style: bodyStyle
       });
 
       const extraNodes = [];
       for (const child of targetEl.children) {
         const cloned = sanitizeFlightClone(child);
         if (isBubble) {
-          if (child === contentHost) {
+          if (child === contentHost || (contentHost && child.contains(contentHost))) {
             bodyEl.append(cloned);
           } else {
             cloned.style.opacity = '0';
@@ -3410,9 +3502,10 @@
           finish(false);
           return;
         }
+        syncExternalFooters();
         const u = Math.min(1, (now - startTime) / duration);
-        const easeY = 1 - Math.pow(1 - u, 3.4);
-        const easeX = 1 - Math.pow(1 - u, 2.55);
+        const easeY = 1 - Math.pow(1 - u, 3.2);
+        const easeX = 1 - Math.pow(1 - u, 2.8);
 
         const curDest = targetEl.getBoundingClientRect();
         if (curDest.width > 0 && curDest.height > 0) {
@@ -6392,7 +6485,10 @@
 
   const onDocClick = e => {
     if (state.activeFileMenu && !state.activeFileMenu.el.contains(e.target)) {
-      closeFileMenu();
+      const sinceOpen = performance.now() - (state.activeFileMenu.openedAt || 0);
+      if (sinceOpen > 180 && !e.ctrlKey) {
+        closeFileMenu();
+      }
     }
     if (state.activePopover && !state.activePopover.el.contains(e.target) && !state.activePopover.anchorEl.contains(e.target)) {
       closePopover();
@@ -6418,7 +6514,7 @@
       const fileTarget = resolveFileTarget(e.target);
       if (fileTarget) {
         state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
-        const isHostInteractive = fileTarget.el.matches?.('[role="button"], button, [data-testid="user-message-document-chip"]');
+        const isHostInteractive = fileTarget.el.matches?.('[role="button"], button, [role="treeitem"], [data-tab-id], [data-testid="user-message-document-chip"]');
         if (isHostInteractive) {
           closeFallbackDrawer();
         } else {
@@ -6476,12 +6572,13 @@
 
   const onDocContextMenu = e => {
     if (!state.settings.enabled) return;
-    if (e.target?.closest?.('[data-aglg-root="file-menu"]')) {
+    const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (targetEl?.closest?.('[data-aglg-root="file-menu"]')) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    const fileTarget = resolveFileTarget(e.target);
+    const fileTarget = resolveFileTarget(targetEl);
     if (!fileTarget) {
       closeFileMenu();
       return;
@@ -6520,6 +6617,7 @@
   cleanupFns.push(() => document.removeEventListener('keydown', onKeyDown, true));
 
   const onResize = () => {
+    closeFileMenu();
     closeDropdown();
     if (state.activePopover) positionPopover(state.activePopover.el, state.activePopover.anchorEl);
     if (state.dashboardOpen) syncSidebarOffset();
@@ -6586,6 +6684,7 @@
     const addedUserBubbles = [];
     const addedNonBubbleNodes = [];
     let hasRemovedNodes = false;
+    let hasAddedElements = false;
     const orbWatchSelector = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
     let needFilePreviewSync = false;
     const responseMarkdownRecords = [];
@@ -6616,6 +6715,7 @@
       }
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+        hasAddedElements = true;
         if (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]')) {
           needDialogSync = true;
         }
@@ -6642,6 +6742,10 @@
           }
         }
       }
+    }
+
+    if (hasAddedElements && state.activeSendFlight?.syncExternalFooters) {
+      state.activeSendFlight.syncExternalFooters();
     }
 
     if (hasRemovedNodes && state.trackedQueuedItems.length > 0) {
@@ -6852,19 +6956,104 @@
   // File Link Preview (Single Click -> Side Panel) & Context Menu (Right Click)
   // ---------------------------------------------------------------------------
   const OFFICE_PREVIEW_EXTS = new Set(['.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.rtf', '.odt']);
+  const POSIX_FS_ROOT_RE = /^\/(?:Users|home|var|tmp|private|Volumes|opt|etc|usr|mnt|srv|root|Applications)\//;
+
+  function encodePathSegments(segments) {
+    return segments.map(seg => encodeURIComponent(seg)).join('/');
+  }
+
+  function normalizeLocalFileUri(raw) {
+    if (typeof raw !== 'string') return '';
+    let input = raw.trim();
+    if (!input) return '';
+
+    if (/^file:/i.test(input)) {
+      let normalized = input;
+      if (/^file:\/{1,2}(?:[a-zA-Z]:|[a-zA-Z]%3A)/i.test(normalized)) {
+        normalized = normalized.replace(/^file:\/{1,2}/i, 'file:///');
+      } else if (/^file:[^/]/i.test(normalized)) {
+        normalized = normalized.replace(/^file:/i, 'file:///');
+      }
+      try {
+        const parsed = new URL(normalized);
+        if (parsed.protocol === 'file:') {
+          parsed.hash = '';
+          parsed.search = '';
+          return parsed.href;
+        }
+      } catch {
+        return normalized.split('#')[0].split('?')[0];
+      }
+      return '';
+    }
+
+    if (/^[a-z][a-z0-9+.-]*:/i.test(input) && !/^[a-zA-Z]:[\\/]/.test(input)) {
+      return '';
+    }
+
+    const stripped = input.split('#')[0].split('?')[0];
+
+    // Windows UNC path: \\server\share\dir\file
+    if (/^\\\\[^\\]+\\[^\\]+/.test(stripped)) {
+      const parts = stripped.replace(/^\\+/, '').split(/[\\/]+/).filter(Boolean);
+      if (parts.length >= 2) {
+        const [host, ...rest] = parts;
+        return `file://${host}/${encodePathSegments(rest)}`;
+      }
+      return '';
+    }
+
+    // Windows drive path: C:\dir\file or C:/dir/file
+    if (/^[a-zA-Z]:[\\/]/.test(stripped)) {
+      const slashPath = stripped.replace(/\\/g, '/');
+      const drive = slashPath.slice(0, 2).toUpperCase();
+      const rest = slashPath.slice(3).split('/').filter(Boolean);
+      return `file:///${drive}/${encodePathSegments(rest)}`;
+    }
+
+    // POSIX absolute local filesystem path (exclude app routes like /c/... or /settings)
+    if (POSIX_FS_ROOT_RE.test(stripped)) {
+      const rest = stripped.replace(/^\/+/, '').split('/').filter(Boolean);
+      return `file:///${encodePathSegments(rest)}`;
+    }
+
+    return '';
+  }
 
   function isLocalFileUri(uri) {
-    return typeof uri === 'string' && /^file:\/\//i.test(uri.trim());
+    return Boolean(normalizeLocalFileUri(uri));
   }
 
   function decodeFileUriToPath(uri) {
-    if (!isLocalFileUri(uri)) return '';
-    let clean = uri.trim().replace(/^file:\/\//i, '').split('#')[0].split('?')[0];
+    const normalized = normalizeLocalFileUri(uri);
+    if (!normalized) return '';
+    const isWin = detectOsPlatform() === 'windows';
     try {
-      clean = decodeURIComponent(clean);
-    } catch {}
-    if (/^\/[a-zA-Z]:/.test(clean)) clean = clean.slice(1);
-    return clean;
+      const u = new URL(normalized);
+      if (u.protocol !== 'file:') return '';
+      if (u.hostname && u.hostname !== 'localhost') {
+        const uncRest = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+        return isWin
+          ? `\\\\${u.hostname}\\${uncRest.replace(/\//g, '\\')}`
+          : `//${u.hostname}/${uncRest}`;
+      }
+      let p = decodeURIComponent(u.pathname);
+      if (/^\/[a-zA-Z]:/.test(p)) {
+        p = p.slice(1);
+        return isWin ? p.replace(/\//g, '\\') : p;
+      }
+      return p;
+    } catch {
+      let clean = normalized.replace(/^file:\/\//i, '').split('#')[0].split('?')[0];
+      try {
+        clean = decodeURIComponent(clean);
+      } catch {}
+      if (/^\/[a-zA-Z]:/.test(clean)) {
+        clean = clean.slice(1);
+        return isWin ? clean.replace(/\//g, '\\') : clean;
+      }
+      return clean;
+    }
   }
 
   function getFileExt(uriOrPath) {
@@ -6947,6 +7136,31 @@
     return ok;
   }
 
+  function extractFiberUriFromProps(props) {
+    if (!props || typeof props !== 'object') return { uri: '', isDirectory: false };
+    const candidates = [
+      { raw: props.fileUri, isDir: Boolean(props.isDirectory) },
+      { raw: props.entry?.uri, isDir: props.entry?.fileType === 2 || Boolean(props.entry?.isDirectory) },
+      { raw: props.item?.uri, isDir: props.item?.fileType === 2 || Boolean(props.item?.isDirectory) },
+      { raw: props.node?.uri, isDir: props.node?.fileType === 2 || Boolean(props.node?.isDirectory) },
+      { raw: props.mediaItem?.uri, isDir: false },
+      { raw: props.file?.uri, isDir: Boolean(props.file?.isDirectory) },
+      { raw: props.artifact?.uri, isDir: false },
+      { raw: props.uri, isDir: Boolean(props.isDirectory) },
+      { raw: props['data-uri'], isDir: false },
+      { raw: props.href, isDir: false },
+      { raw: props.filePath, isDir: Boolean(props.isDirectory) },
+      { raw: props.fsPath, isDir: Boolean(props.isDirectory) },
+      { raw: props.path, isDir: Boolean(props.isDirectory) }
+    ];
+    for (const c of candidates) {
+      if (typeof c.raw !== 'string') continue;
+      const uri = normalizeLocalFileUri(c.raw);
+      if (uri) return { uri, isDirectory: c.isDir };
+    }
+    return { uri: '', isDirectory: false };
+  }
+
   function readFiberFileInfo(domEl) {
     if (!domEl) return null;
     try {
@@ -6954,19 +7168,16 @@
       if (!fiberKey) return null;
       let node = domEl[fiberKey];
       let foundUri = '';
+      let foundIsDir = false;
       let foundOpenFn = null;
       for (let depth = 0; node && depth < 16; depth += 1, node = node.return) {
         const props = node.memoizedProps;
         if (!props || typeof props !== 'object') continue;
         if (!foundUri) {
-          if (typeof props.fileUri === 'string' && isLocalFileUri(props.fileUri)) {
-            foundUri = props.fileUri;
-          } else if (typeof props.mediaItem?.uri === 'string' && isLocalFileUri(props.mediaItem.uri)) {
-            foundUri = props.mediaItem.uri;
-          } else if (typeof props['data-uri'] === 'string' && isLocalFileUri(props['data-uri'])) {
-            foundUri = props['data-uri'];
-          } else if (typeof props.href === 'string' && isLocalFileUri(props.href)) {
-            foundUri = props.href;
+          const extracted = extractFiberUriFromProps(props);
+          if (extracted.uri) {
+            foundUri = extracted.uri;
+            foundIsDir = extracted.isDirectory;
           }
         }
         if (!foundOpenFn) {
@@ -6976,39 +7187,112 @@
         if (foundUri && foundOpenFn) break;
       }
       if (!foundUri) return null;
-      return { uri: foundUri, openFileFn: foundOpenFn };
+      return { uri: foundUri, isDirectory: foundIsDir, openFileFn: foundOpenFn };
     } catch {
       return null;
     }
   }
 
+  function readTreeItemFileInfo(treeEl) {
+    if (!treeEl) return null;
+    const direct = readFiberFileInfo(treeEl);
+    if (direct?.uri) return direct;
+    try {
+      const iconEl = treeEl.querySelector?.('[data-testid="file-tree-node-icon"]');
+      if (!iconEl) return null;
+      const fiberKey = Object.keys(iconEl).find(k => k.startsWith('__reactFiber$'));
+      if (!fiberKey) return null;
+      for (let node = iconEl[fiberKey]?.child, depth = 0; node && depth < 6; node = node.child, depth += 1) {
+        const extracted = extractFiberUriFromProps(node.memoizedProps);
+        if (extracted.uri) {
+          return { uri: extracted.uri, isDirectory: extracted.isDirectory, openFileFn: null };
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function decodeTabIdToFileUri(tabId) {
+    if (typeof tabId !== 'string' || !tabId.startsWith('file__')) return '';
+    let raw = tabId.slice(6).trim();
+    for (let i = 0; i < 2 && raw && !/^(?:file:|\/|\\|[a-zA-Z]:)/.test(raw); i += 1) {
+      if (!/%[0-9a-fA-F]{2}/.test(raw)) break;
+      try {
+        const decoded = decodeURIComponent(raw);
+        if (decoded === raw) break;
+        raw = decoded;
+      } catch {
+        break;
+      }
+    }
+    return normalizeLocalFileUri(raw);
+  }
+
   function resolveFileTarget(node) {
-    if (!node || node.nodeType !== 1) return null;
-    if (node.closest('[data-aglg-root], [role="menu"], .surface-composer')) return null;
+    const targetEl = node?.nodeType === 1 ? node : node?.parentElement;
+    if (!targetEl || targetEl.nodeType !== 1) return null;
+    if (targetEl.closest('[data-aglg-root], [role="menu"], .surface-composer')) return null;
 
-    const uriEl = node.closest('[data-uri]');
+    const uriEl = targetEl.closest('[data-uri]');
     if (uriEl) {
-      const uri = uriEl.getAttribute('data-uri') || '';
-      if (isLocalFileUri(uri)) {
+      const uri = normalizeLocalFileUri(uriEl.getAttribute('data-uri') || '');
+      if (uri) {
         const fiberInfo = readFiberFileInfo(uriEl);
-        return { el: uriEl, uri, openFileFn: fiberInfo?.openFileFn || null };
+        return { el: uriEl, uri, isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
       }
     }
 
-    const linkEl = node.closest('a[href]');
+    const linkEl = targetEl.closest('a[href]');
     if (linkEl) {
-      const href = linkEl.getAttribute('href') || '';
-      if (isLocalFileUri(href)) {
+      const uri = normalizeLocalFileUri(linkEl.getAttribute('href') || '');
+      if (uri) {
         const fiberInfo = readFiberFileInfo(linkEl);
-        return { el: linkEl, uri: href, openFileFn: fiberInfo?.openFileFn || null };
+        return { el: linkEl, uri, isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
       }
     }
 
-    const chipEl = node.closest('[data-testid="user-message-document-chip"], [data-testid="user-message-bubble"] [data-no-scroll-jump]');
+    const treeEl = targetEl.closest('[role="treeitem"]');
+    if (treeEl) {
+      const treeInfo = readTreeItemFileInfo(treeEl);
+      if (treeInfo?.uri) {
+        return { el: treeEl, uri: treeInfo.uri, isDirectory: Boolean(treeInfo.isDirectory), openFileFn: treeInfo.openFileFn || null };
+      }
+    }
+
+    const tabEl = targetEl.closest('[data-tab-id^="file__"]');
+    if (tabEl) {
+      const uri = decodeTabIdToFileUri(tabEl.getAttribute('data-tab-id') || '');
+      if (uri) {
+        const fiberInfo = readFiberFileInfo(tabEl);
+        return { el: tabEl, uri, isDirectory: false, openFileFn: fiberInfo?.openFileFn || null };
+      }
+    }
+
+    const chipEl = targetEl.closest('[data-testid="user-message-document-chip"], [data-testid="user-message-bubble"] [data-no-scroll-jump], [data-testid="user-message-media-scroll"] button');
     if (chipEl) {
       const fiberInfo = readFiberFileInfo(chipEl);
       if (fiberInfo?.uri) {
-        return { el: chipEl, uri: fiberInfo.uri, openFileFn: fiberInfo.openFileFn };
+        return { el: chipEl, uri: fiberInfo.uri, isDirectory: Boolean(fiberInfo.isDirectory), openFileFn: fiberInfo.openFileFn };
+      }
+    }
+
+    const pathAttrEl = targetEl.closest('[data-file-path], [data-path]');
+    if (pathAttrEl) {
+      const rawPath = pathAttrEl.getAttribute('data-file-path') || pathAttrEl.getAttribute('data-path') || '';
+      const uri = normalizeLocalFileUri(rawPath);
+      if (uri) {
+        const fiberInfo = readFiberFileInfo(pathAttrEl);
+        return { el: pathAttrEl, uri, isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
+      }
+    }
+
+    if (targetEl.closest('[data-testid="agent-response"], [data-testid="user-input-step"], [data-side-panel-body="true"], .files-changed-header')) {
+      const candidateEl = targetEl.closest('button, [role="button"], [data-no-scroll-jump], [data-testid*="file"], [data-testid*="artifact"], [data-testid*="document"], [data-testid*="attachment"]');
+      if (candidateEl) {
+        const fiberInfo = readFiberFileInfo(candidateEl);
+        if (fiberInfo?.uri) {
+          return { el: candidateEl, uri: fiberInfo.uri, isDirectory: Boolean(fiberInfo.isDirectory), openFileFn: fiberInfo.openFileFn };
+        }
       }
     }
 
@@ -7063,7 +7347,7 @@
     }
     state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
 
-    const isHostInteractive = fileTarget.el?.matches?.('[role="button"], button, [data-testid="user-message-document-chip"]');
+    const isHostInteractive = fileTarget.el?.matches?.('[role="button"], button, [role="treeitem"], [data-tab-id], [data-testid="user-message-document-chip"]');
     if (isHostInteractive) {
       closeFallbackDrawer();
       fileTarget.el.click();
@@ -7148,10 +7432,11 @@
 
     const bodyEl = el('div', { className: 'aglg-doc-body' });
 
+    const osPlatform = detectOsPlatform();
     const searchBtn = el('button', {
       type: 'button',
       className: 'aglg-doc-action-btn',
-      title: '搜索文件内容 (⌘F)',
+      title: osPlatform === 'macos' ? '搜索文件内容 (⌘F)' : '搜索文件内容 (Ctrl+F)',
       onClick: () => toggleSearch(!searchOpen)
     }, '搜索');
 
@@ -7167,7 +7452,7 @@
       className: 'aglg-doc-action-btn',
       title: getRevealMenuLabel(),
       onClick: () => void runRevealAction(uri)
-    }, detectOsPlatform() === 'macos' ? '访达' : '目录');
+    }, osPlatform === 'macos' ? '访达' : osPlatform === 'windows' ? '资源管理器' : '目录');
 
     const refreshBtn = el('button', {
       type: 'button',
@@ -7737,13 +8022,23 @@
     state.activeFileMenu = null;
   }
 
-  function positionFileMenu(menuEl, clientX, clientY) {
+  function positionFileMenu(menuEl, clientX, clientY, anchorEl = null) {
     const pad = 10;
+    let x = clientX;
+    let y = clientY;
+    // Windows keyboard ContextMenu / Shift+F10 dispatches (0, 0); anchor to target element
+    if ((!x && !y) && anchorEl?.getBoundingClientRect) {
+      const aRect = anchorEl.getBoundingClientRect();
+      if (aRect.width > 0 || aRect.height > 0) {
+        x = aRect.left + Math.min(24, aRect.width / 2);
+        y = aRect.bottom + 4;
+      }
+    }
     const rect = menuEl.getBoundingClientRect();
-    let left = clientX + 2;
-    let top = clientY + 2;
+    let left = x + 2;
+    let top = y + 2;
     if (left + rect.width > window.innerWidth - pad) {
-      left = Math.max(pad, clientX - rect.width - 2);
+      left = Math.max(pad, x - rect.width - 2);
     }
     if (top + rect.height > window.innerHeight - pad) {
       top = Math.max(pad, window.innerHeight - rect.height - pad);
@@ -7758,6 +8053,7 @@
     closeDropdown();
 
     const uri = fileTarget.uri;
+    const openedAt = performance.now();
     const itemsDef = [
       { id: 'copy_content', label: '复制内容', onRun: () => void runCopyContentAction(uri) },
       { id: 'download', label: '下载文件', onRun: () => void runDownloadAction(uri) },
@@ -7810,22 +8106,47 @@
         activeBtns[curIdx].click();
       }
     };
-    const onScrollOrBlur = () => closeFileMenu();
+    const onOutsidePointerDown = e => {
+      if (menuEl.contains(e.target)) return;
+      // Right-click or macOS Ctrl+click is handled by contextmenu (reopen or close)
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) return;
+      closeFileMenu();
+    };
+    const onScroll = e => {
+      if (performance.now() - openedAt < 220) return;
+      const scroller = e.target;
+      if (scroller && menuEl.contains(scroller)) return;
+      if (
+        scroller === document
+        || scroller === document.documentElement
+        || scroller === document.body
+        || (scroller?.contains && fileTarget.el && scroller.contains(fileTarget.el))
+      ) {
+        closeFileMenu();
+      }
+    };
+    const onBlur = () => {
+      if (performance.now() - openedAt < 120) return;
+      closeFileMenu();
+    };
     menuEl.addEventListener('keydown', onMenuKeyDown);
-    window.addEventListener('scroll', onScrollOrBlur, true);
-    window.addEventListener('blur', onScrollOrBlur);
+    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('blur', onBlur);
 
     document.body.append(menuEl);
-    positionFileMenu(menuEl, clientX, clientY);
+    positionFileMenu(menuEl, clientX, clientY, fileTarget.el);
     itemBtns.get('copy_content')?.focus?.({ preventScroll: true });
 
     state.activeFileMenu = {
       el: menuEl,
       uri,
+      openedAt,
       cleanup: () => {
         menuEl.removeEventListener('keydown', onMenuKeyDown);
-        window.removeEventListener('scroll', onScrollOrBlur, true);
-        window.removeEventListener('blur', onScrollOrBlur);
+        document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+        window.removeEventListener('scroll', onScroll, true);
+        window.removeEventListener('blur', onBlur);
       }
     };
 
