@@ -8,7 +8,7 @@
   const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
   const THEME_STORAGE_KEY = 'aglg.themeMode';
   const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
-  const USD_TO_CNY = 7.25;
+  const USD_TO_CNY = 6.7;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const VALID_ORB_STATES = new Set(['working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping']);
 
@@ -73,13 +73,35 @@
     },
     convCache: new Map(),
     activePopover: null, // { kind: 'context'|'speed', anchorEl, convId, el }
+    activeDropdown: null, // { triggerEl, menuEl, onClose }
     dashboardOpen: false,
     activeTab: 'overview',
     range: 'weeklyQuota',
     dashboardData: null,
     dashboardLoading: false,
     dashboardError: '',
+    pricingRefreshing: false,
+    pricingError: '',
+    liveQuota: {
+      loading: false,
+      error: '',
+      fetchedAt: 0,
+      lastForceAt: 0,
+      notice: '',
+      groups: []
+    },
     searchFilter: '',
+    reqModelFilter: 'all',
+    reqScopeFilter: 'all',
+    reqStatusFilter: 'all',
+    reqDayFilter: '',
+    reqLimit: 80,
+    errSearch: '',
+    errModelFilter: 'all',
+    errKindFilter: 'all',
+    errMessageFilter: '',
+    errLimit: 80,
+    copiedErrorId: '',
     orbPreviewState: storedOrbs.orbsMode === 'auto' ? 'working' : storedOrbs.orbsMode,
     shellEl: null,
     navBtnEl: null,
@@ -90,7 +112,11 @@
     lastTelemetryFetchMs: 0,
     lastObservedConvId: '',
     lastObservedStepCount: -1,
-    lastKnownAccount: ''
+    lastRunningByConv: new Map(),
+    lastKnownAccount: '',
+    runningProjects: {},
+    runningProjectsJson: '{}',
+    runningProjectsRpcUnsupported: false
   };
 
   const cleanupFns = [];
@@ -120,7 +146,9 @@
   function svgEl(tag, attrs = {}, ...children) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [k, v] of Object.entries(attrs)) {
-      if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+      if (v !== undefined && v !== null) {
+        node.setAttribute(k === 'className' ? 'class' : k, String(v));
+      }
     }
     for (const child of children) {
       if (child) node.append(child);
@@ -142,6 +170,14 @@
     const sym = isCny ? '¥' : '$';
     if (num > 0 && num < 0.01) return `${sym}${num.toFixed(4)}`;
     return `${sym}${num.toFixed(2)}`;
+  }
+
+  function fmtUnitRate(usd) {
+    const val = Number(usd);
+    if (!Number.isFinite(val)) return '-';
+    if (state.settings.currency !== 'CNY') return `$${val}`;
+    const cny = val * USD_TO_CNY;
+    return `¥${cny >= 10 ? cny.toFixed(2) : cny.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}`;
   }
 
   function fmtTime(ms) {
@@ -975,6 +1011,44 @@
     return 'working';
   }
 
+  function findRunningProjectInfo(label) {
+    if (!label) return null;
+    if (Object.prototype.hasOwnProperty.call(state.runningProjects, label)) {
+      return state.runningProjects[label];
+    }
+    const lower = label.toLowerCase();
+    for (const [key, val] of Object.entries(state.runningProjects)) {
+      if (key.toLowerCase() === lower) return val;
+    }
+    return null;
+  }
+
+  globalThis.__aglgApplyRunningProjects = payload => {
+    if (state.disposed) return;
+    state.runningProjectsRpcUnsupported = false;
+    const next = payload && typeof payload.projects === 'object' && payload.projects !== null
+      ? payload.projects
+      : {};
+    const json = JSON.stringify(next);
+    if (json === state.runningProjectsJson) return;
+    state.runningProjects = next;
+    state.runningProjectsJson = json;
+    mountThinkingOrbs();
+  };
+
+  async function refreshRunningProjects() {
+    if (state.disposed || document.hidden || state.runningProjectsRpcUnsupported) return;
+    if (!state.settings.enabled || !state.settings.orbsEnabled || !state.settings.orbsSidebarEnabled) return;
+    try {
+      const res = await callHost('telemetry.runningProjects', {});
+      globalThis.__aglgApplyRunningProjects?.(res);
+    } catch (err) {
+      if (/Unknown RPC method/i.test(String(err?.message || ''))) {
+        state.runningProjectsRpcUnsupported = true;
+      }
+    }
+  }
+
   function mountThinkingOrbs() {
     const allowChat = Boolean(state.settings.enabled && state.settings.orbsEnabled && state.settings.orbsChatEnabled);
     const allowSidebar = Boolean(state.settings.enabled && state.settings.orbsEnabled && state.settings.orbsSidebarEnabled);
@@ -1037,6 +1111,63 @@
         handle.canvas.__aglgOrbHandle = handle;
         slot.append(handle.canvas);
         spinner.append(slot);
+      }
+    }
+
+    // Collapsed project folder Thinking Orbs
+    for (const slot of document.querySelectorAll('[data-aglg-root="orb-project"]')) {
+      const container = slot.closest('[data-testid="project-header-container"]');
+      const btn = container?.querySelector('button[data-testid="project-header"]');
+      const label = (btn?.getAttribute('data-project-label') || btn?.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim();
+      const info = allowSidebar && btn && btn.getAttribute('aria-expanded') === 'false' ? findRunningProjectInfo(label) : null;
+      if (!info || info.count <= 0) {
+        slot.querySelector('canvas')?.__aglgOrbHandle?.destroy?.();
+        slot.remove();
+        if (container) delete container.dataset.aglgProjectRunning;
+      }
+    }
+
+    if (!allowSidebar) {
+      for (const elNode of document.querySelectorAll('[data-aglg-project-running]')) {
+        delete elNode.dataset.aglgProjectRunning;
+      }
+    } else {
+      const targetState = state.settings.orbsMode === 'auto' ? 'working' : state.settings.orbsMode;
+      for (const btn of document.querySelectorAll('button[data-testid="project-header"]')) {
+        if (btn.closest('.aglg-shell')) continue;
+        const container = btn.closest('[data-testid="project-header-container"]');
+        if (!container) continue;
+        const isCollapsed = btn.getAttribute('aria-expanded') === 'false';
+        const label = (btn.getAttribute('data-project-label') || btn.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim();
+        const info = isCollapsed ? findRunningProjectInfo(label) : null;
+        if (!info || info.count <= 0) {
+          delete container.dataset.aglgProjectRunning;
+          continue;
+        }
+        container.dataset.aglgProjectRunning = info.count > 1 ? 'multi' : '1';
+        let slot = container.querySelector(':scope > [data-aglg-root="orb-project"]');
+        if (slot) {
+          slot.querySelector('canvas')?.__aglgOrbHandle?.setState?.(targetState);
+          const countEl = slot.querySelector('.aglg-orb-project-count');
+          if (info.count > 1) {
+            if (countEl) {
+              if (countEl.textContent !== String(info.count)) countEl.textContent = String(info.count);
+            } else {
+              slot.prepend(el('span', { className: 'aglg-orb-project-count' }, String(info.count)));
+            }
+          } else {
+            countEl?.remove();
+          }
+          continue;
+        }
+        slot = el('span', { className: 'aglg-orb-slot aglg-orb-project', 'data-aglg-root': 'orb-project', 'aria-hidden': 'true' });
+        if (info.count > 1) {
+          slot.append(el('span', { className: 'aglg-orb-project-count' }, String(info.count)));
+        }
+        const handle = createOrbCanvas(targetState, 20);
+        handle.canvas.__aglgOrbHandle = handle;
+        slot.append(handle.canvas);
+        container.append(slot);
       }
     }
 
@@ -1118,6 +1249,98 @@
     state.activePopover = null;
   }
 
+  function closeDropdown() {
+    if (!state.activeDropdown) return;
+    const dd = state.activeDropdown;
+    state.activeDropdown = null;
+    dd.triggerEl?.setAttribute?.('aria-expanded', 'false');
+    dd.onClose?.();
+    dd.menuEl?.remove();
+  }
+
+  function createGlassSelect({ value, options = [], ariaLabel = '', minMenuWidth = 156, onChange, onPreview, onPreviewEnd } = {}) {
+    let currentValue = value;
+    const initialOpt = options.find(o => o.value === currentValue) || options[0];
+    const valueEl = el('span', { className: 'aglg-select-value' }, initialOpt?.label || '');
+    const chevronEl = svgEl(
+      'svg',
+      { viewBox: '0 0 12 12', width: '12', height: '12', class: 'aglg-select-chevron', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M3 4.5L6 7.5L9 4.5' })
+    );
+
+    const triggerEl = el('button', {
+      type: 'button',
+      className: 'aglg-select-trigger',
+      role: 'combobox',
+      'aria-haspopup': 'listbox',
+      'aria-expanded': 'false',
+      'aria-label': ariaLabel || undefined,
+      onClick: e => {
+        e.stopPropagation();
+        if (state.activeDropdown?.triggerEl === triggerEl) {
+          closeDropdown();
+          return;
+        }
+        closePopover();
+        closeDropdown();
+
+        const menuEl = el('div', {
+          className: 'aglg-dropdown-menu',
+          role: 'listbox',
+          'data-aglg-root': 'dropdown',
+          'aria-label': ariaLabel || undefined,
+          onMouseleave: () => onPreviewEnd?.()
+        }, ...options.map(opt => {
+          const isSelected = opt.value === currentValue;
+          return el('button', {
+            type: 'button',
+            className: 'aglg-dropdown-item',
+            role: 'option',
+            'aria-selected': isSelected ? 'true' : 'false',
+            onMouseenter: () => onPreview?.(opt.value),
+            onClick: ev => {
+              ev.stopPropagation();
+              currentValue = opt.value;
+              valueEl.textContent = opt.label;
+              closeDropdown();
+              onChange?.(opt.value);
+            }
+          },
+            el('span', { className: 'aglg-dropdown-label' }, opt.label),
+            isSelected
+              ? svgEl(
+                  'svg',
+                  { viewBox: '0 0 12 12', width: '12', height: '12', class: 'aglg-dropdown-check', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+                  svgEl('path', { d: 'M2.5 6.2L5 8.7L9.5 3.5' })
+                )
+              : null
+          );
+        }));
+
+        document.body.append(menuEl);
+        const rect = triggerEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        menuEl.style.minWidth = `${Math.max(Math.round(rect.width), minMenuWidth)}px`;
+        const menuRect = menuEl.getBoundingClientRect();
+        const left = Math.max(12, Math.min(vw - menuRect.width - 12, rect.left));
+        const spaceBelow = vh - rect.bottom - 12;
+        const openAbove = spaceBelow < menuRect.height && rect.top - 12 > spaceBelow;
+        menuEl.style.left = `${Math.round(left)}px`;
+        if (openAbove) {
+          menuEl.style.bottom = `${Math.round(vh - rect.top + 6)}px`;
+        } else {
+          menuEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+        }
+
+        triggerEl.setAttribute('aria-expanded', 'true');
+        state.activeDropdown = { triggerEl, menuEl, onClose: onPreviewEnd };
+      }
+    }, valueEl, chevronEl);
+
+    return triggerEl;
+  }
+
   function positionPopover(popEl, anchorEl) {
     const rect = anchorEl.getBoundingClientRect();
     const popW = Math.min(320, window.innerWidth - 24);
@@ -1132,6 +1355,7 @@
       return;
     }
     closePopover();
+    closeDropdown();
     anchorEl.setAttribute('aria-expanded', 'true');
 
     const popEl = el('div', { className: 'aglg-popover', role: 'dialog', 'aria-label': kind === 'context' ? '上下文窗口明细' : '生成速度与缓存统计' });
@@ -1152,10 +1376,21 @@
 
     if (kind === 'context') {
       const ctx = data.context;
+      const pctText = ctx.compacted ? `≈${ctx.percent.toFixed(1)}%` : `${ctx.percent.toFixed(1)}%`;
+      const tokensText = `${ctx.compacted ? '≈' : ''}${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}`;
+      const badgeEl = ctx.compacted
+        ? el('span', { className: 'aglg-pop-badge', 'data-tone': 'info' }, '刚完成压缩（估）')
+        : (ctx.compactionCount > 0
+            ? el('span', { className: 'aglg-pop-badge' }, `已压缩 ${ctx.compactionCount} 次`)
+            : null);
+
       popEl.append(
         el('div', { className: 'aglg-pop-head' },
-          el('span', { className: 'aglg-pop-title' }, '上下文窗口'),
-          el('span', { className: 'aglg-pop-sub' }, `${ctx.percent.toFixed(1)}% · ${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}`)
+          el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+            el('span', { className: 'aglg-pop-title' }, '上下文窗口'),
+            badgeEl
+          ),
+          el('span', { className: 'aglg-pop-sub' }, `${pctText} · ${tokensText}`)
         ),
         el('div', { className: 'aglg-ctx-bar' },
           el('span', { style: { width: `${Math.min(100, ctx.percent)}%` } })
@@ -1174,8 +1409,9 @@
         popEl.append(el('div', { className: 'aglg-muted' }, '当前会话暂无分段上下文详情'));
       }
       if (ctx.compacted) {
+        const preHint = ctx.preCompactPercent != null ? `（原 ${ctx.preCompactPercent}% → 约 ${ctx.percent}%）` : '';
         popEl.append(
-          el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, '已执行 /compact 压缩，发送下条消息后将校准为精确值')
+          el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, `刚完成上下文压缩${preHint}，下次发消息后更新为精确值`)
         );
       }
       if (data.modelName) {
@@ -1238,7 +1474,7 @@
       if (ctxBtn.hidden !== hideCtx) ctxBtn.hidden = hideCtx;
       if (data) {
         const pct = data.context.percent;
-        const pctStr = `${pct.toFixed(1)}%`;
+        const pctStr = data.context.compacted ? `≈${pct.toFixed(1)}%` : `${pct.toFixed(1)}%`;
         const tone = pct >= 85 ? 'danger' : pct >= 65 ? 'warn' : 'ok';
         if (group.dataset.lastPct !== pctStr || group.dataset.lastTone !== tone) {
           group.dataset.lastPct = pctStr;
@@ -1339,9 +1575,39 @@
     }
   }
 
-  async function refreshActiveTelemetry() {
+  function readLiveExecutionStatus(convId) {
+    const inputs = [...document.querySelectorAll('[aria-label="Message input"], [data-agy-original-aria-label="Message input"]')];
+    const targetSrcs = inputs.length
+      ? inputs
+      : [document.querySelector('#root')?.firstElementChild, document.body?.firstElementChild].filter(Boolean);
+
+    for (const src of targetSrcs) {
+      const fiberKey = Object.keys(src).find(k => k.startsWith('__reactFiber$'));
+      if (!fiberKey) continue;
+      for (let node = src[fiberKey]; node; node = node.return) {
+        const val = node.memoizedProps?.value;
+        const provider = val?.cascadeContext?.state?.agentStateProvider;
+        if (!provider) continue;
+        const snap = typeof provider.getState === 'function' ? provider.getState() : provider;
+        const snapId = String(snap?.conversationId || snap?.cascadeId || '');
+        if (!convId || !snapId || snapId === convId) {
+          const st = snap?.status;
+          return {
+            convId: snapId || convId,
+            running: st === 2 || st === 4,
+            status: st ?? null
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  async function refreshActiveTelemetry(force = false) {
     if (state.disposed || document.hidden) return;
-    state.lastTelemetryFetchMs = Date.now();
+    const now = Date.now();
+    if (!force && now - state.lastTelemetryFetchMs < 1500) return;
+    state.lastTelemetryFetchMs = now;
     const convIds = new Set(['']);
     for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
       convIds.add(group.dataset.convId || '');
@@ -1434,12 +1700,39 @@
     }
   }
 
+  function getLiveWeeklyWindows() {
+    const now = Date.now();
+    const DAY_7 = 7 * 86_400_000;
+    const poolStarts = {};
+    const activeStarts = [];
+    for (const g of state.liveQuota.groups || []) {
+      const name = String(g.displayName || '');
+      const poolKey = /argon/i.test(name) ? 'argon' : /claude|gpt/i.test(name) ? 'claude' : 'gemini';
+      const weekly = (g.buckets || []).find(b => b.window === 'weekly' || /weekly/i.test(b.bucketId || ''));
+      if (weekly?.resetTimeMs && weekly.resetTimeMs > now) {
+        const startMs = weekly.resetTimeMs - DAY_7;
+        poolStarts[poolKey] = startMs;
+        activeStarts.push(startMs);
+      }
+    }
+    const primaryStart = activeStarts.length ? Math.min(...activeStarts) : null;
+    return { weeklyStartMs: primaryStart, weeklyPoolStarts: Object.keys(poolStarts).length ? poolStarts : null };
+  }
+
   async function loadDashboardData() {
     state.dashboardLoading = true;
     state.dashboardError = '';
     renderDashboard();
     try {
-      state.dashboardData = await callHost('telemetry.dashboard', { range: state.range });
+      if (state.range === 'weeklyQuota' && !state.liveQuota.groups.length) {
+        await fetchLiveQuota(false).catch(() => {});
+      }
+      const { weeklyStartMs, weeklyPoolStarts } = getLiveWeeklyWindows();
+      state.dashboardData = await callHost('telemetry.dashboard', {
+        range: state.range,
+        weeklyStartMs,
+        weeklyPoolStarts
+      });
     } catch (err) {
       state.dashboardError = err?.message || '读取本地遥测失败';
     } finally {
@@ -1448,8 +1741,180 @@
     }
   }
 
+  function findHostProviders() {
+    const src = document.querySelector('[aria-label="Message input"], [data-agy-original-aria-label="Message input"]')
+      || document.querySelector('a[href="/customizations"]')
+      || document.querySelector('#root')?.firstElementChild
+      || document.body?.firstElementChild;
+    if (!src) return [];
+    const fiberKey = Object.keys(src).find(k => k.startsWith('__reactFiber$'));
+    if (!fiberKey) return [];
+    const providers = [];
+    for (let node = src[fiberKey]; node; node = node.return) {
+      if (node.tag === 10 && node.memoizedProps?.value !== undefined) {
+        providers.push(node.memoizedProps.value);
+      }
+    }
+    return providers;
+  }
+
+  function toTimestampMs(raw) {
+    if (raw == null) return null;
+    if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : null;
+    if (typeof raw === 'bigint') {
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    if (typeof raw === 'string') {
+      const t = Date.parse(raw);
+      return Number.isFinite(t) && t > 0 ? t : null;
+    }
+    if (typeof raw === 'object' && raw.seconds != null) {
+      const sec = Number(raw.seconds);
+      const nanos = Number(raw.nanos || 0);
+      if (Number.isFinite(sec) && sec > 0) {
+        return Math.round(sec * 1000 + (Number.isFinite(nanos) ? nanos / 1e6 : 0));
+      }
+    }
+    return null;
+  }
+
+  function normalizeQuotaGroups(rawGroups) {
+    return (Array.isArray(rawGroups) ? rawGroups : [])
+      .filter(g => g && typeof g === 'object')
+      .map(g => ({
+        displayName: String(g.displayName || '').trim() || '模型额度',
+        buckets: (Array.isArray(g.buckets) ? g.buckets : [])
+          .filter(b => b && b.disabled !== true)
+          .map(b => {
+            const rawFrac = b.remaining?.case === 'remainingFraction' ? b.remaining.value : b.remainingFraction;
+            const remainingFraction = typeof rawFrac === 'number' && Number.isFinite(rawFrac)
+              ? Math.max(0, Math.min(1, rawFrac))
+              : null;
+            const rawResetMs = toTimestampMs(b.resetTime) ?? toTimestampMs(b.resetTimeMs);
+            const resetTimeMs = (remainingFraction != null && remainingFraction >= 1 && b.description === '') ? null : rawResetMs;
+            return {
+              bucketId: String(b.bucketId || ''),
+              window: b.window === 'weekly' || /weekly/i.test(b.bucketId || '') ? 'weekly' : '5h',
+              remainingFraction,
+              resetTimeMs
+            };
+          })
+      }))
+      .filter(g => g.buckets.length > 0);
+  }
+
+  async function fetchLiveQuota(forceRefresh = false) {
+    if (state.disposed) return;
+    const now = Date.now();
+    const isForce = Boolean(forceRefresh && now - state.liveQuota.lastForceAt >= 15_000);
+    if (isForce) state.liveQuota.lastForceAt = now;
+
+    state.liveQuota.loading = true;
+    state.liveQuota.error = '';
+    if (state.dashboardOpen && state.activeTab === 'quota' && !state.liveQuota.groups.length) {
+      renderDashboardViewportOnly();
+    }
+
+    try {
+      const providers = findHostProviders();
+      const svc = providers.find(v => typeof v?.forkConversation === 'function') || null;
+      const ccs = providers.find(v => typeof v?.core?.cloudCodeService?.retrieveUserQuotaSummary === 'function')?.core?.cloudCodeService
+        || providers.find(v => typeof v?.cloudCodeService?.retrieveUserQuotaSummary === 'function')?.cloudCodeService
+        || null;
+      const store = providers.map(v => v?.store).find(s => s?.getState && s?.dispatch) || null;
+
+      let reply = null;
+      if (typeof svc?.retrieveUserQuotaSummary === 'function') {
+        reply = await svc.retrieveUserQuotaSummary(isForce ? { forceRefresh: true } : {});
+      } else if (typeof ccs?.retrieveUserQuotaSummary === 'function') {
+        reply = await ccs.retrieveUserQuotaSummary(isForce);
+      } else {
+        const cached = store?.getState?.()?.modelQuotaApi?.queries?.all;
+        if (Array.isArray(cached?.data?.groups)) {
+          reply = { response: cached.data, fetchedAt: cached.fulfilledTimeStamp };
+        }
+      }
+
+      const rawGroups = reply?.response?.groups || reply?.groups || [];
+      const groups = normalizeQuotaGroups(rawGroups);
+      if (!groups.length) throw new Error('暂未获取到实时额度数据');
+
+      state.liveQuota.groups = groups;
+      state.liveQuota.fetchedAt = Number(reply?.fetchedAt) || Date.now();
+      state.liveQuota.error = '';
+    } catch (err) {
+      if (!state.liveQuota.groups.length) {
+        state.liveQuota.error = err?.message || '读取 Antigravity 额度失败';
+      }
+    } finally {
+      state.liveQuota.loading = false;
+      if (state.dashboardOpen && state.activeTab === 'quota') {
+        renderDashboardViewportOnly();
+      }
+    }
+  }
+
+  function navigateToConversation(convId) {
+    if (!convId) return;
+    const targetPath = `/c/${convId}`;
+    try {
+      const link = document.querySelector(`a[href^="${targetPath}"]`);
+      if (link) {
+        closeDashboard();
+        link.click();
+        return;
+      }
+      const src = document.querySelector('#root')?.firstElementChild || document.body?.firstElementChild;
+      const fiberKey = src && Object.keys(src).find(k => k.startsWith('__reactFiber$'));
+      if (fiberKey) {
+        for (let node = src[fiberKey]; node; node = node.return) {
+          const val = node.memoizedProps?.value;
+          if (typeof val?.navigator?.push === 'function') {
+            closeDashboard();
+            val.navigator.push(targetPath);
+            return;
+          }
+        }
+      }
+      if (typeof history?.pushState === 'function') {
+        closeDashboard();
+        history.pushState(null, '', targetPath);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    } catch {}
+  }
+
+  function drillToTab(tabId, filters = {}) {
+    if (tabId === 'requests') {
+      state.reqModelFilter = filters.model ?? 'all';
+      state.reqScopeFilter = filters.scope ?? 'all';
+      state.reqStatusFilter = filters.status ?? 'all';
+      state.reqDayFilter = filters.day ?? '';
+      state.reqLimit = 80;
+    } else if (tabId === 'errors') {
+      state.errModelFilter = filters.model ?? 'all';
+      state.errKindFilter = filters.kind ?? 'all';
+      state.errMessageFilter = filters.message ?? '';
+      state.errLimit = 80;
+    }
+    state.activeTab = tabId;
+    const panel = state.shellEl?.querySelector('.aglg-panel');
+    const tabsEl = panel?.querySelector('.aglg-tabs');
+    if (tabsEl) {
+      for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
+        b.setAttribute('aria-selected', b.dataset.tabId === tabId ? 'true' : 'false');
+      }
+      syncSlidingPill(tabsEl);
+    }
+    const filterRow = panel?.querySelector('.aglg-filter-row');
+    if (filterRow) filterRow.hidden = !FILTER_TABS.has(tabId);
+    renderDashboardViewportOnly();
+  }
+
   function openDashboard() {
     closePopover();
+    closeDropdown();
     state.dashboardOpen = true;
     document.documentElement.dataset.aglgDashboard = 'open';
     if (state.navBtnEl) state.navBtnEl.setAttribute('aria-current', 'page');
@@ -1465,9 +1930,13 @@
       document.body.append(state.shellEl);
     }
     void loadDashboardData();
+    if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
+      void fetchLiveQuota(false);
+    }
   }
 
   function closeDashboard() {
+    closeDropdown();
     state.dashboardOpen = false;
     delete document.documentElement.dataset.aglgDashboard;
     if (state.navBtnEl) state.navBtnEl.removeAttribute('aria-current');
@@ -1484,6 +1953,14 @@
   function renderOverviewTab(data) {
     const ov = data.overview;
     const maxTokensDay = Math.max(...(data.dailyActivity || []).map(d => d.tokens), 1);
+
+    const errCardSub = ov.errorCount
+      ? (ov.canceledCount > 0 && ov.realErrorCount > 0
+          ? `真实异常 ${ov.realErrorCount} · 已取消 ${ov.canceledCount}`
+          : ov.canceledCount === ov.errorCount
+            ? `含 ${ov.canceledCount} 条已取消 · 点击排查`
+            : '点击排查错误明细')
+      : '本周期无报错事件';
 
     return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
       el('div', { className: 'aglg-metric-grid' },
@@ -1512,21 +1989,38 @@
           el('div', { className: 'aglg-kpi-value' }, fmtMoney(ov.totalUsd)),
           el('div', { className: 'aglg-kpi-sub' }, `思维 Token ${fmtTokens(ov.totalThinkingTokens)}`)
         ),
-        el('section', { className: 'aglg-card' },
+        el('section', {
+          className: 'aglg-card aglg-card-clickable',
+          role: 'button',
+          tabIndex: 0,
+          title: '点击跳转到错误事件筛选查看',
+          onClick: () => drillToTab('errors', { kind: ov.realErrorCount > 0 ? 'real' : 'all' }),
+          onKeydown: e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              drillToTab('errors', { kind: ov.realErrorCount > 0 ? 'real' : 'all' });
+            }
+          }
+        },
           el('div', { className: 'aglg-muted' }, '异常 / 重试'),
           el('div', { className: 'aglg-kpi-value' }, `${ov.errorCount} / ${ov.retryCount}`),
-          el('div', { className: 'aglg-kpi-sub' }, ov.errorCount ? '可在「错误事件」排查明细' : '本周期无报错事件')
+          el('div', { className: 'aglg-kpi-sub' }, errCardSub)
         )
       ),
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '近期每日用量活动（近 14 天）'),
-          el('span', { className: 'aglg-muted' }, '本地 SQLite 只读聚合')
+          el('span', { className: 'aglg-muted' }, '点击柱条按日期查看请求')
         ),
         data.dailyActivity?.length
           ? el('div', { className: 'aglg-bar-chart' },
               ...data.dailyActivity.map(d =>
-                el('div', { className: 'aglg-bar-col', title: `${d.day}: ${d.requests} 次请求 · ${fmtTokens(d.tokens)} tokens · ${fmtMoney(d.usd)}` },
+                el('button', {
+                  type: 'button',
+                  className: 'aglg-bar-col is-clickable',
+                  title: `${d.day}: ${d.requests} 次请求 · ${fmtTokens(d.tokens)} tokens · ${fmtMoney(d.usd)}（点击查看明细）`,
+                  onClick: () => drillToTab('requests', { day: d.day })
+                },
                   el('div', {
                     className: 'aglg-bar-fill',
                     style: { height: `${Math.max(8, Math.round((d.tokens / maxTokensDay) * 82))}px` }
@@ -1540,7 +2034,7 @@
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '分模型用量拆解'),
-          el('span', { className: 'aglg-muted' }, `${data.models.length} 个模型`)
+          el('span', { className: 'aglg-muted' }, `${data.models.length} 个模型 · 点击行下钻`)
         ),
         data.models.length
           ? el('div', { className: 'aglg-table-wrap' },
@@ -1555,16 +2049,29 @@
                   el('th', null, '首字'),
                   el('th', null, '估算费用')
                 )),
-                el('tbody', null, ...data.models.map(m => el('tr', null,
-                  el('td', null, m.modelName),
-                  el('td', null, String(m.requests)),
-                  el('td', null, fmtTokens(m.inputTokens)),
-                  el('td', null, `${m.cacheHitRate}%`),
-                  el('td', null, fmtTokens(m.outputTokens)),
-                  el('td', null, m.avgSpeed ? `${m.avgSpeed} tok/s` : '-'),
-                  el('td', null, m.avgTtftMs ? `${m.avgTtftMs} ms` : '-'),
-                  el('td', null, fmtMoney(m.totalUsd))
-                )))
+                el('tbody', null, ...data.models.map(m =>
+                  el('tr', {
+                    className: 'aglg-row-clickable',
+                    tabIndex: 0,
+                    title: `点击在请求事件中查看 ${m.modelName}`,
+                    onClick: () => drillToTab('requests', { model: m.modelName }),
+                    onKeydown: e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        drillToTab('requests', { model: m.modelName });
+                      }
+                    }
+                  },
+                    el('td', null, m.modelName),
+                    el('td', null, String(m.requests)),
+                    el('td', null, fmtTokens(m.inputTokens)),
+                    el('td', null, `${m.cacheHitRate}%`),
+                    el('td', null, fmtTokens(m.outputTokens)),
+                    el('td', null, m.avgSpeed ? `${m.avgSpeed} tok/s` : '-'),
+                    el('td', null, m.avgTtftMs ? `${m.avgTtftMs} ms` : '-'),
+                    el('td', null, fmtMoney(m.totalUsd))
+                  )
+                ))
               )
             )
           : el('div', { className: 'aglg-muted' }, '暂无模型统计数据')
@@ -1573,209 +2080,684 @@
   }
 
   function renderRequestsTab(data) {
-    const q = state.searchFilter.trim().toLowerCase();
-    const list = q
-      ? data.requests.filter(r =>
-          r.modelName.toLowerCase().includes(q)
-          || r.title.toLowerCase().includes(q)
-          || r.error.toLowerCase().includes(q))
-      : data.requests;
+    const allReqs = Array.isArray(data.requests) ? data.requests : [];
+    const activeConvId = detectConversationId(document.querySelector('[data-testid="model-selector-trigger"]')?.closest('.surface-composer-card'));
+    const modelOpts = [...new Set(allReqs.map(r => r.modelName).filter(Boolean))];
+    if (state.reqModelFilter !== 'all' && !modelOpts.includes(state.reqModelFilter)) {
+      modelOpts.unshift(state.reqModelFilter);
+    }
 
-    return el('section', { className: 'aglg-card' },
-      el('div', { className: 'aglg-card-head' },
-        el('h3', { className: 'aglg-card-title' }, `请求事件（最新 ${list.length} 条）`),
-        el('input', {
-          type: 'search',
-          className: 'aglg-input',
-          placeholder: '按模型 / 会话名过滤...',
-          value: state.searchFilter,
-          onInput: e => {
-            state.searchFilter = e.target.value;
-            renderDashboardViewportOnly();
-          }
-        })
-      ),
-      list.length
-        ? el('div', { className: 'aglg-table-wrap' },
-            el('table', { className: 'aglg-table' },
-              el('thead', null, el('tr', null,
-                el('th', null, '时间'),
-                el('th', null, '会话'),
-                el('th', null, '模型'),
-                el('th', null, '输入 / 缓存 / 输出'),
-                el('th', null, '速度'),
-                el('th', null, '首字'),
-                el('th', null, '费用'),
-                el('th', null, '状态')
-              )),
-              el('tbody', null, ...list.map(r => {
-                const statusBadge = r.error
-                  ? el('span', { className: 'aglg-badge', 'data-tone': 'err' }, '报错')
-                  : r.retries > 0
-                    ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, `重试 ${r.retries}`)
-                    : el('span', { className: 'aglg-badge', 'data-tone': 'ok' }, '正常');
-                return el('tr', null,
-                  el('td', null, fmtTime(r.timestampMs)),
-                  el('td', { style: { maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: r.title }, r.title),
-                  el('td', null, r.modelName),
-                  el('td', null, `${fmtTokens(r.inputTokens)} / ${fmtTokens(r.cacheReadTokens)} / ${fmtTokens(r.outputTokens)}`),
-                  el('td', null, r.speed ? `${r.speed} tok/s` : '-'),
-                  el('td', null, r.ttftMs ? `${r.ttftMs} ms` : '-'),
-                  el('td', null, fmtMoney(r.totalUsd)),
-                  el('td', null, statusBadge)
-                );
-              }))
-            )
+    const headTitleEl = el('h3', { className: 'aglg-card-title' }, '请求事件');
+    const chipsRowEl = el('div', { className: 'aglg-chips-row' });
+    const bodyWrapEl = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+
+    const refreshListOnly = () => {
+      const q = state.searchFilter.trim().toLowerCase();
+      const filtered = allReqs.filter(r => {
+        if (state.reqModelFilter !== 'all' && r.modelName !== state.reqModelFilter) return false;
+        if (state.reqScopeFilter === 'current' && activeConvId && r.conversationId !== activeConvId) return false;
+        if (state.reqDayFilter && r.dayKey !== state.reqDayFilter) return false;
+        if (state.reqStatusFilter === 'ok' && (r.error || r.retries > 0)) return false;
+        if (state.reqStatusFilter === 'error' && !r.error && !(r.retries > 0)) return false;
+        if (state.reqStatusFilter === 'cache-anomaly' && !r.cacheAnomaly) return false;
+        if (state.reqStatusFilter === 'compaction' && !r.isCompaction) return false;
+        if (q) {
+          const hit = r.modelName.toLowerCase().includes(q)
+            || r.title.toLowerCase().includes(q)
+            || (r.error || '').toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+        return true;
+      });
+
+      headTitleEl.textContent = `请求事件（${filtered.length} 条${allReqs.length >= 1000 ? '+' : ''}）`;
+
+      const chips = [];
+      const addChip = (label, onClear) => {
+        chips.push(
+          el('span', { className: 'aglg-chip' },
+            el('span', null, label),
+            el('button', { type: 'button', className: 'aglg-chip-x', 'aria-label': '清除条件', onClick: onClear }, '×')
           )
-        : el('div', { className: 'aglg-muted' }, '当前过滤条件下暂无请求记录')
+        );
+      };
+      if (state.reqDayFilter) {
+        addChip(`日期: ${state.reqDayFilter}`, () => { state.reqDayFilter = ''; refreshListOnly(); });
+      }
+      if (state.reqModelFilter !== 'all') {
+        addChip(`模型: ${state.reqModelFilter}`, () => { state.reqModelFilter = 'all'; renderDashboardViewportOnly(); });
+      }
+      if (state.reqScopeFilter === 'current') {
+        addChip('范围: 当前会话', () => { state.reqScopeFilter = 'all'; renderDashboardViewportOnly(); });
+      }
+      if (state.reqStatusFilter !== 'all') {
+        const labelMap = { ok: '正常', error: '报错/重试', 'cache-anomaly': '缓存异常', compaction: '压缩' };
+        addChip(`状态: ${labelMap[state.reqStatusFilter] || state.reqStatusFilter}`, () => { state.reqStatusFilter = 'all'; renderDashboardViewportOnly(); });
+      }
+      if (chips.length > 0) {
+        chips.push(
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            style: { minHeight: '24px', padding: '0 8px', fontSize: '11.5px' },
+            onClick: () => {
+              state.searchFilter = '';
+              state.reqModelFilter = 'all';
+              state.reqScopeFilter = 'all';
+              state.reqStatusFilter = 'all';
+              state.reqDayFilter = '';
+              state.reqLimit = 80;
+              renderDashboardViewportOnly();
+            }
+          }, '清除筛选')
+        );
+      }
+      chipsRowEl.replaceChildren(...chips);
+      chipsRowEl.hidden = chips.length === 0;
+
+      if (!filtered.length) {
+        bodyWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '8px 0' } }, '当前过滤条件下暂无请求记录'));
+        return;
+      }
+
+      const shown = filtered.slice(0, state.reqLimit);
+      const anomalyText = a => {
+        if (!a) return '';
+        if (a.kind === 'cleared') return `短间隔 (${a.gapSec}s) 缓存清空：${a.prevHit}% → 0%`;
+        if (a.kind === 'dropped') return `短间隔 (${a.gapSec}s) 缓存骤降：${a.prevHit}% → ${a.curHit}%`;
+        return `短间隔 (${a.gapSec}s) 连续未命中：缓存读取 0`;
+      };
+
+      const tableWrap = el('div', { className: 'aglg-table-wrap' },
+        el('table', { className: 'aglg-table' },
+          el('thead', null, el('tr', null,
+            el('th', null, '时间'),
+            el('th', null, '会话'),
+            el('th', null, '模型'),
+            el('th', null, '输入 / 缓存 / 输出'),
+            el('th', null, '缓存命中'),
+            el('th', null, '速度 / 首字'),
+            el('th', null, '费用'),
+            el('th', null, '状态')
+          )),
+          el('tbody', null, ...shown.map(r => {
+            const statusBadge = r.error
+              ? el('span', { className: 'aglg-badge', 'data-tone': r.errorKind === 'canceled' ? 'muted' : 'err' }, r.errorKind === 'canceled' ? '已取消' : '报错')
+              : r.retries > 0
+                ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, `重试 ${r.retries}`)
+                : el('span', { className: 'aglg-badge', 'data-tone': 'ok' }, '正常');
+
+            const hitCell = el('td', { title: r.cacheAnomaly ? anomalyText(r.cacheAnomaly) : undefined },
+              el('span', null, r.cacheHitRate == null ? '-' : `${r.cacheHitRate}%`),
+              r.cacheAnomaly
+                ? el('span', {
+                    className: 'aglg-badge',
+                    'data-tone': r.cacheAnomaly.kind === 'missed' ? 'warn' : 'err',
+                    style: { marginLeft: '6px' }
+                  }, r.cacheAnomaly.kind === 'cleared' ? '清空' : r.cacheAnomaly.kind === 'dropped' ? '骤降' : '未命中')
+                : null
+            );
+
+            const speedCell = r.isCompaction
+              ? (r.streamingMs ? `${(r.streamingMs / 1000).toFixed(1)}s` : '-')
+              : `${r.speed ? `${r.speed} tok/s` : '-'}${r.ttftMs ? ` · ${(r.ttftMs / 1000).toFixed(1)}s` : ''}`;
+
+            return el('tr', null,
+              el('td', null, fmtTime(r.timestampMs)),
+              el('td', null,
+                el('button', {
+                  type: 'button',
+                  className: 'aglg-link-btn',
+                  title: `打开会话：${r.title}`,
+                  onClick: () => navigateToConversation(r.conversationId)
+                }, r.title)
+              ),
+              el('td', null,
+                el('span', null, r.modelName),
+                r.isCompaction ? el('span', { className: 'aglg-badge', 'data-tone': 'info', style: { marginLeft: '6px' } }, '压缩') : null
+              ),
+              el('td', null, `${fmtTokens(r.inputTokens)} / ${fmtTokens(r.cacheReadTokens)} / ${fmtTokens(r.outputTokens)}`),
+              hitCell,
+              el('td', null, speedCell),
+              el('td', null, fmtMoney(r.totalUsd)),
+              el('td', null, statusBadge)
+            );
+          }))
+        )
+      );
+
+      const footerRow = el('div', { className: 'aglg-load-more' },
+        el('span', { className: 'aglg-muted' }, `已显示 ${shown.length} / ${filtered.length} 条`),
+        filtered.length > shown.length
+          ? el('button', {
+              type: 'button',
+              className: 'aglg-btn',
+              onClick: () => { state.reqLimit += 100; refreshListOnly(); }
+            }, '显示更多 (+100)')
+          : null
+      );
+
+      bodyWrapEl.replaceChildren(tableWrap, footerRow);
+    };
+
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'aglg-input',
+      style: { flex: '1 1 180px', minWidth: '140px' },
+      placeholder: '搜索模型 / 会话 / 错误内容...',
+      value: state.searchFilter,
+      onInput: e => {
+        state.searchFilter = e.target.value;
+        state.reqLimit = 80;
+        refreshListOnly();
+      }
+    });
+
+    const modelSelect = createGlassSelect({
+      value: state.reqModelFilter,
+      ariaLabel: '按模型筛选',
+      minMenuWidth: 168,
+      options: [
+        { value: 'all', label: '全部模型' },
+        ...modelOpts.map(m => ({ value: m, label: m }))
+      ],
+      onChange: val => {
+        state.reqModelFilter = val;
+        state.reqLimit = 80;
+        refreshListOnly();
+      }
+    });
+
+    const scopeSelect = createGlassSelect({
+      value: state.reqScopeFilter,
+      ariaLabel: '会话范围',
+      minMenuWidth: 120,
+      options: [
+        { value: 'all', label: '全部会话' },
+        { value: 'current', label: '当前会话' }
+      ],
+      onChange: val => {
+        state.reqScopeFilter = val;
+        state.reqLimit = 80;
+        refreshListOnly();
+      }
+    });
+
+    const statusSelect = createGlassSelect({
+      value: state.reqStatusFilter,
+      ariaLabel: '按状态筛选',
+      minMenuWidth: 130,
+      options: [
+        { value: 'all', label: '全部结果' },
+        { value: 'ok', label: '正常' },
+        { value: 'error', label: '报错 / 重试' },
+        { value: 'cache-anomaly', label: '缓存异常' },
+        { value: 'compaction', label: '上下文压缩' }
+      ],
+      onChange: val => {
+        state.reqStatusFilter = val;
+        state.reqLimit = 80;
+        refreshListOnly();
+      }
+    });
+
+    refreshListOnly();
+
+    return el('section', { className: 'aglg-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } }, headTitleEl),
+      el('div', { className: 'aglg-toolbar-row' }, searchInput, modelSelect, scopeSelect, statusSelect),
+      chipsRowEl,
+      bodyWrapEl
     );
   }
 
   function renderErrorsTab(data) {
     const errs = data.errors;
+    const allErrEvents = Array.isArray(errs.events) ? errs.events : [];
+    const modelOpts = [...new Set(allErrEvents.map(ev => ev.modelName).filter(Boolean))];
+    if (state.errModelFilter !== 'all' && !modelOpts.includes(state.errModelFilter)) {
+      modelOpts.unshift(state.errModelFilter);
+    }
+
+    const summaryBodyEl = el('div');
+    const detailWrapEl = el('div');
+
+    const renderSummaryTable = () => {
+      if (!errs.summary.length) {
+        summaryBodyEl.replaceChildren(el('div', { className: 'aglg-muted' }, '本周期所有本地请求均正常完成，未捕获报错或重试异常。'));
+        return;
+      }
+      summaryBodyEl.replaceChildren(
+        el('div', { className: 'aglg-table-wrap' },
+          el('table', { className: 'aglg-table' },
+            el('thead', null, el('tr', null, el('th', null, '错误摘要（点击筛选下方明细）'), el('th', null, '类型'), el('th', null, '次数'))),
+            el('tbody', null, ...errs.summary.map(s => {
+              const selected = state.errMessageFilter === s.message;
+              const kindBadge = s.kind === 'canceled'
+                ? el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, '已取消')
+                : s.kind === 'stall'
+                  ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, '断流/超时')
+                  : el('span', { className: 'aglg-badge', 'data-tone': 'err' }, '请求异常');
+              return el('tr', {
+                className: `aglg-row-clickable${selected ? ' is-selected' : ''}`,
+                tabIndex: 0,
+                onClick: () => {
+                  state.errMessageFilter = selected ? '' : s.message;
+                  state.errLimit = 80;
+                  renderSummaryTable();
+                  refreshErrorDetails();
+                },
+                onKeydown: e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    state.errMessageFilter = selected ? '' : s.message;
+                    state.errLimit = 80;
+                    renderSummaryTable();
+                    refreshErrorDetails();
+                  }
+                }
+              },
+                el('td', null, s.message),
+                el('td', null, kindBadge),
+                el('td', null, String(s.count))
+              );
+            }))
+          )
+        )
+      );
+    };
+
+    const refreshErrorDetails = () => {
+      const q = state.errSearch.trim().toLowerCase();
+      const filtered = allErrEvents.filter(ev => {
+        if (state.errModelFilter !== 'all' && ev.modelName !== state.errModelFilter) return false;
+        if (state.errKindFilter === 'real' && ev.errorKind === 'canceled') return false;
+        if (state.errKindFilter === 'stall' && ev.errorKind !== 'stall') return false;
+        if (state.errKindFilter === 'canceled' && ev.errorKind !== 'canceled') return false;
+        const msg = ev.error || (ev.retryErrors || []).join(' | ');
+        if (state.errMessageFilter && !msg.includes(state.errMessageFilter)) return false;
+        if (q) {
+          const hit = (ev.title || '').toLowerCase().includes(q)
+            || (ev.modelName || '').toLowerCase().includes(q)
+            || msg.toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        detailWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '6px 0' } }, '当前筛选条件下无异常明细'));
+        return;
+      }
+
+      const shown = filtered.slice(0, state.errLimit);
+      const tableWrap = el('div', { className: 'aglg-table-wrap' },
+        el('table', { className: 'aglg-table' },
+          el('thead', null, el('tr', null,
+            el('th', null, '时间'),
+            el('th', null, '会话'),
+            el('th', null, '模型'),
+            el('th', null, '错误内容'),
+            el('th', null, '操作')
+          )),
+          el('tbody', null, ...shown.map(ev => {
+            const msg = ev.error || (ev.retryErrors || []).join(' | ');
+            const isCopied = state.copiedErrorId === ev.id;
+            const kindTag = ev.errorKind === 'stall'
+              ? el('span', { className: 'aglg-badge', 'data-tone': 'warn', style: { marginRight: '6px' } }, '断流超时')
+              : ev.errorKind === 'canceled'
+                ? el('span', { className: 'aglg-badge', 'data-tone': 'muted', style: { marginRight: '6px' } }, '已取消')
+                : null;
+            return el('tr', null,
+              el('td', null, fmtTime(ev.timestampMs)),
+              el('td', null,
+                el('button', {
+                  type: 'button',
+                  className: 'aglg-link-btn',
+                  title: `打开会话：${ev.title}`,
+                  onClick: () => navigateToConversation(ev.conversationId)
+                }, ev.title)
+              ),
+              el('td', null, ev.modelName),
+              el('td', {
+                style: {
+                  color: ev.errorKind === 'canceled' ? 'var(--studio-ink-muted)' : 'var(--studio-danger-ink)',
+                  maxWidth: '380px',
+                  overflowWrap: 'anywhere'
+                }
+              }, kindTag, msg),
+              el('td', null,
+                el('button', {
+                  type: 'button',
+                  className: 'aglg-btn aglg-copy-btn',
+                  onClick: async () => {
+                    try {
+                      await navigator.clipboard.writeText(msg);
+                      state.copiedErrorId = ev.id;
+                      refreshErrorDetails();
+                      setTimeout(() => {
+                        if (state.copiedErrorId === ev.id) {
+                          state.copiedErrorId = '';
+                          if (state.dashboardOpen && state.activeTab === 'errors') refreshErrorDetails();
+                        }
+                      }, 1500);
+                    } catch {}
+                  }
+                }, isCopied ? '已复制' : '复制')
+              )
+            );
+          }))
+        )
+      );
+
+      const footerRow = el('div', { className: 'aglg-load-more' },
+        el('span', { className: 'aglg-muted' }, `已显示 ${shown.length} / ${filtered.length} 条`),
+        filtered.length > shown.length
+          ? el('button', {
+              type: 'button',
+              className: 'aglg-btn',
+              onClick: () => { state.errLimit += 100; refreshErrorDetails(); }
+            }, '显示更多 (+100)')
+          : null
+      );
+
+      detailWrapEl.replaceChildren(tableWrap, footerRow);
+    };
+
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'aglg-input',
+      style: { flex: '1 1 180px', minWidth: '140px' },
+      placeholder: '搜索错误内容 / 会话 / 模型...',
+      value: state.errSearch,
+      onInput: e => {
+        state.errSearch = e.target.value;
+        state.errLimit = 80;
+        refreshErrorDetails();
+      }
+    });
+
+    const kindSelect = createGlassSelect({
+      value: state.errKindFilter,
+      ariaLabel: '按异常类型筛选',
+      minMenuWidth: 132,
+      options: [
+        { value: 'all', label: '全部记录' },
+        { value: 'real', label: '仅真实异常' },
+        { value: 'stall', label: '断流 / 超时' },
+        { value: 'canceled', label: '用户取消' }
+      ],
+      onChange: val => {
+        state.errKindFilter = val;
+        state.errLimit = 80;
+        refreshErrorDetails();
+      }
+    });
+
+    const modelSelect = createGlassSelect({
+      value: state.errModelFilter,
+      ariaLabel: '按模型筛选',
+      minMenuWidth: 156,
+      options: [
+        { value: 'all', label: '全部模型' },
+        ...modelOpts.map(m => ({ value: m, label: m }))
+      ],
+      onChange: val => {
+        state.errModelFilter = val;
+        state.errLimit = 80;
+        refreshErrorDetails();
+      }
+    });
+
+    renderSummaryTable();
+    refreshErrorDetails();
+
     return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '错误分类汇总'),
-          el('span', { className: 'aglg-badge', 'data-tone': errs.total ? 'err' : 'ok' }, `${errs.total} 条异常记录`)
+          el('span', { className: 'aglg-badge', 'data-tone': errs.realTotal ? 'err' : errs.total ? 'muted' : 'ok' },
+            `${errs.total} 条（真实异常 ${errs.realTotal ?? errs.total} · 已取消 ${errs.canceledTotal ?? 0}）`)
         ),
-        errs.summary.length
-          ? el('div', { className: 'aglg-table-wrap' },
-              el('table', { className: 'aglg-table' },
-                el('thead', null, el('tr', null, el('th', null, '错误摘要'), el('th', null, '次数'))),
-                el('tbody', null, ...errs.summary.map(s => el('tr', null,
-                  el('td', null, s.message),
-                  el('td', null, String(s.count))
-                )))
-              )
-            )
-          : el('div', { className: 'aglg-muted' }, '本周期所有本地请求均正常完成，未捕获报错或重试异常。')
+        summaryBodyEl
       ),
-      errs.events.length
-        ? el('section', { className: 'aglg-card' },
-            el('div', { className: 'aglg-card-head' },
-              el('h3', { className: 'aglg-card-title' }, '异常明细日志')
+      allErrEvents.length
+        ? el('section', { className: 'aglg-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+            el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
+              el('h3', { className: 'aglg-card-title' }, '异常明细日志'),
+              state.errMessageFilter
+                ? el('button', {
+                    type: 'button',
+                    className: 'aglg-btn',
+                    onClick: () => {
+                      state.errMessageFilter = '';
+                      renderSummaryTable();
+                      refreshErrorDetails();
+                    }
+                  }, '清除摘要筛选')
+                : null
             ),
-            el('div', { className: 'aglg-table-wrap' },
-              el('table', { className: 'aglg-table' },
-                el('thead', null, el('tr', null,
-                  el('th', null, '时间'),
-                  el('th', null, '会话'),
-                  el('th', null, '模型'),
-                  el('th', null, '错误内容')
-                )),
-                el('tbody', null, ...errs.events.map(ev => el('tr', null,
-                  el('td', null, fmtTime(ev.timestampMs)),
-                  el('td', null, ev.title),
-                  el('td', null, ev.modelName),
-                  el('td', { style: { color: 'var(--studio-danger-ink)', maxWidth: '420px', overflowWrap: 'anywhere' } }, ev.error || ev.retryErrors.join(' | '))
-                )))
-              )
-            )
+            el('div', { className: 'aglg-toolbar-row' }, searchInput, kindSelect, modelSelect),
+            detailWrapEl
           )
         : null
     );
   }
 
-  function renderQuotaTab(data) {
-    const w = data.weeklyWindow;
-    const h5 = data.fiveHourWindow;
-    const paceDiff = Number((w.usedPct - w.paceReferencePct).toFixed(1));
-    const paceText = paceDiff > 5
-      ? `高于匀速参考 +${paceDiff}%（消耗偏快）`
-      : paceDiff < -5
-        ? `低于匀速参考 ${paceDiff}%（余量充足）`
-        : '接近 7 天匀速节奏';
+  function computeWeeklyPace(bucket, now = Date.now()) {
+    if (!bucket || bucket.window !== 'weekly') return null;
+    const frac = bucket.remainingFraction;
+    const resetMs = bucket.resetTimeMs;
+    if (frac == null || frac >= 0.999 || !resetMs || resetMs <= now) return null;
+    const DAY_MS = 86_400_000;
+    const SEVEN_DAYS_MS = 7 * DAY_MS;
+    const cycleStartMs = resetMs - SEVEN_DAYS_MS;
+    const elapsedMs = Math.max(0, Math.min(SEVEN_DAYS_MS, now - cycleStartMs));
+    const remainingMs = Math.max(0, resetMs - now);
+    const dayIndex = Math.min(7, Math.max(1, Math.floor(elapsedMs / DAY_MS) + 1));
+    const expectedFrac = Math.max(0, Math.min(1, remainingMs / SEVEN_DAYS_MS));
+    const expectedPct = Math.round(expectedFrac * 100);
+    const tickPct = Number(Math.min(98, Math.max(2, expectedFrac * 100)).toFixed(2));
+    const deltaPct = Math.round((frac - expectedFrac) * 100);
+    return { dayIndex, expectedPct, tickPct, deltaPct };
+  }
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
-      el('div', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '本地只读额度估算声明（严守 Google TOS）'),
-          el('span', { className: 'aglg-badge', 'data-tone': 'ok' }, '零 OAuth 访问')
-        ),
-        el('div', { className: 'aglg-muted' },
-          '本插件不读取或复用任何官方 OAuth 凭据，也不向服务端轮询额度接口；以下 5 小时与周限额视图完全基于本机 SQLite 会话用量与你在「设置」中设定的参考预算实时估算。'
-        )
+  function fmtResetRelative(resetMs, now = Date.now()) {
+    if (!resetMs) return '满额';
+    const diff = resetMs - now;
+    if (diff <= 0) return '即将重置';
+    const mins = Math.round(diff / 60_000);
+    if (mins < 60) return `${Math.max(1, mins)} 分钟后重置`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    if (hours < 24) return remMins > 0 ? `${hours} 小时 ${remMins} 分后重置` : `${hours} 小时后重置`;
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days} 天 ${remHours} 小时后重置` : `${days} 天后重置`;
+  }
+
+  function renderQuotaTab() {
+    const q = state.liveQuota;
+    const now = Date.now();
+    const poolUsage = state.dashboardData?.quotaPools || {};
+    const cooldownLeft = Math.max(0, Math.ceil((15_000 - (now - (q.lastForceAt || 0))) / 1000));
+
+    const handleRefreshClick = () => {
+      if (q.loading) return;
+      const nowClick = Date.now();
+      const left = Math.max(0, Math.ceil((15_000 - (nowClick - (q.lastForceAt || 0))) / 1000));
+      if (left > 0) {
+        q.notice = `冷却中，${left} 秒后可再次强制刷新`;
+        renderDashboardViewportOnly();
+        return;
+      }
+      q.notice = '';
+      void fetchLiveQuota(true);
+    };
+
+    const toolbar = el('div', { className: 'aglg-quota-toolbar' },
+      el('span', { className: 'aglg-muted' },
+        q.notice || (q.fetchedAt ? `更新于 ${fmtTime(q.fetchedAt)}` : 'Antigravity 实时额度')
       ),
-      el('div', { className: 'aglg-grid-2' },
+      el('button', {
+        type: 'button',
+        className: 'aglg-btn',
+        disabled: q.loading,
+        title: cooldownLeft > 0 ? `${cooldownLeft} 秒后可再次刷新` : '立即拉取最新额度',
+        onClick: handleRefreshClick
+      }, q.loading ? '刷新中...' : '↻ 刷新')
+    );
+
+    if (q.loading && !q.groups.length) {
+      return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        toolbar,
+        el('div', { className: 'aglg-card aglg-muted' }, '正在读取实时额度...')
+      );
+    }
+
+    if (q.error && !q.groups.length) {
+      return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        toolbar,
         el('section', { className: 'aglg-card' },
-          el('div', { className: 'aglg-card-head' },
-            el('h3', { className: 'aglg-card-title' }, '本轮周限额周期'),
-            el('span', { className: 'aglg-badge' }, `${w.usedPct}%`)
-          ),
-          el('div', { className: 'aglg-kpi-value' }, `${fmtMoney(w.usedUsd)} / ${fmtMoney(w.budgetUsd)}`),
-          el('div', { className: 'aglg-quota-track', title: `黄线为当前时间匀速参考进度 (${w.paceReferencePct}%)` },
-            el('div', { className: 'aglg-quota-fill', style: { width: `${Math.min(100, w.usedPct)}%` } }),
-            el('div', { className: 'aglg-quota-pace', style: { left: `${Math.min(100, w.paceReferencePct)}%` } })
-          ),
-          el('div', { className: 'aglg-kpi-sub' }, `${paceText} · 下次重置 ${fmtDateFull(w.resetMs)}`)
-        ),
-        el('section', { className: 'aglg-card' },
-          el('div', { className: 'aglg-card-head' },
-            el('h3', { className: 'aglg-card-title' }, '近 5 小时滚动窗口'),
-            el('span', { className: 'aglg-badge' }, `${h5.usedPct}%`)
-          ),
-          el('div', { className: 'aglg-kpi-value' }, `${fmtMoney(h5.usedUsd)} / ${fmtMoney(h5.budgetUsd)}`),
-          el('div', { className: 'aglg-quota-track' },
-            el('div', { className: 'aglg-quota-fill', style: { width: `${Math.min(100, h5.usedPct)}%` } })
-          ),
-          el('div', { className: 'aglg-kpi-sub' }, `近 5 小时共 ${h5.requests} 次请求`)
+          el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
+            el('span', { style: { color: 'var(--studio-danger-ink)', fontSize: '13px' } }, q.error),
+            el('button', {
+              type: 'button',
+              className: 'aglg-btn',
+              onClick: handleRefreshClick
+            }, '重试')
+          )
         )
-      ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '本周各模型额度消耗分布'),
-          el('span', { className: 'aglg-muted' }, `${w.requests} 次请求`)
-        ),
-        w.models.length
-          ? el('div', { className: 'aglg-table-wrap' },
-              el('table', { className: 'aglg-table' },
-                el('thead', null, el('tr', null,
-                  el('th', null, '模型组'),
-                  el('th', null, '请求数'),
-                  el('th', null, 'Token 总量'),
-                  el('th', null, '参考费用')
-                )),
-                el('tbody', null, ...w.models.map(m => el('tr', null,
-                  el('td', null, m.name),
-                  el('td', null, String(m.requests)),
-                  el('td', null, fmtTokens(m.tokens)),
-                  el('td', null, fmtMoney(m.usd))
-                )))
-              )
-            )
-          : el('div', { className: 'aglg-muted' }, '本周周期内暂无消费记录')
-      )
+      );
+    }
+
+    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      toolbar,
+      ...q.groups.map(group => {
+        const poolKey = /argon/i.test(group.displayName)
+          ? 'argon'
+          : /claude|gpt/i.test(group.displayName)
+            ? 'claude'
+            : 'gemini';
+        const localStat = poolUsage[poolKey];
+        const orderedBuckets = [
+          ...group.buckets.filter(b => b.window === '5h'),
+          ...group.buckets.filter(b => b.window === 'weekly')
+        ];
+
+        return el('section', { className: 'aglg-card' },
+          el('div', { className: 'aglg-card-head' },
+            el('h3', { className: 'aglg-card-title' }, group.displayName),
+            localStat && localStat.requests > 0
+              ? el('span', { className: 'aglg-muted' }, `本轮 ${localStat.requests} 次 · ${fmtTokens(localStat.totalTokens)} · ${fmtMoney(localStat.totalUsd)}`)
+              : null
+          ),
+          el('div', { className: 'aglg-grid-2' },
+            ...orderedBuckets.map(bucket => {
+              const frac = bucket.remainingFraction;
+              const pctNum = frac == null ? null : frac * 100;
+              const tone = pctNum == null ? 'ok' : pctNum < 10 ? 'err' : pctNum < 25 ? 'warn' : 'ok';
+              const isWeekly = bucket.window === 'weekly';
+              const pace = computeWeeklyPace(bucket, now);
+              const paceLabel = pace
+                ? (pace.deltaPct > 2
+                    ? `结余 +${pace.deltaPct}%`
+                    : pace.deltaPct < -2
+                      ? `超前 ${Math.abs(pace.deltaPct)}%`
+                      : '平稳')
+                : '';
+
+              return el('div', { className: 'aglg-quota-bucket' },
+                el('div', { className: 'aglg-quota-bucket-head' },
+                  el('span', { className: 'aglg-setting-label' }, isWeekly ? '周限额' : '5 小时限额'),
+                  el('span', { className: 'aglg-quota-pct', 'data-tone': tone }, pctNum == null ? '-' : `${pctNum.toFixed(1)}%`)
+                ),
+                el('div', {
+                  className: 'aglg-quota-track',
+                  title: pace ? `第 ${pace.dayIndex}/7 天 · 匀速参考剩余 ${pace.expectedPct}%` : undefined
+                },
+                  el('div', {
+                    className: 'aglg-quota-fill',
+                    'data-tone': tone,
+                    style: { width: `${Math.max(0, Math.min(100, pctNum ?? 0))}%` }
+                  }),
+                  pace ? el('div', { className: 'aglg-quota-pace', style: { left: `${pace.tickPct}%` } }) : null
+                ),
+                el('div', { className: 'aglg-quota-meta' },
+                  el('span', { title: bucket.resetTimeMs ? fmtDateFull(bucket.resetTimeMs) : undefined }, fmtResetRelative(bucket.resetTimeMs, now)),
+                  paceLabel ? el('span', null, paceLabel) : null
+                )
+              );
+            })
+          )
+        );
+      })
     );
   }
 
   function renderPricingTab(data) {
+    const pricingInfo = data.pricing && !Array.isArray(data.pricing)
+      ? data.pricing
+      : { rows: Array.isArray(data.pricing) ? data.pricing : [], checkedAt: '', status: 'snapshot' };
+    const rows = pricingInfo.rows || [];
+    const curLabel = state.settings.currency === 'CNY' ? 'CNY ¥' : 'USD $';
+    const syncText = pricingInfo.checkedAt
+      ? `官方同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))}`
+      : '内置官方标准价基线（编辑按 USD/1M 保存）';
+
     return el('section', { className: 'aglg-card' },
       el('div', { className: 'aglg-card-head' },
-        el('h3', { className: 'aglg-card-title' }, '模型参考单价表（USD / 1M Tokens，可直接修改保存）'),
-        el('button', {
-          type: 'button',
-          className: 'aglg-btn',
-          onClick: async () => {
-            const next = await callHost('pricing.reset');
-            if (next) state.settings = next;
-            await loadDashboardData();
-          }
-        }, '全部恢复默认')
+        el('div', null,
+          el('h3', { className: 'aglg-card-title' }, `模型单价（${curLabel} / 1M Tokens）`),
+          el('div', { className: 'aglg-muted', style: { marginTop: '2px' } }, syncText)
+        ),
+        el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            disabled: state.pricingRefreshing,
+            onClick: async () => {
+              state.pricingRefreshing = true;
+              state.pricingError = '';
+              renderDashboardViewportOnly();
+              try {
+                await callHost('pricing.refresh');
+                await loadDashboardData();
+              } catch (err) {
+                state.pricingError = err?.message || '拉取官方价格失败';
+              } finally {
+                state.pricingRefreshing = false;
+                if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+              }
+            }
+          }, state.pricingRefreshing ? '拉取中...' : '↻ 拉取官方价格'),
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            onClick: async () => {
+              const next = await callHost('pricing.reset');
+              if (next) state.settings = next;
+              await loadDashboardData();
+            }
+          }, '全部恢复默认')
+        )
       ),
+      state.pricingError
+        ? el('div', { style: { color: 'var(--studio-danger-ink)', fontSize: '12px', marginBottom: '10px' } }, state.pricingError)
+        : null,
       el('div', { className: 'aglg-table-wrap' },
         el('table', { className: 'aglg-table' },
           el('thead', null, el('tr', null,
             el('th', null, '模型'),
-            el('th', null, '输入 ($/1M)'),
-            el('th', null, '缓存读取 ($/1M)'),
-            el('th', null, '输出 ($/1M)'),
-            el('th', null, '操作')
+            el('th', null, `输入 (${curLabel})`),
+            el('th', null, `缓存 (${curLabel})`),
+            el('th', null, `输出 (${curLabel})`),
+            el('th', null, '自定义 USD / 保存')
           )),
-          el('tbody', null, ...data.pricing.map(row => {
-            const inInput = el('input', { type: 'number', step: '0.01', min: '0', className: 'aglg-input', style: { width: '90px' }, value: String(row.inputPerM) });
-            const cacheInput = el('input', { type: 'number', step: '0.005', min: '0', className: 'aglg-input', style: { width: '90px' }, value: String(row.cacheReadPerM) });
-            const outInput = el('input', { type: 'number', step: '0.01', min: '0', className: 'aglg-input', style: { width: '90px' }, value: String(row.outputPerM) });
+          el('tbody', null, ...rows.map(row => {
+            const inInput = el('input', { type: 'number', step: '0.01', min: '0', className: 'aglg-input', style: { width: '74px' }, value: String(row.inputPerM) });
+            const cacheInput = el('input', { type: 'number', step: '0.005', min: '0', className: 'aglg-input', style: { width: '74px' }, value: String(row.cacheReadPerM) });
+            const outInput = el('input', { type: 'number', step: '0.01', min: '0', className: 'aglg-input', style: { width: '74px' }, value: String(row.outputPerM) });
             const saveBtn = el('button', {
               type: 'button',
               className: 'aglg-btn',
@@ -1790,14 +2772,24 @@
                 if (next) state.settings = next;
                 await loadDashboardData();
               }
-            }, row.isCustom ? '更新 (已改)' : '保存');
+            }, row.isCustom ? '更新*' : '保存');
 
             return el('tr', null,
-              el('td', null, row.displayName),
-              el('td', null, inInput),
-              el('td', null, cacheInput),
-              el('td', null, outInput),
-              el('td', null, saveBtn)
+              el('td', null,
+                el('span', null, row.displayName),
+                row.isCustom ? el('span', { className: 'aglg-badge', 'data-tone': 'info', style: { marginLeft: '6px' } }, '自定义') : null
+              ),
+              el('td', null, fmtUnitRate(row.inputPerM)),
+              el('td', null, fmtUnitRate(row.cacheReadPerM)),
+              el('td', null, fmtUnitRate(row.outputPerM)),
+              el('td', null,
+                el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'nowrap' } },
+                  inInput,
+                  cacheInput,
+                  outInput,
+                  saveBtn
+                )
+              )
             );
           }))
         )
@@ -1822,12 +2814,6 @@
         onClick: () => void onToggle(!checked)
       }, el('span', { className: 'aglg-switch-thumb' }));
 
-    const switchRow = (label, checked, onToggle) =>
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, label),
-        el('div', { className: 'aglg-setting-control' }, switchControl(checked, label, onToggle))
-      );
-
     const intensityVal = Math.round(Number(s.backdropIntensity) || 100);
     const rangeValEl = el('span', { className: 'aglg-range-val' }, `${intensityVal}%`);
     const rangeInput = el('input', {
@@ -1836,7 +2822,7 @@
       min: '50',
       max: '130',
       value: String(intensityVal),
-      'aria-label': '模糊强度',
+      'aria-label': '模糊度',
       onInput: e => {
         const val = Number(e.target.value) || 100;
         rangeValEl.textContent = `${val}%`;
@@ -1847,38 +2833,42 @@
       onChange: e => void updateSetting({ backdropIntensity: Number(e.target.value) })
     });
 
-    const updateOrbsSetting = patch => setOrbsSettings(patch);
     const activePreviewState = s.orbsMode === 'auto' ? state.orbPreviewState : s.orbsMode;
-    const activeMeta = ORB_STATES_META.find(m => m.id === activePreviewState) || ORB_STATES_META[0];
-    const orbStageEl = el('div', { className: 'aglg-orb-stage' });
-    const previewHandle = createOrbCanvas(activePreviewState, 64);
+    const orbMiniStage = el('div', { className: 'aglg-orb-mini-stage', 'aria-hidden': 'true' });
+    const previewHandle = createOrbCanvas(activePreviewState, 20);
     previewHandle.canvas.__aglgOrbHandle = previewHandle;
-    orbStageEl.append(previewHandle.canvas);
+    orbMiniStage.append(previewHandle.canvas);
 
-    const orbStatusText = s.orbsMode === 'auto'
-      ? `自动识别 · 当前预览 ${activeMeta.short}`
-      : `已固定 · ${activeMeta.label}`;
-    const orbStatusEl = el('div', { className: 'aglg-muted' }, orbStatusText);
+    const orbModeSelect = createGlassSelect({
+      value: s.orbsMode || 'auto',
+      ariaLabel: '光球形态',
+      minMenuWidth: 150,
+      options: [
+        { value: 'auto', label: '自动' },
+        ...ORB_STATES_META.map(meta => ({ value: meta.id, label: meta.short }))
+      ],
+      onPreview: val => {
+        const target = val === 'auto' ? state.orbPreviewState : val;
+        previewHandle.setState(target);
+      },
+      onPreviewEnd: () => {
+        const target = s.orbsMode === 'auto' ? state.orbPreviewState : s.orbsMode;
+        previewHandle.setState(target);
+      },
+      onChange: val => {
+        if (val !== 'auto' && VALID_ORB_STATES.has(val)) state.orbPreviewState = val;
+        setOrbsSettings({ orbsMode: val });
+      }
+    });
 
-    const previewOrb = orbId => {
-      const target = VALID_ORB_STATES.has(orbId) ? orbId : state.orbPreviewState;
-      const meta = ORB_STATES_META.find(m => m.id === target) || ORB_STATES_META[0];
-      previewHandle.setState(target);
-      orbStatusEl.textContent = s.orbsMode === 'auto'
-        ? `自动识别 · 预览 ${meta.short}`
-        : `预览 · ${meta.label}`;
-    };
+    const togglePill = (label, active, onClick) =>
+      el('button', {
+        type: 'button',
+        className: 'aglg-toggle-pill',
+        'aria-pressed': active ? 'true' : 'false',
+        onClick
+      }, label);
 
-    const restoreOrbPreview = () => {
-      const target = s.orbsMode === 'auto' ? state.orbPreviewState : s.orbsMode;
-      const meta = ORB_STATES_META.find(m => m.id === target) || ORB_STATES_META[0];
-      previewHandle.setState(target);
-      orbStatusEl.textContent = s.orbsMode === 'auto'
-        ? `自动识别 · 当前预览 ${meta.short}`
-        : `已固定 · ${meta.label}`;
-    };
-
-    const currencyUnit = s.currency === 'CNY' ? '¥' : '$';
     const glassDisabled = !s.glassThemeEnabled;
     const orbsDisabled = !s.orbsEnabled;
 
@@ -1887,16 +2877,21 @@
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '外观')
         ),
-        switchRow('液态玻璃主题', s.glassThemeEnabled, v => updateSetting({ glassThemeEnabled: v })),
+        el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label' }, '液态玻璃'),
+          el('div', { className: 'aglg-setting-control' },
+            switchControl(s.glassThemeEnabled, '液态玻璃', v => updateSetting({ glassThemeEnabled: v }))
+          )
+        ),
         el('div', { className: glassDisabled ? 'aglg-setting-group-disabled' : '' },
           el('div', { className: 'aglg-setting-row' },
-            el('div', { className: 'aglg-setting-label' }, '主题配色'),
+            el('div', { className: 'aglg-setting-label' }, '配色'),
             el('div', { className: 'aglg-setting-control' },
-              el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '主题配色' },
+              el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '配色' },
                 ...[
-                  { id: 'light', label: '日间暖石' },
-                  { id: 'dark', label: '夜间深炭' },
-                  { id: 'auto', label: '跟随系统' }
+                  { id: 'light', label: '暖石' },
+                  { id: 'dark', label: '深炭' },
+                  { id: 'auto', label: '自动' }
                 ].map(opt =>
                   el('button', {
                     type: 'button',
@@ -1909,7 +2904,7 @@
             )
           ),
           el('div', { className: 'aglg-setting-row' },
-            el('div', { className: 'aglg-setting-label' }, '模糊强度'),
+            el('div', { className: 'aglg-setting-label' }, '模糊度'),
             el('div', { className: 'aglg-setting-control' },
               el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
             )
@@ -1917,56 +2912,46 @@
         )
       ),
       el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-orb-head' },
-          orbStageEl,
-          el('div', { className: 'aglg-orb-head-meta' },
-            el('h3', { className: 'aglg-card-title' }, 'Thinking Orbs'),
-            orbStatusEl
+        el('div', { className: 'aglg-card-head' },
+          el('h3', { className: 'aglg-card-title' }, '动效与遥测')
+        ),
+        el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label', style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
+            orbMiniStage,
+            el('span', null, 'Thinking Orbs')
           ),
-          switchControl(s.orbsEnabled, '启用 Thinking Orbs', v => updateOrbsSetting({ orbsEnabled: v }))
+          el('div', { className: 'aglg-setting-control' },
+            switchControl(s.orbsEnabled, 'Thinking Orbs', v => setOrbsSettings({ orbsEnabled: v }))
+          )
         ),
         el('div', { className: orbsDisabled ? 'aglg-setting-group-disabled' : '' },
-          switchRow('对话思考状态', s.orbsChatEnabled, v => updateOrbsSetting({ orbsChatEnabled: v })),
-          switchRow('侧栏运行状态', s.orbsSidebarEnabled, v => updateOrbsSetting({ orbsSidebarEnabled: v })),
-          el('div', { className: 'aglg-setting-row aglg-setting-row-stack' },
-            el('div', { className: 'aglg-setting-label' }, '状态形态'),
+          el('div', { className: 'aglg-setting-row' },
+            el('div', { className: 'aglg-setting-label' }, '光球位置'),
             el('div', { className: 'aglg-setting-control' },
-              el('div', { className: 'aglg-orb-state-grid', role: 'group', 'aria-label': 'Thinking Orbs 状态选择' },
-                el('button', {
-                  type: 'button',
-                  className: 'aglg-orb-state-pill',
-                  'aria-pressed': (s.orbsMode || 'auto') === 'auto' ? 'true' : 'false',
-                  onClick: () => updateOrbsSetting({ orbsMode: 'auto' })
-                }, '自动'),
-                ...ORB_STATES_META.map(meta =>
-                  el('button', {
-                    type: 'button',
-                    className: 'aglg-orb-state-pill',
-                    title: meta.label,
-                    'aria-pressed': s.orbsMode === meta.id ? 'true' : 'false',
-                    onMouseenter: () => previewOrb(meta.id),
-                    onMouseleave: restoreOrbPreview,
-                    onClick: () => {
-                      state.orbPreviewState = meta.id;
-                      updateOrbsSetting({ orbsMode: meta.id });
-                    }
-                  }, meta.short)
-                )
+              el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '光球位置' },
+                togglePill('对话', s.orbsChatEnabled, () => setOrbsSettings({ orbsChatEnabled: !s.orbsChatEnabled })),
+                togglePill('侧栏', s.orbsSidebarEnabled, () => setOrbsSettings({ orbsSidebarEnabled: !s.orbsSidebarEnabled }))
               )
             )
+          ),
+          el('div', { className: 'aglg-setting-row' },
+            el('div', { className: 'aglg-setting-label' }, '光球形态'),
+            el('div', { className: 'aglg-setting-control' }, orbModeSelect)
           )
-        )
-      ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '输入框与用量')
         ),
-        switchRow('上下文圆环', s.showContextRing, v => updateSetting({ showContextRing: v })),
-        switchRow('输出速率', s.showSpeedStats, v => updateSetting({ showSpeedStats: v })),
         el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '显示币种'),
+          el('div', { className: 'aglg-setting-label' }, '输入框胶囊'),
           el('div', { className: 'aglg-setting-control' },
-            el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '显示币种' },
+            el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '输入框胶囊' },
+              togglePill('上下文', s.showContextRing, () => void updateSetting({ showContextRing: !s.showContextRing })),
+              togglePill('速率', s.showSpeedStats, () => void updateSetting({ showSpeedStats: !s.showSpeedStats }))
+            )
+          )
+        ),
+        el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label' }, '币种'),
+          el('div', { className: 'aglg-setting-control' },
+            el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '币种' },
               ...[
                 { id: 'USD', label: 'USD $' },
                 { id: 'CNY', label: 'CNY ¥' }
@@ -1980,55 +2965,13 @@
               )
             )
           )
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '参考预算'),
-          el('div', { className: 'aglg-setting-control' },
-            el('div', { className: 'aglg-budget-pair' },
-              el('label', { className: 'aglg-prefix-field' },
-                el('span', { className: 'aglg-prefix-tag' }, `周 ${currencyUnit}`),
-                el('input', {
-                  type: 'number',
-                  min: '1',
-                  step: '1',
-                  className: 'aglg-prefix-input',
-                  'aria-label': '周限额预算参考',
-                  value: String(s.weeklyBudgetUsd),
-                  onChange: e => void updateSetting({ weeklyBudgetUsd: Number(e.target.value) }).then(loadDashboardData)
-                })
-              ),
-              el('label', { className: 'aglg-prefix-field' },
-                el('span', { className: 'aglg-prefix-tag' }, `5h ${currencyUnit}`),
-                el('input', {
-                  type: 'number',
-                  min: '0.5',
-                  step: '0.5',
-                  className: 'aglg-prefix-input',
-                  'aria-label': '5 小时预算参考',
-                  value: String(s.fiveHourBudgetUsd),
-                  onChange: e => void updateSetting({ fiveHourBudgetUsd: Number(e.target.value) }).then(loadDashboardData)
-                })
-              )
-            )
-          )
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '账号备注'),
-          el('div', { className: 'aglg-setting-control aglg-setting-control-wide' },
-            el('input', {
-              type: 'text',
-              className: 'aglg-input',
-              placeholder: '留空自动识别',
-              value: s.accountLabel || '',
-              onChange: e => void updateSetting({ accountLabel: e.target.value })
-            })
-          )
         )
       )
     );
   }
 
   function renderDashboardViewportOnly() {
+    closeDropdown();
     const viewport = state.shellEl?.querySelector('.aglg-viewport');
     if (!viewport) return;
     for (const node of viewport.querySelectorAll('canvas')) {
@@ -2039,22 +2982,22 @@
       viewport.append(el('div', { className: 'aglg-card', style: { color: 'var(--studio-danger-ink)' } }, state.dashboardError));
       return;
     }
-    if (!state.dashboardData && state.dashboardLoading) {
+    if (!state.dashboardData && state.dashboardLoading && state.activeTab !== 'quota' && state.activeTab !== 'settings') {
       viewport.append(el('div', { className: 'aglg-card aglg-muted' }, '正在解析本地会话数据库...'));
       return;
     }
-    if (!state.dashboardData) return;
+    if (!state.dashboardData && state.activeTab !== 'quota' && state.activeTab !== 'settings') return;
 
     if (state.activeTab === 'overview') viewport.append(renderOverviewTab(state.dashboardData));
     else if (state.activeTab === 'requests') viewport.append(renderRequestsTab(state.dashboardData));
     else if (state.activeTab === 'errors') viewport.append(renderErrorsTab(state.dashboardData));
-    else if (state.activeTab === 'quota') viewport.append(renderQuotaTab(state.dashboardData));
+    else if (state.activeTab === 'quota') viewport.append(renderQuotaTab());
     else if (state.activeTab === 'pricing') viewport.append(renderPricingTab(state.dashboardData));
     else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
     updateOrbScheduler();
   }
 
-  const FILTER_TABS = new Set(['overview', 'requests', 'errors', 'quota']);
+  const FILTER_TABS = new Set(['overview', 'requests', 'errors']);
 
   function renderDashboard() {
     if (!state.dashboardOpen || !state.shellEl) return;
@@ -2077,20 +3020,25 @@
               }
               if (filterRow) filterRow.hidden = !FILTER_TABS.has(tab.id);
               syncSlidingPill(tabsEl);
+              if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
+                void fetchLiveQuota(false);
+              }
               renderDashboardViewportOnly();
             }
           }, tab.label)
         )
       );
 
-      const rangeSelect = el('select', {
-        className: 'aglg-select',
-        'aria-label': '统计周期',
-        onChange: e => {
-          state.range = e.target.value;
+      const rangeSelect = createGlassSelect({
+        value: state.range,
+        options: RANGES.map(r => ({ value: r.id, label: r.label })),
+        ariaLabel: '统计周期',
+        minMenuWidth: 168,
+        onChange: val => {
+          state.range = val;
           void loadDashboardData();
         }
-      }, ...RANGES.map(r => el('option', { value: r.id, selected: state.range === r.id }, r.label)));
+      });
 
       const refreshBtn = el('button', {
         type: 'button',
@@ -2121,18 +3069,19 @@
         svgEl('path', { d: 'M4 4l8 8M12 4l-8 8' })
       ));
 
-      const w = state.dashboardData?.weeklyWindow;
-      const periodText = w
-        ? `${fmtDateFull(w.startMs)} - 现在 (${fmtTime(w.resetMs)} 重置)`
-        : '本机只读遥测';
+      const rangeWindowHintEl = el('span', { className: 'aglg-muted', 'data-aglg-range-hint': '' }, '');
 
       filterRow = el('div', { className: 'aglg-filter-row', hidden: !FILTER_TABS.has(state.activeTab) },
         rangeSelect,
-        el('span', { className: 'aglg-badge' }, detectAccountDisplay()),
-        el('span', { className: 'aglg-muted', 'data-aglg-period': '' }, periodText),
+        rangeWindowHintEl,
         el('span', { style: { marginLeft: 'auto' } }),
         refreshBtn
       );
+
+      const viewportEl = el('div', {
+        className: 'aglg-viewport',
+        onScroll: () => closeDropdown()
+      });
 
       panel = el('div', {
         className: 'aglg-panel',
@@ -2151,7 +3100,7 @@
           tabsEl,
           filterRow
         ),
-        el('div', { className: 'aglg-viewport' })
+        viewportEl
       );
 
       state.shellEl.replaceChildren(panel);
@@ -2166,10 +3115,18 @@
       syncThemeQuickButton();
       const filterRow = panel.querySelector('.aglg-filter-row');
       if (filterRow) filterRow.hidden = !FILTER_TABS.has(state.activeTab);
-      const periodNode = panel.querySelector('[data-aglg-period]');
-      const w = state.dashboardData?.weeklyWindow;
-      if (periodNode && w) {
-        periodNode.textContent = `${fmtDateFull(w.startMs)} - 现在 (${fmtTime(w.resetMs)} 重置)`;
+    }
+
+    const hintEl = panel.querySelector('[data-aglg-range-hint]');
+    if (hintEl) {
+      const rw = state.dashboardData?.rangeWindow;
+      if (rw && rw.startMs > 0) {
+        const prefix = rw.source === 'live-quota' ? '本轮周期 · ' : '';
+        hintEl.textContent = `${prefix}${fmtTime(rw.startMs)} 起`;
+      } else if (state.range === 'all') {
+        hintEl.textContent = '全量历史';
+      } else {
+        hintEl.textContent = '';
       }
     }
 
@@ -2216,12 +3173,278 @@
   // ---------------------------------------------------------------------------
   // Lifecycle, Observers & Event Listeners
   // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Smooth Glowing Caret for Composer Input
+  // ---------------------------------------------------------------------------
+  const caretEntries = new Map(); // inputEl -> entry
+  const COMPOSER_INPUT_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"]';
+
+  function measureCaret(input, entry) {
+    if (
+      state.disposed
+      || !state.settings.enabled
+      || !state.settings.glassThemeEnabled
+      || orbReduced
+      || document.activeElement !== input
+      || entry.composing
+    ) {
+      return null;
+    }
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+    const anchor = sel.anchorNode;
+    if (!anchor || !input.contains(anchor)) return null;
+
+    const inputRect = input.getBoundingClientRect();
+    if (!(inputRect.width > 0 && inputRect.height > 0)) return null;
+
+    let rect = null;
+    try {
+      const range = sel.getRangeAt(0).cloneRange();
+      const rects = range.getClientRects();
+      for (const r of rects) {
+        if (r && r.height > 0) {
+          rect = { left: r.left, top: r.top, height: r.height };
+          break;
+        }
+      }
+
+      if (!rect) {
+        const sc = range.startContainer;
+        const so = range.startOffset;
+        if (sc.nodeType === 3 && so > 0) {
+          const prevRange = document.createRange();
+          prevRange.setStart(sc, so - 1);
+          prevRange.setEnd(sc, so);
+          const prevRects = prevRange.getClientRects();
+          const last = prevRects[prevRects.length - 1] || prevRange.getBoundingClientRect();
+          if (last && last.height > 0) {
+            rect = { left: last.right, top: last.top, height: last.height };
+          }
+        } else if (sc.nodeType === 1) {
+          const targetChild = sc.childNodes[so] || sc.childNodes[so - 1] || sc;
+          if (targetChild && targetChild.nodeType === 1) {
+            const cr = targetChild.getBoundingClientRect();
+            const isEmptyBlock = targetChild.tagName === 'P' && (!targetChild.textContent || targetChild.textContent === '\n');
+            if (cr && cr.height > 0) {
+              if (targetChild.tagName === 'BR' || isEmptyBlock || so === 0) {
+                const padL = parseFloat(getComputedStyle(targetChild).paddingLeft) || 0;
+                rect = { left: cr.left + padL, top: cr.top, height: cr.height };
+              } else {
+                rect = { left: cr.right, top: cr.top, height: cr.height };
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+
+    const cs = getComputedStyle(input);
+    const padLeft = parseFloat(cs.paddingLeft) || 8;
+    const padTop = parseFloat(cs.paddingTop) || 8;
+    const lineH = parseFloat(cs.lineHeight) || 24;
+
+    if (!rect || !(rect.height > 0)) {
+      rect = {
+        left: inputRect.left + padLeft,
+        top: inputRect.top + padTop,
+        height: lineH
+      };
+    }
+
+    const midY = rect.top + rect.height / 2;
+    if (midY < inputRect.top + 2 || midY > inputRect.bottom - 2) {
+      return null;
+    }
+
+    const hostRect = entry.hostEl.getBoundingClientRect();
+    const caretHeight = Math.max(16, Math.min(22, Math.round(rect.height * 0.86 || lineH * 0.82)));
+    const x = Math.round((rect.left - hostRect.left) * 10) / 10;
+    const y = Math.round((rect.top - hostRect.top + Math.max(0, (rect.height - caretHeight) / 2)) * 10) / 10;
+    return { x, y, height: caretHeight };
+  }
+
+  function hideSmoothCaret(input, entry) {
+    if (entry.idleTimer) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = null;
+    }
+    if (entry.visible) {
+      entry.visible = false;
+      entry.caretEl.dataset.visible = '0';
+      delete entry.caretEl.dataset.idle;
+      delete entry.caretEl.dataset.moving;
+      delete entry.caretEl.dataset.snap;
+    }
+    delete input.dataset.aglgCaretActive;
+  }
+
+  function updateSmoothCaret(input) {
+    const entry = caretEntries.get(input);
+    if (!entry) return;
+    if (!input.isConnected) {
+      entry.cleanup?.();
+      caretEntries.delete(input);
+      return;
+    }
+
+    const pos = measureCaret(input, entry);
+    if (!pos) {
+      hideSmoothCaret(input, entry);
+      return;
+    }
+
+    input.dataset.aglgCaretActive = '1';
+    const { caretEl } = entry;
+    const moved = !entry.visible || Math.abs(pos.x - entry.lastX) > 0.4 || Math.abs(pos.y - entry.lastY) > 0.4;
+
+    if (!entry.visible) {
+      caretEl.dataset.snap = '1';
+      caretEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+      caretEl.style.height = `${pos.height}px`;
+      caretEl.dataset.visible = '1';
+      void caretEl.offsetWidth;
+      delete caretEl.dataset.snap;
+    } else if (moved) {
+      caretEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+      caretEl.style.height = `${pos.height}px`;
+    }
+
+    entry.visible = true;
+    entry.lastX = pos.x;
+    entry.lastY = pos.y;
+
+    if (moved) {
+      caretEl.dataset.moving = '1';
+      delete caretEl.dataset.idle;
+      if (entry.idleTimer) clearTimeout(entry.idleTimer);
+      entry.idleTimer = setTimeout(() => {
+        entry.idleTimer = null;
+        if (!state.disposed && entry.visible) {
+          delete caretEl.dataset.moving;
+          caretEl.dataset.idle = '1';
+        }
+      }, 460);
+    } else if (!caretEl.dataset.idle && !caretEl.dataset.moving) {
+      caretEl.dataset.idle = '1';
+    }
+  }
+
+  function scheduleSmoothCaret(input) {
+    const entry = caretEntries.get(input);
+    if (!entry || entry.rafId) return;
+    entry.rafId = requestAnimationFrame(() => {
+      entry.rafId = 0;
+      if (!state.disposed) updateSmoothCaret(input);
+    });
+  }
+
+  function mountSmoothCarets() {
+    for (const [input, entry] of [...caretEntries.entries()]) {
+      if (!input.isConnected) {
+        entry.cleanup?.();
+        caretEntries.delete(input);
+      }
+    }
+
+    if (!state.settings.enabled || !state.settings.glassThemeEnabled || orbReduced) {
+      for (const [input, entry] of caretEntries.entries()) hideSmoothCaret(input, entry);
+      return;
+    }
+
+    for (const input of document.querySelectorAll(COMPOSER_INPUT_SELECTOR)) {
+      if (caretEntries.has(input)) continue;
+      const hostEl = input.parentElement;
+      if (!hostEl) continue;
+      if (getComputedStyle(hostEl).position === 'static') {
+        hostEl.style.position = 'relative';
+      }
+
+      const caretEl = el('div', {
+        className: 'aglg-smooth-caret',
+        'data-aglg-root': 'caret',
+        'aria-hidden': 'true',
+        'data-visible': '0'
+      });
+      hostEl.append(caretEl);
+
+      const entry = {
+        caretEl,
+        hostEl,
+        composing: false,
+        visible: false,
+        lastX: 0,
+        lastY: 0,
+        idleTimer: null,
+        rafId: 0,
+        cleanup: null
+      };
+
+      const onRefresh = () => scheduleSmoothCaret(input);
+      const onBlur = () => hideSmoothCaret(input, entry);
+      const onCompStart = () => {
+        entry.composing = true;
+        hideSmoothCaret(input, entry);
+      };
+      const onCompEnd = () => {
+        entry.composing = false;
+        scheduleSmoothCaret(input);
+      };
+
+      input.addEventListener('focus', onRefresh);
+      input.addEventListener('blur', onBlur);
+      input.addEventListener('input', onRefresh);
+      input.addEventListener('keydown', onRefresh);
+      input.addEventListener('keyup', onRefresh);
+      input.addEventListener('mouseup', onRefresh);
+      input.addEventListener('scroll', onRefresh, { passive: true });
+      input.addEventListener('compositionstart', onCompStart);
+      input.addEventListener('compositionend', onCompEnd);
+
+      entry.cleanup = () => {
+        if (entry.idleTimer) {
+          clearTimeout(entry.idleTimer);
+          entry.idleTimer = null;
+        }
+        if (entry.rafId) {
+          cancelAnimationFrame(entry.rafId);
+          entry.rafId = 0;
+        }
+        input.removeEventListener('focus', onRefresh);
+        input.removeEventListener('blur', onBlur);
+        input.removeEventListener('input', onRefresh);
+        input.removeEventListener('keydown', onRefresh);
+        input.removeEventListener('keyup', onRefresh);
+        input.removeEventListener('mouseup', onRefresh);
+        input.removeEventListener('scroll', onRefresh);
+        input.removeEventListener('compositionstart', onCompStart);
+        input.removeEventListener('compositionend', onCompEnd);
+        delete input.dataset.aglgCaretActive;
+        caretEl.remove();
+      };
+
+      caretEntries.set(input, entry);
+      if (document.activeElement === input) scheduleSmoothCaret(input);
+    }
+  }
+
+  const onCaretSelectionChange = () => {
+    const active = document.activeElement;
+    if (active && caretEntries.has(active)) {
+      scheduleSmoothCaret(active);
+    }
+  };
+  document.addEventListener('selectionchange', onCaretSelectionChange);
+  cleanupFns.push(() => document.removeEventListener('selectionchange', onCaretSelectionChange));
+
   function runMount() {
     state.mountTimer = null;
     if (state.disposed) return;
     mountComposerCapsules();
     mountSidebarEntry();
     mountThinkingOrbs();
+    mountSmoothCarets();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
@@ -2243,11 +3466,22 @@
     if (state.activePopover && !state.activePopover.el.contains(e.target) && !state.activePopover.anchorEl.contains(e.target)) {
       closePopover();
     }
+    if (state.activeDropdown && !state.activeDropdown.menuEl.contains(e.target) && !state.activeDropdown.triggerEl.contains(e.target)) {
+      closeDropdown();
+    }
     if (state.dashboardOpen) {
       const navClick = e.target?.closest?.('div.bg-sidebar a, div.bg-sidebar button, [data-sidebar="sidebar"] a, [data-sidebar="sidebar"] button');
       if (navClick && !navClick.closest?.('[data-aglg-root="sidebar-nav"]')) {
         closeDashboard();
       }
+    }
+    if (e.target?.closest?.('button[data-testid="project-header"]')) {
+      setTimeout(() => {
+        if (!state.disposed) {
+          mountThinkingOrbs();
+          void refreshRunningProjects();
+        }
+      }, 80);
     }
   };
   document.addEventListener('click', onDocClick, true);
@@ -2255,16 +3489,27 @@
 
   const onKeyDown = e => {
     if (e.key === 'Escape') {
-      if (state.activePopover) closePopover();
+      if (state.activeDropdown) closeDropdown();
+      else if (state.activePopover) closePopover();
       else if (state.dashboardOpen) closeDashboard();
+    } else if ((e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('button[data-testid="project-header"]')) {
+      setTimeout(() => {
+        if (!state.disposed) {
+          mountThinkingOrbs();
+          void refreshRunningProjects();
+        }
+      }, 80);
     }
   };
   document.addEventListener('keydown', onKeyDown, true);
   cleanupFns.push(() => document.removeEventListener('keydown', onKeyDown, true));
 
   const onResize = () => {
+    closeDropdown();
     if (state.activePopover) positionPopover(state.activePopover.el, state.activePopover.anchorEl);
     if (state.dashboardOpen) syncSidebarOffset();
+    const active = document.activeElement;
+    if (active && caretEntries.has(active)) scheduleSmoothCaret(active);
   };
   window.addEventListener('resize', onResize);
   cleanupFns.push(() => window.removeEventListener('resize', onResize));
@@ -2285,8 +3530,25 @@
   cleanupFns.push(() => classObserver.disconnect());
 
   const pollTimer = setInterval(() => {
-    void refreshActiveTelemetry();
-  }, 5000);
+    if (state.disposed || document.hidden) return;
+    const activeGroup = document.querySelector('[data-aglg-root="composer"]');
+    const convId = activeGroup?.dataset?.convId || '';
+    const liveExec = readLiveExecutionStatus(convId);
+    const key = liveExec?.convId || convId || '__latest__';
+    const prevRunning = Boolean(state.lastRunningByConv.get(key));
+    const isRunning = Boolean(liveExec?.running);
+    if (isRunning !== prevRunning) {
+      state.lastRunningByConv.set(key, isRunning);
+    }
+    const turnJustFinished = prevRunning && !isRunning;
+    const now = Date.now();
+    if (turnJustFinished) {
+      void refreshActiveTelemetry(true);
+    } else if (now - state.lastTelemetryFetchMs >= (isRunning ? 2000 : 6000)) {
+      void refreshActiveTelemetry(false);
+    }
+    void refreshRunningProjects();
+  }, 2000);
   cleanupFns.push(() => clearInterval(pollTimer));
 
   globalThis.__aglgDispose = () => {
@@ -2305,8 +3567,15 @@
     }
     orbIo?.disconnect?.();
     orbInstances.clear();
+    for (const entry of caretEntries.values()) {
+      entry.cleanup?.();
+    }
+    caretEntries.clear();
     for (const host of document.querySelectorAll('[data-aglg-orb-replaced]')) {
       delete host.dataset.aglgOrbReplaced;
+    }
+    for (const host of document.querySelectorAll('[data-aglg-project-running]')) {
+      delete host.dataset.aglgProjectRunning;
     }
     sidebarResizeObserver?.disconnect();
     sidebarResizeObserver = null;
@@ -2331,10 +3600,12 @@
     for (const node of document.querySelectorAll('[data-aglg-root]')) node.remove();
     delete globalThis.__aglgApplyCss;
     delete globalThis.__aglgApplySettings;
+    delete globalThis.__aglgApplyRunningProjects;
     delete globalThis.__aglgResolve;
     delete globalThis.__aglgDispose;
   };
 
   runMount();
   void refreshActiveTelemetry();
+  void refreshRunningProjects();
 })();
