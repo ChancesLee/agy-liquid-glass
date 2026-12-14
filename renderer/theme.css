@@ -2832,44 +2832,41 @@ html[data-aglg-layout="on"] div.bg-sidebar .agy-sidebar-row.pl-2\.5::before {
   content: '';
   position: absolute;
   left: -10px;
-  top: 2px;
-  bottom: 2px;
+  top: -1px;
+  bottom: 0;
   width: 1px;
   background: var(--studio-line-faint);
   pointer-events: none;
 }
 
-/* 5.5.3 Desktop Reading Axis: Left-Aligned User Bubbles */
-html[data-aglg-layout="on"] [data-testid="user-input-step"] {
-  align-items: flex-start !important;
+html[data-aglg-layout="on"] div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar) > .h-px {
+  background: var(--studio-line-faint) !important;
+  margin-left: 10px !important;
+  margin-right: 10px !important;
 }
 
-html[data-aglg-layout="on"] [data-testid="user-input-step"] > div,
-html[data-aglg-layout="on"] [data-testid="user-input-step"] .items-end {
-  align-items: flex-start !important;
+html[data-aglg-layout="on"] div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar) > .overflow-y-auto {
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 14px, #000 calc(100% - 18px), transparent 100%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 14px, #000 calc(100% - 18px), transparent 100%) !important;
 }
 
-html[data-aglg-layout="on"] [data-testid="user-input-step"] .justify-end {
-  justify-content: flex-start !important;
-}
-
-html[data-aglg-layout="on"] [data-testid="user-input-step"] [class*="max-w-[80%]"] {
-  max-width: min(88%, 680px) !important;
-}
-
-html[data-aglg-layout="on"] [data-testid="user-input-step"] [data-testid="user-message-bubble"] {
-  border-radius: 14px !important;
-  padding: 10px 14px !important;
-}
-
-/* 5.5.4 Composer Concentric Radius & Scroll-to-Top Breathing Room */
+/* 5.5.3 Composer Concentric Radius & Files-Changed Bar Polish */
 html[data-aglg-layout="on"] body[data-agy-theme] .surface-composer,
 html[data-aglg-layout="on"] .surface-composer-card {
   border-radius: 18px !important;
 }
 
 html[data-aglg-layout="on"] .surface-composer-card {
-  padding: 8px 10px !important;
+  padding: 6px 10px 8px !important;
+}
+
+html[data-aglg-layout="on"] .surface-composer-card .agy-composer-footer {
+  margin-top: 2px !important;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .files-changed-header {
+  padding: 8px 10px 8px 14px !important;
+  border-radius: 12px !important;
 }
 
 /* 5.5.5 Native Settings Modal Refinement (.agy-dialog with sidebar + max-w-2xl) */
