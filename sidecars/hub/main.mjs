@@ -5,6 +5,7 @@ import {
   CdpClient,
   isAntigravityHubTarget,
   isDebugPortAlive,
+  isEmbedIframeTarget,
   isSwarmTarget,
   listCdpTargets,
   readDebugPort
@@ -41,6 +42,7 @@ const remoteSsh = isRemoteSshEnvironment();
 
 const hubClients = new Map(); // targetId -> { client, scriptId }
 const swarmClients = new Map(); // targetId -> { client, scriptId }
+const embedClients = new Map(); // targetId -> { client, scriptId }
 
 let cachedThemeCss = '';
 let cachedThemeMtime = 0;
@@ -108,6 +110,134 @@ function buildSwarmCssExpression(css, enabled, intensity) {
     const next = ${JSON.stringify(hostCss)};
     if (s.textContent !== next) s.textContent = next;
     document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100))))});
+  })();`;
+}
+
+function buildEmbedGlassExpression(enabled, themeMode, intensity) {
+  const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100)));
+  const isDark = themeMode === 'dark';
+  const css = isDark
+    ? `:root {
+  --aglg-glass-scale: ${scale};
+  --background: transparent !important;
+  --content: transparent !important;
+  --card: rgb(255 252 245 / 7%) !important;
+  --card-foreground: #F4F2ED !important;
+  --card-border: rgb(255 252 245 / 16%) !important;
+  --border: rgb(255 252 245 / 14%) !important;
+  --secondary: rgb(16 15 14 / 36%) !important;
+  --secondary-foreground: #F4F2ED !important;
+  --muted: rgb(16 15 14 / 28%) !important;
+  --muted-foreground: #B6B1A7 !important;
+  --foreground: #F4F2ED !important;
+  --primary: #F4F2ED !important;
+  --primary-foreground: #1C1B19 !important;
+}
+[class*="bg-[var(--card)]"],
+.rounded-xl[class*="border"],
+.rounded-2xl[class*="border"] {
+  background: linear-gradient(165deg, rgb(255 252 245 / 11%), rgb(255 252 245 / 3%) 48%, transparent 100%), rgb(28 27 25 / 46%) !important;
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 18%), inset 0 1px 0 rgb(255 252 245 / 26%), 0 8px 24px rgb(0 0 0 / 28%) !important;
+}
+[class*="bg-[var(--secondary)]"] {
+  background: rgb(16 15 14 / 36%) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 14%), inset 0 1px 2px rgb(0 0 0 / 22%) !important;
+}
+[class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
+  background: rgb(255 252 245 / 16%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 22%), 0 1px 4px rgb(0 0 0 / 24%) !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [class*="bg-[var(--card)]"], .rounded-xl[class*="border"], .rounded-2xl[class*="border"], [class*="bg-[var(--secondary)]"] {
+    background: #242321 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #595550 !important;
+    box-shadow: none !important;
+  }
+}`
+    : `:root {
+  --aglg-glass-scale: ${scale};
+  --background: transparent !important;
+  --content: transparent !important;
+  --card: rgb(255 255 255 / 11%) !important;
+  --card-foreground: #FCFBF8 !important;
+  --card-border: rgb(255 255 255 / 20%) !important;
+  --border: rgb(255 255 255 / 16%) !important;
+  --secondary: rgb(28 26 23 / 22%) !important;
+  --secondary-foreground: #FCFBF8 !important;
+  --muted: rgb(28 26 23 / 18%) !important;
+  --muted-foreground: #E1DDD4 !important;
+  --foreground: #FCFBF8 !important;
+  --primary: #FCFBF8 !important;
+  --primary-foreground: #1D1C1A !important;
+}
+[class*="bg-[var(--card)]"],
+.rounded-xl[class*="border"],
+.rounded-2xl[class*="border"] {
+  background: linear-gradient(165deg, rgb(255 255 255 / 16%), rgb(255 255 255 / 4%) 48%, transparent 100%), rgb(122 118 112 / 26%) !important;
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 26%), inset 0 1px 0 rgb(255 255 255 / 38%), 0 8px 24px rgb(18 16 14 / 18%) !important;
+}
+[class*="bg-[var(--secondary)]"] {
+  background: rgb(28 26 23 / 22%) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 18%), inset 0 1px 2px rgb(18 16 14 / 16%) !important;
+}
+[class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
+  background: rgb(255 255 255 / 22%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 30%), 0 1px 4px rgb(18 16 14 / 18%) !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [class*="bg-[var(--card)]"], .rounded-xl[class*="border"], .rounded-2xl[class*="border"], [class*="bg-[var(--secondary)]"] {
+    background: #656360 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #DBD7CE !important;
+    box-shadow: none !important;
+  }
+}`;
+
+  return `(() => {
+    const id = 'aglg-embed-glass-style';
+    const html = document.documentElement;
+    if (!${JSON.stringify(Boolean(enabled))}) {
+      document.getElementById(id)?.remove();
+      if (html.dataset.aglgOrigClass !== undefined) {
+        html.className = html.dataset.aglgOrigClass;
+        delete html.dataset.aglgOrigClass;
+        window.dispatchEvent(new Event('themechange'));
+      }
+      return;
+    }
+    if (html.dataset.aglgOrigClass === undefined) {
+      html.dataset.aglgOrigClass = html.className;
+    }
+    if (html.classList.contains('light')) {
+      html.classList.remove('light');
+      html.classList.add('dark');
+    } else if (!html.classList.contains('dark')) {
+      html.classList.add('dark');
+    }
+    let s = document.getElementById(id);
+    if (!s) {
+      s = document.createElement('style');
+      s.id = id;
+      (document.head || html).append(s);
+    }
+    const next = ${JSON.stringify(css)};
+    if (s.textContent !== next) s.textContent = next;
+    window.dispatchEvent(new Event('themechange'));
   })();`;
 }
 
@@ -185,6 +315,14 @@ async function broadcastSettingsAndCss(settingsObj) {
   for (const entry of swarmClients.values()) {
     void entry.client.send('Runtime.evaluate', { expression: `${swarmCssExpr}\n${swarmI18nExpr}` }).catch(() => {});
   }
+  const embedExpr = buildEmbedGlassExpression(
+    settingsObj.enabled && settingsObj.glassThemeEnabled,
+    settingsObj.themeMode,
+    settingsObj.backdropIntensity
+  );
+  for (const entry of embedClients.values()) {
+    void entry.client.send('Runtime.evaluate', { expression: embedExpr }).catch(() => {});
+  }
 }
 
 async function broadcastRunningProjects(payload) {
@@ -257,6 +395,23 @@ async function attachSwarmTarget(target) {
   swarmClients.set(target.id, { client, scriptId: docRes?.identifier || null });
 }
 
+async function attachEmbedTarget(target) {
+  const client = new CdpClient(target.webSocketDebuggerUrl);
+  await client.connect();
+  await client.send('Runtime.enable');
+  await client.send('Page.enable');
+  client.on('close', () => {
+    embedClients.delete(target.id);
+  });
+
+  const s = settingsStore.get();
+  const expr = buildEmbedGlassExpression(s.enabled && s.glassThemeEnabled, s.themeMode, s.backdropIntensity);
+  const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }).catch(() => null);
+  await client.send('Runtime.evaluate', { expression: expr });
+
+  embedClients.set(target.id, { client, scriptId: docRes?.identifier || null });
+}
+
 async function pollOnce() {
   if (polling || stopping) return;
   polling = true;
@@ -325,6 +480,12 @@ async function pollOnce() {
         swarmClients.delete(id);
       }
     }
+    for (const [id, entry] of embedClients.entries()) {
+      if (!activeIds.has(id)) {
+        entry.client.close();
+        embedClients.delete(id);
+      }
+    }
 
     for (const target of targets) {
       if (isAntigravityHubTarget(target) && !hubClients.has(target.id)) {
@@ -334,6 +495,10 @@ async function pollOnce() {
       } else if (isSwarmTarget(target) && !swarmClients.has(target.id)) {
         await attachSwarmTarget(target).catch(err => {
           console.error('[vantage] swarm attach error:', err.message);
+        });
+      } else if (isEmbedIframeTarget(target) && !embedClients.has(target.id)) {
+        await attachEmbedTarget(target).catch(err => {
+          console.error('[vantage] embed attach error:', err.message);
         });
       }
     }
@@ -361,6 +526,11 @@ async function shutdown() {
   }
   for (const entry of swarmClients.values()) {
     await entry.client.send('Runtime.evaluate', { expression: "document.getElementById('agy-liquid-glass-style')?.remove();\nglobalThis.__aglgI18n?.dispose?.();" }).catch(() => {});
+    entry.client.close();
+  }
+  const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100);
+  for (const entry of embedClients.values()) {
+    await entry.client.send('Runtime.evaluate', { expression: restoreEmbedExpr }).catch(() => {});
     entry.client.close();
   }
   process.exit(0);
