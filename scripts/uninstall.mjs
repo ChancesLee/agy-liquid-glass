@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { atomicWriteJson } from '../lib/settings.mjs';
+import { restoreLaunchers } from '../lib/launcher.mjs';
+import { atomicWriteJson, defaultDataDir } from '../lib/settings.mjs';
 
 const PLUGIN_ID = 'vantage';
 const SIDECAR_KEY = 'vantage/hub';
@@ -36,14 +37,32 @@ if (existsSync(CONFIG_PATH)) {
   atomicWriteJson(CONFIG_PATH, config);
 }
 
-if (existsSync(TARGET_PLUGIN_DIR)) {
-  rmSync(TARGET_PLUGIN_DIR, { recursive: true, force: true });
-}
-if (existsSync(LEGACY_PLUGIN_DIR)) {
-  rmSync(LEGACY_PLUGIN_DIR, { recursive: true, force: true });
+function removePathSafely(targetPath) {
+  let st;
+  try {
+    st = lstatSync(targetPath);
+  } catch (err) {
+    if (err?.code === 'ENOENT') return;
+    throw err;
+  }
+  if (st.isSymbolicLink()) {
+    unlinkSync(targetPath);
+  } else {
+    rmSync(targetPath, { recursive: true, force: true });
+  }
 }
 
+removePathSafely(TARGET_PLUGIN_DIR);
+removePathSafely(LEGACY_PLUGIN_DIR);
+let launcherRestoreRes = { restored: [] };
+try {
+  launcherRestoreRes = restoreLaunchers({ dataDir: defaultDataDir() });
+} catch {}
+
 console.log('已卸载 vantage 并清理配置。');
+if (launcherRestoreRes?.restored?.length) {
+  console.log(`已恢复启动快捷方式: ${launcherRestoreRes.restored.join(', ')}`);
+}
 if (restorePowertools) {
   console.log('已重新启用 agy-powertools。');
 }

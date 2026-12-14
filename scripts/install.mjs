@@ -2,15 +2,19 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
-  rmSync
+  rmSync,
+  symlinkSync,
+  unlinkSync
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDebugPort, resolveDevToolsPortFile } from '../lib/cdp.mjs';
-import { atomicWriteJson, migrateLegacyDataDir } from '../lib/settings.mjs';
+import { configureLaunchers } from '../lib/launcher.mjs';
+import { atomicWriteJson, defaultDataDir, migrateLegacyDataDir } from '../lib/settings.mjs';
 
 const PLUGIN_ID = 'vantage';
 const SIDECAR_KEY = 'vantage/hub';
@@ -25,17 +29,31 @@ const LEGACY_PLUGIN_DIR = join(GEMINI_CONFIG_DIR, 'plugins', LEGACY_PLUGIN_ID);
 const CONFIG_PATH = join(GEMINI_CONFIG_DIR, 'config.json');
 
 const disablePowertools = process.argv.includes('--disable-powertools');
+const linkMode = process.argv.includes('--link');
 
 const copyFilter = src => {
   const base = src.split(/[\\/]/).pop() || '';
   return base !== '.DS_Store' && !base.startsWith('._') && base !== '__MACOSX' && base !== '.git';
 };
 
+function removePathSafely(targetPath) {
+  let st;
+  try {
+    st = lstatSync(targetPath);
+  } catch (err) {
+    if (err?.code === 'ENOENT') return;
+    throw err;
+  }
+  if (st.isSymbolicLink()) {
+    unlinkSync(targetPath);
+  } else {
+    rmSync(targetPath, { recursive: true, force: true });
+  }
+}
+
 function copyPluginFiles() {
   mkdirSync(dirname(TARGET_PLUGIN_DIR), { recursive: true });
-  if (existsSync(TARGET_PLUGIN_DIR)) {
-    rmSync(TARGET_PLUGIN_DIR, { recursive: true, force: true });
-  }
+  removePathSafely(TARGET_PLUGIN_DIR);
   mkdirSync(TARGET_PLUGIN_DIR, { recursive: true });
 
   copyFileSync(join(PROJECT_ROOT, 'plugin.json'), join(TARGET_PLUGIN_DIR, 'plugin.json'));
@@ -45,9 +63,14 @@ function copyPluginFiles() {
       filter: copyFilter
     });
   }
-  if (existsSync(LEGACY_PLUGIN_DIR)) {
-    rmSync(LEGACY_PLUGIN_DIR, { recursive: true, force: true });
-  }
+  removePathSafely(LEGACY_PLUGIN_DIR);
+}
+
+function linkPluginFiles() {
+  mkdirSync(dirname(TARGET_PLUGIN_DIR), { recursive: true });
+  removePathSafely(TARGET_PLUGIN_DIR);
+  symlinkSync(PROJECT_ROOT, TARGET_PLUGIN_DIR, process.platform === 'win32' ? 'junction' : 'dir');
+  removePathSafely(LEGACY_PLUGIN_DIR);
 }
 
 function updateConfigJson() {
@@ -89,14 +112,26 @@ function updateConfigJson() {
   atomicWriteJson(CONFIG_PATH, config);
 }
 
-copyPluginFiles();
+if (linkMode) {
+  linkPluginFiles();
+} else {
+  copyPluginFiles();
+}
 const migratedLegacyData = migrateLegacyDataDir();
 updateConfigJson();
+let launcherRes = { updated: [] };
+try {
+  launcherRes = configureLaunchers({ dataDir: defaultDataDir() });
+} catch {}
 
 const portFile = resolveDevToolsPortFile();
 const debugPort = readDebugPort();
 
-console.log(`已安装插件到: ${TARGET_PLUGIN_DIR}`);
+if (linkMode) {
+  console.log(`已软链接开发目录到: ${TARGET_PLUGIN_DIR} -> ${PROJECT_ROOT}`);
+} else {
+  console.log(`已安装插件到: ${TARGET_PLUGIN_DIR}`);
+}
 console.log(`已更新配置: ${CONFIG_PATH}`);
 if (migratedLegacyData) {
   console.log('已从旧版插件目录迁移设置到 plugin_data/vantage（原目录保留作备份）。');
@@ -104,14 +139,17 @@ if (migratedLegacyData) {
 if (disablePowertools) {
   console.log('已停用 agy-powertools（原有插件文件与历史数据均完整保留）。');
 }
+if (launcherRes?.updated?.length) {
+  console.log(`已自动配置启动快捷方式 (--remote-debugging-port=0): ${launcherRes.updated.join(', ')}`);
+}
 if (debugPort) {
   console.log(`检测到 Antigravity 本地调试端口: ${debugPort} (${portFile})`);
 } else {
   console.log(`未检测到运行中的调试端口 (${portFile})。`);
-  console.log('若重启 Antigravity 后未自动挂载样式，请使用带调试端口的参数启动 Antigravity:');
   if (process.platform === 'darwin') {
-    console.log('  open -a Antigravity --args --remote-debugging-port=0');
+    console.log('macOS 支持冷启动自动重启注入：下次直接从启动台/程序坞打开 Antigravity 时，Sidecar 将自动以调试端口重启一次并挂载 Vantage。');
   } else {
+    console.log('若通过非快捷方式启动且未挂载样式，请使用带调试端口的参数启动 Antigravity:');
     console.log('  antigravity --remote-debugging-port=0');
   }
 }

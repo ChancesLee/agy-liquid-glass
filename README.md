@@ -30,14 +30,21 @@
 ## 安装与卸载
 
 ```bash
-# 安装并自动启用（可选附加 --disable-powertools 停用旧插件避免界面重复）
+# 普通用户安装（默认复制独立副本到 ~/.gemini/config/plugins/vantage，可选 --disable-powertools）
 node scripts/install.mjs --disable-powertools
+
+# 本地开发模式（软链接当前源码目录，修改 renderer/ 后 3 秒内自动热更新生效）
+node scripts/install.mjs --link
 
 # 卸载并恢复（可选附加 --restore-powertools 恢复旧插件）
 node scripts/uninstall.mjs --restore-powertools
 ```
 
-若重启 Antigravity 后未看到样式挂载，请确认客户端带调试端口启动：
+冷启动说明：
+- **macOS**：直接从程序坞/启动台打开 Antigravity 时，若未检测到本地调试端口，Sidecar 会在约 3 秒后自动以 `--remote-debugging-port=0` 重启一次并完成挂载（带会话去重、60 秒冷却与 2 次熔断保护，可在「Vantage → 设置」关闭）。
+- **Windows / Linux**：安装时自动为 Antigravity 快捷方式（`.lnk` / `.desktop`）注入 `--remote-debugging-port=0`，卸载时自动恢复原状。
+
+若通过命令行手动启动或调试，也可直接附加参数：
 
 ```bash
 # macOS
