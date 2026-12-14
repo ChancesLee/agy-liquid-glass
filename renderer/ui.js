@@ -8,6 +8,7 @@
   const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
   const THEME_STORAGE_KEY = 'aglg.themeMode';
   const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
+  const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
   const USD_TO_CNY = 6.7;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const VALID_ORB_STATES = new Set(['working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping']);
@@ -47,6 +48,21 @@
     } catch {}
   }
 
+  function readStoredLayoutRefinement() {
+    try {
+      const v = localStorage.getItem(LAYOUT_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredLayoutRefinement(enabled) {
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
   const storedOrbs = readStoredOrbsSettings();
 
   const state = {
@@ -55,6 +71,7 @@
     settings: {
       enabled: true,
       glassThemeEnabled: true,
+      layoutRefinementEnabled: readStoredLayoutRefinement(),
       themeMode: readStoredThemeMode(),
       backdropIntensity: 100,
       showContextRing: true,
@@ -284,10 +301,12 @@
 
     const pluginEnabled = Boolean(state.settings.enabled);
     const glassOn = Boolean(pluginEnabled && state.settings.glassThemeEnabled && hostCss.trim());
+    const layoutOn = Boolean(pluginEnabled && state.settings.layoutRefinementEnabled);
 
     upsertStyleTag(STYLE_ID, hostCss, glassOn);
     upsertStyleTag(WIDGET_STYLE_ID, widgetsCss, Boolean(pluginEnabled && widgetsCss.trim()));
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
+    document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgColorMode = resolveColorMode();
 
     if (pluginEnabled) {
@@ -324,6 +343,18 @@
     void callHost('settings.set', patch).catch(() => {});
   }
 
+  function setLayoutRefinement(enabled) {
+    const clean = Boolean(enabled);
+    state.settings.layoutRefinementEnabled = clean;
+    writeStoredLayoutRefinement(clean);
+    syncStyleTags();
+    if (typeof mountSettingsEnhancements === 'function') mountSettingsEnhancements();
+    if (state.dashboardOpen && state.activeTab === 'settings') {
+      renderDashboardViewportOnly();
+    }
+    void callHost('settings.set', { layoutRefinementEnabled: clean }).catch(() => {});
+  }
+
   globalThis.__aglgApplyCss = (css, themeEnabled = true, intensity = 100) => {
     if (state.disposed) return;
     state.lastRawCss = String(css || '');
@@ -340,6 +371,7 @@
   globalThis.__aglgApplySettings = nextSettings => {
     if (state.disposed || !nextSettings) return;
     const prevThemeMode = state.settings.themeMode;
+    const prevLayoutRefinement = state.settings.layoutRefinementEnabled;
     const prevOrbs = {
       orbsEnabled: state.settings.orbsEnabled,
       orbsChatEnabled: state.settings.orbsChatEnabled,
@@ -349,6 +381,9 @@
     state.settings = { ...state.settings, ...nextSettings };
     if (!nextSettings.themeMode) {
       state.settings.themeMode = prevThemeMode || readStoredThemeMode();
+    }
+    if (nextSettings.layoutRefinementEnabled === undefined) {
+      state.settings.layoutRefinementEnabled = prevLayoutRefinement;
     }
     if (nextSettings.orbsEnabled === undefined) state.settings.orbsEnabled = prevOrbs.orbsEnabled;
     if (nextSettings.orbsChatEnabled === undefined) state.settings.orbsChatEnabled = prevOrbs.orbsChatEnabled;
@@ -2883,6 +2918,12 @@
             switchControl(s.glassThemeEnabled, '液态玻璃', v => updateSetting({ glassThemeEnabled: v }))
           )
         ),
+        el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label' }, '布局重构优化'),
+          el('div', { className: 'aglg-setting-control' },
+            switchControl(s.layoutRefinementEnabled, '布局重构优化', v => setLayoutRefinement(v))
+          )
+        ),
         el('div', { className: glassDisabled ? 'aglg-setting-group-disabled' : '' },
           el('div', { className: 'aglg-setting-row' },
             el('div', { className: 'aglg-setting-label' }, '配色'),
@@ -3171,6 +3212,328 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Native Settings Modal Enhancements (Scope Switcher + Sticky Search Topbar)
+  // ---------------------------------------------------------------------------
+  let settingsSearchQuery = '';
+  let settingsSyncTimer = null;
+
+  function cleanupSettingsEnhancements() {
+    if (settingsSyncTimer !== null) {
+      clearTimeout(settingsSyncTimer);
+      settingsSyncTimer = null;
+    }
+    settingsSearchQuery = '';
+    for (const sel of [
+      '[data-aglg-root="settings-scope"]',
+      '[data-aglg-root="settings-topbar"]',
+      '[data-aglg-root="settings-search-jumps"]'
+    ]) {
+      for (const node of document.querySelectorAll(sel)) node.remove();
+    }
+    for (const elNode of document.querySelectorAll('.aglg-settings-scroll-host')) {
+      elNode.classList.remove('aglg-settings-scroll-host');
+    }
+    for (const dlg of document.querySelectorAll('[data-aglg-scope], [data-aglg-has-topbar]')) {
+      delete dlg.dataset.aglgScope;
+      delete dlg.dataset.aglgHasTopbar;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-settings-scope]')) {
+      delete node.dataset.aglgSettingsScope;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-search-miss]')) {
+      delete node.dataset.aglgSearchMiss;
+    }
+  }
+
+  function findActiveSettingsModal() {
+    for (const dlg of document.querySelectorAll('.agy-dialog:not(.aglg-panel), [role="dialog"]:not(.aglg-panel):not(.aglg-popover)')) {
+      if (dlg.querySelector('.bg-sidebar') && dlg.querySelector('.max-w-2xl')) {
+        return dlg;
+      }
+    }
+    return null;
+  }
+
+  function applySettingsSearchFilter(dlg, queryRaw) {
+    const q = String(queryRaw || '').trim().toLowerCase();
+    settingsSearchQuery = String(queryRaw || '');
+
+    for (const node of dlg.querySelectorAll('[data-aglg-search-miss]')) {
+      delete node.dataset.aglgSearchMiss;
+    }
+
+    const tabs = Array.from(dlg.querySelectorAll('.max-w-2xl'));
+    const activeTab = tabs.find(t => t.offsetParent !== null || t.getBoundingClientRect().width > 0) || tabs[0];
+    const titleEl = dlg.querySelector('[data-aglg-settings-bar-title]');
+    const activeH2Text = (activeTab?.querySelector('h2')?.textContent || '').trim();
+    if (titleEl && activeH2Text) {
+      titleEl.textContent = activeH2Text;
+    }
+
+    const clearBtn = dlg.querySelector('.aglg-settings-search-clear');
+    if (clearBtn) clearBtn.hidden = !q;
+
+    const jumpBar = dlg.querySelector('[data-aglg-root="settings-search-jumps"]');
+    if (!q) {
+      if (jumpBar) {
+        jumpBar.hidden = true;
+        jumpBar.replaceChildren();
+      }
+      return;
+    }
+
+    if (activeTab) {
+      const sections = Array.from(activeTab.querySelectorAll('.space-y-6 > div'));
+      for (const sec of sections) {
+        const headingText = (sec.querySelector('h3, h4')?.textContent || '').trim().toLowerCase();
+        if (headingText && headingText.includes(q)) continue;
+
+        const rows = Array.from(sec.querySelectorAll('.py-2.px-3'));
+        const gridBoxes = rows.length ? [] : Array.from(sec.querySelectorAll('.grid > *'));
+        const targets = rows.length ? rows : gridBoxes;
+
+        if (targets.length > 0) {
+          let anyMatch = false;
+          for (const row of targets) {
+            const text = (row.textContent || '').toLowerCase();
+            if (text.includes(q)) {
+              anyMatch = true;
+            } else {
+              row.dataset.aglgSearchMiss = '1';
+            }
+          }
+          if (!anyMatch) {
+            sec.dataset.aglgSearchMiss = '1';
+          }
+        } else if (!(sec.textContent || '').toLowerCase().includes(q)) {
+          sec.dataset.aglgSearchMiss = '1';
+        }
+      }
+    }
+
+    if (!jumpBar) return;
+    const otherMatches = [];
+    for (const tab of tabs) {
+      if (tab === activeTab) continue;
+      const h2 = (tab.querySelector('h2')?.textContent || '').trim();
+      if (!h2) continue;
+      if ((tab.textContent || '').toLowerCase().includes(q)) {
+        otherMatches.push(h2);
+      }
+    }
+
+    jumpBar.replaceChildren();
+    if (!otherMatches.length) {
+      jumpBar.hidden = true;
+      return;
+    }
+
+    jumpBar.hidden = false;
+    jumpBar.append(el('span', { className: 'aglg-settings-jump-label' }, '其他分类匹配：'));
+    const leftSide = dlg.querySelector('.bg-sidebar');
+    const leftBtns = leftSide ? Array.from(leftSide.querySelectorAll('button, a')).filter(b => !b.closest('[data-aglg-root]')) : [];
+
+    for (const h2Text of otherMatches.slice(0, 6)) {
+      const lowerH2 = h2Text.toLowerCase();
+      const targetBtn = leftBtns.find(b => {
+        const bt = (b.textContent || '').trim().toLowerCase();
+        return bt && (bt === lowerH2 || lowerH2.startsWith(bt) || bt.startsWith(lowerH2));
+      });
+      if (!targetBtn) continue;
+      jumpBar.append(
+        el('button', {
+          type: 'button',
+          className: 'aglg-toggle-pill',
+          onClick: () => {
+            const parentGroup = targetBtn.closest('[data-aglg-settings-scope]');
+            if (parentGroup?.dataset?.aglgSettingsScope && dlg.dataset.aglgScope !== 'all') {
+              const targetScope = parentGroup.dataset.aglgSettingsScope;
+              if (dlg.dataset.aglgScope !== targetScope) {
+                dlg.dataset.aglgScope = targetScope;
+                syncScopeButtons(dlg);
+              }
+            }
+            targetBtn.click();
+            scheduleSettingsSync(dlg);
+          }
+        }, h2Text)
+      );
+    }
+    if (jumpBar.children.length <= 1) {
+      jumpBar.hidden = true;
+    }
+  }
+
+  function syncScopeButtons(dlg) {
+    const scope = dlg.dataset.aglgScope || 'global';
+    const bar = dlg.querySelector('[data-aglg-root="settings-scope"]');
+    if (!bar) return;
+    for (const btn of bar.querySelectorAll('[data-aglg-scope-opt]')) {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-aglg-scope-opt') === scope ? 'true' : 'false');
+    }
+  }
+
+  function scheduleSettingsSync(dlg) {
+    if (settingsSyncTimer !== null) clearTimeout(settingsSyncTimer);
+    settingsSyncTimer = setTimeout(() => {
+      settingsSyncTimer = null;
+      if (!state.disposed && dlg?.isConnected) {
+        applySettingsSearchFilter(dlg, settingsSearchQuery);
+      }
+    }, 50);
+  }
+
+  function mountSettingsEnhancements() {
+    if (state.disposed || !state.settings.enabled || !state.settings.layoutRefinementEnabled) {
+      cleanupSettingsEnhancements();
+      return;
+    }
+
+    const dlg = findActiveSettingsModal();
+    if (!dlg) return;
+
+    const leftSide = dlg.querySelector('.bg-sidebar');
+    const leftScroll = leftSide?.firstElementChild;
+    if (leftSide && leftScroll) {
+      let currentGroup = '';
+      for (const block of Array.from(leftScroll.children)) {
+        if (block.hasAttribute('data-aglg-root')) continue;
+        const h2 = block.querySelector('h2');
+        if (h2) {
+          const heading = (h2.textContent || '').trim();
+          if (/^Settings$/i.test(heading)) currentGroup = 'global';
+          else if (/^(Projects|Not in Project)$/i.test(heading)) currentGroup = 'projects';
+          else currentGroup = '';
+          if (currentGroup) block.dataset.aglgSettingsScope = currentGroup;
+        } else if (
+          currentGroup
+          && !block.classList.contains('flex-1')
+          && !/Give Feedback/i.test(block.textContent || '')
+        ) {
+          block.dataset.aglgSettingsScope = currentGroup;
+        }
+      }
+
+      if (!dlg.dataset.aglgScope) {
+        const activeBtn = leftScroll.querySelector('button[aria-current], button[data-active="true"], button[class*="bg-background"], button[class*="bg-sidebar-accent"]');
+        const activeScope = activeBtn?.closest?.('[data-aglg-settings-scope]')?.dataset?.aglgSettingsScope;
+        dlg.dataset.aglgScope = activeScope || 'global';
+      }
+
+      if (!leftSide.querySelector(':scope > [data-aglg-root="settings-scope"]')) {
+        const scopeBar = el('div', {
+          className: 'aglg-settings-scope',
+          'data-aglg-root': 'settings-scope'
+        },
+          el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '设置作用域' },
+            ...[
+              { id: 'global', label: '全局' },
+              { id: 'projects', label: '项目' },
+              { id: 'all', label: '全部' }
+            ].map(opt =>
+              el('button', {
+                type: 'button',
+                className: 'aglg-theme-seg-btn',
+                'data-aglg-scope-opt': opt.id,
+                'aria-pressed': (dlg.dataset.aglgScope || 'global') === opt.id ? 'true' : 'false',
+                onClick: () => {
+                  dlg.dataset.aglgScope = opt.id;
+                  syncScopeButtons(dlg);
+                  if (opt.id !== 'all') {
+                    const visibleBtns = Array.from(leftScroll.querySelectorAll(`[data-aglg-settings-scope="${opt.id}"] button, [data-aglg-settings-scope="${opt.id}"] a`));
+                    const hasActiveVisible = visibleBtns.some(b =>
+                      b.getAttribute('aria-current') === 'page'
+                      || b.getAttribute('data-active') === 'true'
+                      || /\bbg-background\b|\bbg-sidebar-accent\b/.test(String(b.className || ''))
+                    );
+                    if (!hasActiveVisible && visibleBtns[0]) {
+                      visibleBtns[0].click();
+                    }
+                  }
+                  scheduleSettingsSync(dlg);
+                }
+              }, opt.label)
+            )
+          )
+        );
+        leftSide.prepend(scopeBar);
+      } else {
+        syncScopeButtons(dlg);
+      }
+    }
+
+    const firstTabRoot = dlg.querySelector('.max-w-2xl');
+    const rightHost = firstTabRoot?.closest('.flex.flex-col.min-h-0.flex-grow')
+      || firstTabRoot?.closest('[class*="flex-grow"][class*="flex-col"]');
+
+    if (rightHost) {
+      for (const child of Array.from(rightHost.children)) {
+        if (!child.hasAttribute('data-aglg-root') && child.querySelector('.max-w-2xl')) {
+          child.classList.add('aglg-settings-scroll-host');
+        }
+      }
+
+      if (!rightHost.querySelector(':scope > [data-aglg-root="settings-topbar"]')) {
+        const searchInput = el('input', {
+          type: 'search',
+          className: 'aglg-settings-search',
+          placeholder: '筛选设置项…',
+          'aria-label': '筛选设置项',
+          value: settingsSearchQuery,
+          onInput: e => applySettingsSearchFilter(dlg, e.target.value),
+          onKeydown: e => {
+            if (e.key === 'Escape' && e.target.value) {
+              e.stopPropagation();
+              e.target.value = '';
+              applySettingsSearchFilter(dlg, '');
+            }
+          }
+        });
+
+        const clearBtn = el('button', {
+          type: 'button',
+          className: 'aglg-settings-search-clear',
+          'aria-label': '清除筛选',
+          hidden: !settingsSearchQuery,
+          onClick: () => {
+            searchInput.value = '';
+            applySettingsSearchFilter(dlg, '');
+            searchInput.focus();
+          }
+        }, '×');
+
+        const topbar = el('div', {
+          className: 'aglg-settings-topbar',
+          'data-aglg-root': 'settings-topbar'
+        },
+          el('span', { className: 'aglg-settings-bar-title', 'data-aglg-settings-bar-title': '' }, 'Settings'),
+          el('div', { className: 'aglg-settings-search-wrap' }, searchInput, clearBtn)
+        );
+
+        const jumpBar = el('div', {
+          className: 'aglg-settings-jump-bar',
+          'data-aglg-root': 'settings-search-jumps',
+          hidden: true
+        });
+
+        rightHost.prepend(jumpBar);
+        rightHost.prepend(topbar);
+      }
+      dlg.dataset.aglgHasTopbar = '1';
+      applySettingsSearchFilter(dlg, settingsSearchQuery);
+    }
+
+    if (!dlg.dataset.aglgBoundClick) {
+      dlg.dataset.aglgBoundClick = '1';
+      dlg.addEventListener('click', e => {
+        if (e.target?.closest?.('.bg-sidebar button, .bg-sidebar a') && !e.target?.closest?.('[data-aglg-root]')) {
+          scheduleSettingsSync(dlg);
+        }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Lifecycle, Observers & Event Listeners
   // ---------------------------------------------------------------------------
   // ---------------------------------------------------------------------------
@@ -3186,13 +3549,13 @@
       || !state.settings.glassThemeEnabled
       || orbReduced
       || document.activeElement !== input
-      || entry.composing
     ) {
       return null;
     }
 
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+    if (!sel || sel.rangeCount === 0) return null;
+    if (!entry.composing && !sel.isCollapsed) return null;
     const anchor = sel.anchorNode;
     if (!anchor || !input.contains(anchor)) return null;
 
@@ -3202,6 +3565,9 @@
     let rect = null;
     try {
       const range = sel.getRangeAt(0).cloneRange();
+      if (entry.composing && !range.collapsed) {
+        range.collapse(false);
+      }
       const rects = range.getClientRects();
       for (const r of rects) {
         if (r && r.height > 0) {
@@ -3385,7 +3751,11 @@
       const onBlur = () => hideSmoothCaret(input, entry);
       const onCompStart = () => {
         entry.composing = true;
-        hideSmoothCaret(input, entry);
+        scheduleSmoothCaret(input);
+      };
+      const onCompUpdate = () => {
+        entry.composing = true;
+        scheduleSmoothCaret(input);
       };
       const onCompEnd = () => {
         entry.composing = false;
@@ -3394,12 +3764,14 @@
 
       input.addEventListener('focus', onRefresh);
       input.addEventListener('blur', onBlur);
+      input.addEventListener('beforeinput', onRefresh);
       input.addEventListener('input', onRefresh);
       input.addEventListener('keydown', onRefresh);
       input.addEventListener('keyup', onRefresh);
       input.addEventListener('mouseup', onRefresh);
       input.addEventListener('scroll', onRefresh, { passive: true });
       input.addEventListener('compositionstart', onCompStart);
+      input.addEventListener('compositionupdate', onCompUpdate);
       input.addEventListener('compositionend', onCompEnd);
 
       entry.cleanup = () => {
@@ -3413,12 +3785,14 @@
         }
         input.removeEventListener('focus', onRefresh);
         input.removeEventListener('blur', onBlur);
+        input.removeEventListener('beforeinput', onRefresh);
         input.removeEventListener('input', onRefresh);
         input.removeEventListener('keydown', onRefresh);
         input.removeEventListener('keyup', onRefresh);
         input.removeEventListener('mouseup', onRefresh);
         input.removeEventListener('scroll', onRefresh);
         input.removeEventListener('compositionstart', onCompStart);
+        input.removeEventListener('compositionupdate', onCompUpdate);
         input.removeEventListener('compositionend', onCompEnd);
         delete input.dataset.aglgCaretActive;
         caretEl.remove();
@@ -3445,6 +3819,7 @@
     mountSidebarEntry();
     mountThinkingOrbs();
     mountSmoothCarets();
+    mountSettingsEnhancements();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
@@ -3582,6 +3957,10 @@
     observedSidebarEl = null;
     closePopover();
     closeDashboard();
+    cleanupSettingsEnhancements();
+    for (const node of document.querySelectorAll('[data-aglg-bound-click]')) {
+      delete node.dataset.aglgBoundClick;
+    }
     for (const fn of cleanupFns) {
       try { fn(); } catch {}
     }
@@ -3593,6 +3972,7 @@
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(WIDGET_STYLE_ID)?.remove();
     delete document.documentElement.dataset.aglgGlass;
+    delete document.documentElement.dataset.aglgLayout;
     delete document.documentElement.dataset.aglgColorMode;
     delete document.documentElement.dataset.aglgDashboard;
     delete document.documentElement.dataset.aglgOrbsSidebar;

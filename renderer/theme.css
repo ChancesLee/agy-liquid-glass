@@ -1040,7 +1040,7 @@ html[data-aglg-color-mode="dark"] [data-testid="status-unread-dot"] > div:last-c
 /* === AGLG_WIDGETS_START === */
 
 /* Fallback studio tokens for widgets & dashboard when host glass theme is toggled off */
-html:not([data-aglg-glass="on"]) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell) {
+html:not([data-aglg-glass="on"]) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar) {
   --studio-bg-solid: #eceae4;
   --studio-bg-glass: rgb(252 251 248 / 82%);
   --studio-popover-bg: rgb(252 251 248 / 90%);
@@ -1079,8 +1079,8 @@ html:not([data-aglg-glass="on"]) :where(.aglg-composer-group, .aglg-popover, .ag
   --studio-card-edge: inset 0 0 0 0.5px rgb(20 18 16 / 12%), inset 0 0.5px 0 rgb(255 255 255 / 70%);
 }
 
-html:not([data-aglg-glass="on"]) :is([data-aglg-color-mode="dark"], html:not([data-aglg-color-mode="light"]) .dark, html:not([data-aglg-color-mode="light"]) body.theme-dark) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell),
-html:not([data-aglg-glass="on"])[data-aglg-color-mode="dark"] :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell) {
+html:not([data-aglg-glass="on"]) :is([data-aglg-color-mode="dark"], html:not([data-aglg-color-mode="light"]) .dark, html:not([data-aglg-color-mode="light"]) body.theme-dark) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar),
+html:not([data-aglg-glass="on"])[data-aglg-color-mode="dark"] :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog, html[data-aglg-layout="on"] div.bg-sidebar) {
   --studio-bg-solid: #1c1b1a;
   --studio-bg-glass: rgb(25 24 23 / 78%);
   --studio-popover-bg: rgb(27 26 25 / 86%);
@@ -2745,8 +2745,8 @@ html[data-aglg-color-mode="dark"] .aglg-smooth-caret {
 .aglg-smooth-caret[data-visible="1"] {
   opacity: 1;
   transition:
-    transform 78ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 78ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 95ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 95ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 120ms ease;
 }
 
@@ -2770,6 +2770,316 @@ html[data-aglg-color-mode="dark"] .aglg-smooth-caret {
   50% {
     opacity: 0.22;
   }
+}
+
+/* --------------------------------------------------------------------------
+   5.5. Host Layout Refinement (Main Workspace & Native Settings Modal)
+   -------------------------------------------------------------------------- */
+
+/* 5.5.1 Main Workspace: Symmetric Inset Card */
+html[data-aglg-layout="on"] .agy-sheet[data-sheet-inset] [data-main-content-body="true"] {
+  --card-gap-left: 8px !important;
+  margin: 0 var(--card-gap-right, 8px) var(--card-gap, 8px) 8px !important;
+}
+
+html[data-aglg-layout="on"] .agy-sheet:is([data-side-panel-docked], [data-side-panel-maximized]) [data-main-content-body="true"] {
+  --card-gap-right: 0px !important;
+  margin-right: 0 !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-layout="on"] div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar) {
+  box-shadow: inset -0.5px 0 0 var(--studio-line-faint) !important;
+}
+
+/* 5.5.2 Sidebar Visual Hierarchy: Primary Action, Bold Projects & Tree Guide Lines */
+html[data-aglg-layout="on"] [data-testid="new-conversation-button"] {
+  min-height: 36px !important;
+  border-radius: 10px !important;
+  background: var(--studio-surface-2) !important;
+  box-shadow: var(--studio-card-edge) !important;
+  color: var(--studio-ink) !important;
+  font-weight: 600 !important;
+  margin-bottom: 4px !important;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease),
+    transform var(--motion-press) var(--motion-ease) !important;
+}
+
+html[data-aglg-layout="on"] [data-testid="new-conversation-button"]:hover,
+html[data-aglg-layout="on"] [data-testid="new-conversation-button"]:focus-visible {
+  background: var(--studio-surface-3) !important;
+}
+
+html[data-aglg-layout="on"] [data-testid="new-conversation-button"]:active {
+  transform: scale(0.985) !important;
+}
+
+html[data-aglg-layout="on"] button[data-testid="project-header"] {
+  font-weight: 600 !important;
+  color: var(--studio-ink) !important;
+  letter-spacing: -0.01em;
+}
+
+html[data-aglg-layout="on"] div.bg-sidebar .agy-sidebar-row.pl-2\.5 {
+  position: relative;
+  font-size: 13px !important;
+}
+
+html[data-aglg-layout="on"] div.bg-sidebar .agy-sidebar-row.pl-2\.5::before {
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--studio-line-faint);
+  pointer-events: none;
+}
+
+/* 5.5.3 Desktop Reading Axis: Left-Aligned User Bubbles */
+html[data-aglg-layout="on"] [data-testid="user-input-step"] {
+  align-items: flex-start !important;
+}
+
+html[data-aglg-layout="on"] [data-testid="user-input-step"] > div,
+html[data-aglg-layout="on"] [data-testid="user-input-step"] .items-end {
+  align-items: flex-start !important;
+}
+
+html[data-aglg-layout="on"] [data-testid="user-input-step"] .justify-end {
+  justify-content: flex-start !important;
+}
+
+html[data-aglg-layout="on"] [data-testid="user-input-step"] [class*="max-w-[80%]"] {
+  max-width: min(88%, 680px) !important;
+}
+
+html[data-aglg-layout="on"] [data-testid="user-input-step"] [data-testid="user-message-bubble"] {
+  border-radius: 14px !important;
+  padding: 10px 14px !important;
+}
+
+/* 5.5.4 Composer Concentric Radius & Scroll-to-Top Breathing Room */
+html[data-aglg-layout="on"] body[data-agy-theme] .surface-composer,
+html[data-aglg-layout="on"] .surface-composer-card {
+  border-radius: 18px !important;
+}
+
+html[data-aglg-layout="on"] .surface-composer-card {
+  padding: 8px 10px !important;
+}
+
+/* 5.5.5 Native Settings Modal Refinement (.agy-dialog with sidebar + max-w-2xl) */
+@media (min-width: 721px) {
+  html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog:has(.bg-sidebar):has(.max-w-2xl) .relative.flex.w-full.h-full > .flex:has(.bg-sidebar) {
+    width: 224px !important;
+    min-width: 224px !important;
+    max-width: 224px !important;
+    flex: 0 0 224px !important;
+  }
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog:has(.bg-sidebar):has(.max-w-2xl) .bg-sidebar {
+  width: 100% !important;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog:has(.bg-sidebar):has(.max-w-2xl) .bg-sidebar :is(button, a):not(.aglg-theme-seg-btn) {
+  min-height: 32px !important;
+  padding: 6px 10px !important;
+  border-radius: 10px !important;
+}
+
+/* Scope switcher bar mounted at top of native Settings sidebar */
+.aglg-settings-scope {
+  padding: 12px 10px 8px;
+  border-bottom: 1px solid var(--studio-line-faint);
+  flex: none;
+}
+
+.aglg-settings-scope .aglg-theme-segmented {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.aglg-settings-scope .aglg-theme-seg-btn {
+  padding: 0 6px;
+  min-height: 26px;
+  font-size: 12px;
+  text-align: center;
+}
+
+html[data-aglg-layout="on"] .agy-dialog[data-aglg-scope="global"] [data-aglg-settings-scope="projects"],
+html[data-aglg-layout="on"] .agy-dialog[data-aglg-scope="projects"] [data-aglg-settings-scope="global"] {
+  display: none !important;
+}
+
+/* Sticky Topbar + Inline Search in Native Settings Right Pane */
+html[data-aglg-layout="on"] .agy-dialog[data-aglg-has-topbar="1"] > button.agy-button-icon-lg {
+  top: 12px !important;
+  right: 16px !important;
+  z-index: 30 !important;
+}
+
+.aglg-settings-topbar {
+  flex: none;
+  height: 52px;
+  padding: 0 56px 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--studio-line-faint);
+  background: linear-gradient(180deg, rgb(255 255 255 / 4%), transparent);
+}
+
+.aglg-settings-bar-title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--studio-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.aglg-settings-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: min(240px, 52%);
+  flex-shrink: 0;
+}
+
+.aglg-settings-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 28px 0 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--studio-field-bg);
+  box-shadow: var(--studio-card-edge);
+  color: var(--studio-ink-body);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition:
+    border-color var(--motion-short) var(--motion-ease),
+    background-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease);
+}
+
+.aglg-settings-search::placeholder {
+  color: var(--studio-ink-muted);
+}
+
+.aglg-settings-search:focus {
+  border-color: var(--studio-line-strong);
+  background: var(--studio-field-bg-focus);
+  box-shadow: var(--studio-card-edge), 0 0 0 2.5px var(--studio-focus-ring);
+}
+
+.aglg-settings-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: var(--studio-surface-2);
+  color: var(--studio-ink-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aglg-settings-search-clear:hover {
+  background: var(--studio-surface-3);
+  color: var(--studio-ink);
+}
+
+.aglg-settings-search-clear[hidden] {
+  display: none;
+}
+
+.aglg-settings-jump-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 28px;
+  border-bottom: 1px solid var(--studio-line-faint);
+  background: var(--studio-surface-1);
+}
+
+.aglg-settings-jump-bar[hidden] {
+  display: none;
+}
+
+.aglg-settings-jump-label {
+  font-size: 11.5px;
+  color: var(--studio-ink-muted);
+  margin-right: 2px;
+}
+
+html[data-aglg-layout="on"] .agy-dialog[data-aglg-has-topbar="1"] .aglg-settings-scroll-host {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+}
+
+/* Settings Right Pane: Reduce Side Dead Space, Card Sections & Control Alignment */
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl {
+  max-width: 740px !important;
+  padding: 18px 28px 32px !important;
+}
+
+html[data-aglg-layout="on"] .agy-dialog[data-aglg-has-topbar="1"] .max-w-2xl > div:first-child {
+  margin-bottom: 4px !important;
+}
+
+html[data-aglg-layout="on"] .agy-dialog[data-aglg-has-topbar="1"] .max-w-2xl > div:first-child h2 {
+  display: none !important;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl h3 {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em;
+  color: var(--studio-ink-muted) !important;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl .space-y-6 div:has(> .py-2.px-3) {
+  background: var(--studio-surface-1) !important;
+  box-shadow: var(--studio-card-edge) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl .space-y-6 div:has(> .py-2.px-3) > .py-2.px-3 {
+  padding: 11px 14px !important;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl .space-y-6 div:has(> .py-2.px-3) > .py-2.px-3 + .py-2.px-3 {
+  border-top: 1px solid var(--studio-line-faint) !important;
+}
+
+html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl button[role="combobox"] {
+  min-width: 156px !important;
+}
+
+html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
+  display: none !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -2799,7 +3109,10 @@ html[data-aglg-color-mode="dark"] .aglg-smooth-caret {
   .aglg-popover,
   .aglg-dropdown-menu,
   .aglg-panel,
-  .aglg-card {
+  .aglg-card,
+  .aglg-settings-topbar,
+  .aglg-settings-scope,
+  .aglg-settings-jump-bar {
     background: var(--studio-bg-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
