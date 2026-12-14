@@ -10,12 +10,18 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDebugPort, resolveDevToolsPortFile } from '../lib/cdp.mjs';
-import { atomicWriteJson } from '../lib/settings.mjs';
+import { atomicWriteJson, migrateLegacyDataDir } from '../lib/settings.mjs';
+
+const PLUGIN_ID = 'vantage';
+const SIDECAR_KEY = 'vantage/hub';
+const LEGACY_PLUGIN_ID = 'agy-liquid-glass';
+const LEGACY_SIDECAR_KEY = 'agy-liquid-glass/glass_hub';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
 const GEMINI_CONFIG_DIR = join(homedir(), '.gemini', 'config');
-const TARGET_PLUGIN_DIR = join(GEMINI_CONFIG_DIR, 'plugins', 'agy-liquid-glass');
+const TARGET_PLUGIN_DIR = join(GEMINI_CONFIG_DIR, 'plugins', PLUGIN_ID);
+const LEGACY_PLUGIN_DIR = join(GEMINI_CONFIG_DIR, 'plugins', LEGACY_PLUGIN_ID);
 const CONFIG_PATH = join(GEMINI_CONFIG_DIR, 'config.json');
 
 const disablePowertools = process.argv.includes('--disable-powertools');
@@ -39,6 +45,9 @@ function copyPluginFiles() {
       filter: copyFilter
     });
   }
+  if (existsSync(LEGACY_PLUGIN_DIR)) {
+    rmSync(LEGACY_PLUGIN_DIR, { recursive: true, force: true });
+  }
 }
 
 function updateConfigJson() {
@@ -52,13 +61,16 @@ function updateConfigJson() {
   config.plugins = config.plugins && typeof config.plugins === 'object' ? config.plugins : {};
   config.sidecars = config.sidecars && typeof config.sidecars === 'object' ? config.sidecars : {};
 
-  config.plugins['agy-liquid-glass'] = {
-    ...(config.plugins['agy-liquid-glass'] || {}),
+  delete config.plugins[LEGACY_PLUGIN_ID];
+  delete config.sidecars[LEGACY_SIDECAR_KEY];
+
+  config.plugins[PLUGIN_ID] = {
+    ...(config.plugins[PLUGIN_ID] || {}),
     enabled: true
   };
 
-  config.sidecars['agy-liquid-glass/glass_hub'] = {
-    ...(config.sidecars['agy-liquid-glass/glass_hub'] || {}),
+  config.sidecars[SIDECAR_KEY] = {
+    ...(config.sidecars[SIDECAR_KEY] || {}),
     enabled: true
   };
 
@@ -78,6 +90,7 @@ function updateConfigJson() {
 }
 
 copyPluginFiles();
+const migratedLegacyData = migrateLegacyDataDir();
 updateConfigJson();
 
 const portFile = resolveDevToolsPortFile();
@@ -85,6 +98,9 @@ const debugPort = readDebugPort();
 
 console.log(`已安装插件到: ${TARGET_PLUGIN_DIR}`);
 console.log(`已更新配置: ${CONFIG_PATH}`);
+if (migratedLegacyData) {
+  console.log('已从旧版插件目录迁移设置到 plugin_data/vantage（原目录保留作备份）。');
+}
 if (disablePowertools) {
   console.log('已停用 agy-powertools（原有插件文件与历史数据均完整保留）。');
 }
