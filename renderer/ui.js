@@ -153,7 +153,13 @@
     runningProjects: {},
     runningProjectsJson: '{}',
     runningProjectsRpcUnsupported: false,
-    pendingSend: null
+    pendingSend: null,
+    activeFileMenu: null,
+    activeFallbackDrawer: null,
+    lastClickedFile: null,
+    pendingSearchForUri: null,
+    toastEl: null,
+    toastTimer: null
   };
 
   const cleanupFns = [];
@@ -1913,7 +1919,7 @@
   ];
 
   const RANGES = [
-    { id: 'weeklyQuota', label: '本轮周限额内用量' },
+    { id: 'weeklyQuota', label: '本轮周限额' },
     { id: 'today', label: '今日' },
     { id: '24h', label: '近 24 小时' },
     { id: '7d', label: '近 7 天' },
@@ -2272,8 +2278,8 @@
       }
       syncSlidingPill(tabsEl);
     }
-    const filterRow = panel?.querySelector('.aglg-filter-row');
-    if (filterRow) filterRow.hidden = !FILTER_TABS.has(tabId);
+    const navTools = panel?.querySelector('.aglg-nav-tools');
+    if (navTools) navTools.hidden = !FILTER_TABS.has(tabId);
     renderDashboardViewportOnly();
   }
 
@@ -2694,8 +2700,8 @@
       }
       summaryBodyEl.replaceChildren(
         el('div', { className: 'aglg-table-wrap' },
-          el('table', { className: 'aglg-table' },
-            el('thead', null, el('tr', null, el('th', null, '错误摘要（点击筛选下方明细）'), el('th', null, '类型'), el('th', null, '次数'))),
+          el('table', { className: 'aglg-table aglg-errors-summary-table' },
+            el('thead', null, el('tr', null, el('th', null, '错误摘要（点击筛选下方明细）'), el('th', { style: { textAlign: 'center' } }, '类型'), el('th', { style: { textAlign: 'right' } }, '次数'))),
             el('tbody', null, ...errs.summary.map(s => {
               const selected = state.errMessageFilter === s.message;
               const kindBadge = s.kind === 'canceled'
@@ -2757,21 +2763,21 @@
 
       const shown = filtered.slice(0, state.errLimit);
       const tableWrap = el('div', { className: 'aglg-table-wrap' },
-        el('table', { className: 'aglg-table' },
+        el('table', { className: 'aglg-table aglg-errors-detail-table' },
           el('thead', null, el('tr', null,
             el('th', null, '时间'),
             el('th', null, '会话'),
             el('th', null, '模型'),
             el('th', null, '错误内容'),
-            el('th', null, '操作')
+            el('th', { style: { textAlign: 'right' } }, '操作')
           )),
           el('tbody', null, ...shown.map(ev => {
             const msg = ev.error || (ev.retryErrors || []).join(' | ');
             const isCopied = state.copiedErrorId === ev.id;
             const kindTag = ev.errorKind === 'stall'
-              ? el('span', { className: 'aglg-badge', 'data-tone': 'warn', style: { marginRight: '6px' } }, '断流超时')
+              ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, '断流超时')
               : ev.errorKind === 'canceled'
-                ? el('span', { className: 'aglg-badge', 'data-tone': 'muted', style: { marginRight: '6px' } }, '已取消')
+                ? el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, '已取消')
                 : null;
             return el('tr', null,
               el('td', null, fmtTime(ev.timestampMs)),
@@ -2783,14 +2789,16 @@
                   onClick: () => navigateToConversation(ev.conversationId)
                 }, ev.title)
               ),
-              el('td', null, ev.modelName),
-              el('td', {
-                style: {
-                  color: ev.errorKind === 'canceled' ? 'var(--studio-ink-muted)' : 'var(--studio-danger-ink)',
-                  maxWidth: '380px',
-                  overflowWrap: 'anywhere'
-                }
-              }, kindTag, msg),
+              el('td', { title: ev.modelName }, ev.modelName),
+              el('td', null,
+                el('div', { className: 'aglg-err-cell' },
+                  kindTag,
+                  el('span', {
+                    className: `aglg-err-msg${ev.errorKind === 'canceled' ? ' is-muted' : ''}`,
+                    title: msg
+                  }, msg)
+                )
+              ),
               el('td', null,
                 el('button', {
                   type: 'button',
@@ -3387,7 +3395,7 @@
 
     let panel = state.shellEl.querySelector('.aglg-panel');
     if (!panel) {
-      let filterRow = null;
+      let navTools = null;
       const tabsEl = el('nav', { className: 'aglg-tabs', role: 'tablist', 'aria-label': 'Vantage 视图' },
         ...TABS.map(tab =>
           el('button', {
@@ -3401,7 +3409,7 @@
               for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
                 b.setAttribute('aria-selected', b.dataset.tabId === tab.id ? 'true' : 'false');
               }
-              if (filterRow) filterRow.hidden = !FILTER_TABS.has(tab.id);
+              if (navTools) navTools.hidden = !FILTER_TABS.has(tab.id);
               syncSlidingPill(tabsEl);
               if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
                 void fetchLiveQuota(false);
@@ -3416,12 +3424,13 @@
         value: state.range,
         options: RANGES.map(r => ({ value: r.id, label: r.label })),
         ariaLabel: '统计周期',
-        minMenuWidth: 168,
+        minMenuWidth: 148,
         onChange: val => {
           state.range = val;
           void loadDashboardData();
         }
       });
+      rangeSelect.dataset.aglgRangeSelect = '1';
 
       const refreshBtn = el('button', {
         type: 'button',
@@ -3452,13 +3461,14 @@
         svgEl('path', { d: 'M4 4l8 8M12 4l-8 8' })
       ));
 
-      const rangeWindowHintEl = el('span', { className: 'aglg-muted', 'data-aglg-range-hint': '' }, '');
-
-      filterRow = el('div', { className: 'aglg-filter-row', hidden: !FILTER_TABS.has(state.activeTab) },
+      navTools = el('div', { className: 'aglg-nav-tools', hidden: !FILTER_TABS.has(state.activeTab) },
         rangeSelect,
-        rangeWindowHintEl,
-        el('span', { style: { marginLeft: 'auto' } }),
         refreshBtn
+      );
+
+      const navRow = el('div', { className: 'aglg-nav-row' },
+        tabsEl,
+        navTools
       );
 
       const viewportEl = el('div', {
@@ -3480,8 +3490,7 @@
             ),
             el('div', { className: 'aglg-header-controls' }, themeQuickBtn, closeBtn)
           ),
-          tabsEl,
-          filterRow
+          navRow
         ),
         viewportEl
       );
@@ -3496,20 +3505,20 @@
       }
     } else {
       syncThemeQuickButton();
-      const filterRow = panel.querySelector('.aglg-filter-row');
-      if (filterRow) filterRow.hidden = !FILTER_TABS.has(state.activeTab);
+      const navTools = panel.querySelector('.aglg-nav-tools');
+      if (navTools) navTools.hidden = !FILTER_TABS.has(state.activeTab);
     }
 
-    const hintEl = panel.querySelector('[data-aglg-range-hint]');
-    if (hintEl) {
+    const rangeTrigger = panel.querySelector('[data-aglg-range-select]');
+    if (rangeTrigger) {
       const rw = state.dashboardData?.rangeWindow;
       if (rw && rw.startMs > 0) {
         const prefix = rw.source === 'live-quota' ? '本轮周期 · ' : '';
-        hintEl.textContent = `${prefix}${fmtTime(rw.startMs)} 起`;
+        rangeTrigger.title = `统计周期（${prefix}${fmtTime(rw.startMs)} 起）`;
       } else if (state.range === 'all') {
-        hintEl.textContent = '全量历史';
+        rangeTrigger.title = '统计周期（全量历史）';
       } else {
-        hintEl.textContent = '';
+        rangeTrigger.title = '切换统计周期';
       }
     }
 
@@ -4910,6 +4919,8 @@
     mountThinkingOrbs();
     mountSmoothCarets();
     mountSettingsEnhancements();
+    mountAttachmentClickability();
+    mountSidePanelFilePreviews();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
@@ -4928,6 +4939,9 @@
   }
 
   const onDocClick = e => {
+    if (state.activeFileMenu && !state.activeFileMenu.el.contains(e.target)) {
+      closeFileMenu();
+    }
     if (state.activePopover && !state.activePopover.el.contains(e.target) && !state.activePopover.anchorEl.contains(e.target)) {
       closePopover();
     }
@@ -4938,6 +4952,28 @@
       const navClick = e.target?.closest?.('div.bg-sidebar a, div.bg-sidebar button, [data-sidebar="sidebar"] a, [data-sidebar="sidebar"] button');
       if (navClick && !navClick.closest?.('[data-aglg-root="sidebar-nav"]')) {
         closeDashboard();
+      }
+    }
+    if (
+      state.settings.enabled
+      && e.button === 0
+      && !e.metaKey
+      && !e.ctrlKey
+      && !e.shiftKey
+      && !e.altKey
+      && !e.target?.closest?.('[data-aglg-root="file-menu"], [data-aglg-root="office-preview"], [data-aglg-root="fallback-drawer"]')
+    ) {
+      const fileTarget = resolveFileTarget(e.target);
+      if (fileTarget) {
+        state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
+        const isHostInteractive = fileTarget.el.matches?.('[role="button"], button, [data-testid="user-message-document-chip"]');
+        if (isHostInteractive) {
+          closeFallbackDrawer();
+        } else {
+          e.preventDefault();
+          e.stopPropagation();
+          openFileInRightPanel(fileTarget, { openSearch: false });
+        }
       }
     }
     const sendBtn = e.target?.closest?.('.surface-composer [data-testid="send-button"], .surface-composer button[type="submit"]');
@@ -4956,10 +4992,31 @@
   document.addEventListener('click', onDocClick, true);
   cleanupFns.push(() => document.removeEventListener('click', onDocClick, true));
 
+  const onDocContextMenu = e => {
+    if (!state.settings.enabled) return;
+    if (e.target?.closest?.('[data-aglg-root="file-menu"]')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const fileTarget = resolveFileTarget(e.target);
+    if (!fileTarget) {
+      closeFileMenu();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    openFileContextMenu(fileTarget, e.clientX, e.clientY);
+  };
+  document.addEventListener('contextmenu', onDocContextMenu, true);
+  cleanupFns.push(() => document.removeEventListener('contextmenu', onDocContextMenu, true));
+
   const onKeyDown = e => {
     if (e.key === 'Escape') {
-      if (state.activeDropdown) closeDropdown();
+      if (state.activeFileMenu) closeFileMenu();
+      else if (state.activeDropdown) closeDropdown();
       else if (state.activePopover) closePopover();
+      else if (state.activeFallbackDrawer) closeFallbackDrawer();
       else if (state.dashboardOpen) closeDashboard();
     } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && e.keyCode !== 229) {
       const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
@@ -4999,6 +5056,7 @@
     }
     const addedUserBubbles = [];
     const orbWatchSelector = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
+    let needFilePreviewSync = false;
     for (const rec of records) {
       if (rec.type === 'attributes') {
         if (rec.attributeName === 'data-status') {
@@ -5015,6 +5073,9 @@
         continue;
       }
       needScheduleMount = true;
+      if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-side-panel-body="true"]') && !rec.target.closest?.('[data-aglg-root]')) {
+        needFilePreviewSync = true;
+      }
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
         if (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]')) {
@@ -5022,6 +5083,9 @@
         }
         if (node.matches?.(orbWatchSelector) || node.querySelector?.(orbWatchSelector)) {
           needOrbsSync = true;
+        }
+        if (node.matches?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]') || node.querySelector?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]')) {
+          needFilePreviewSync = true;
         }
         if (watchSendBubble) {
           if (node.matches?.('[data-testid="user-message-bubble"]')) {
@@ -5048,6 +5112,7 @@
     }
     if (needDialogSync) mountSettingsEnhancements();
     if (needOrbsSync) mountThinkingOrbs();
+    if (needFilePreviewSync) mountSidePanelFilePreviews();
     if (needScheduleMount || needDialogSync || needOrbsSync) scheduleMount();
   });
   if (document.body) {
@@ -5135,6 +5200,20 @@
       delete scroller.dataset.aglgScrolled;
     }
     state.pendingSend = null;
+    closeFileMenu();
+    closeFallbackDrawer();
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    state.toastEl?.remove();
+    state.toastEl = null;
+    for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) {
+      delete node.dataset.aglgPreviewReplaced;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) {
+      delete node.dataset.aglgFileClickable;
+    }
     closePopover();
     closeDashboard();
     cleanupSettingsEnhancements();
@@ -5166,6 +5245,1015 @@
     delete globalThis.__aglgResolve;
     delete globalThis.__aglgDispose;
   };
+
+  // ---------------------------------------------------------------------------
+  // File Link Preview (Single Click -> Side Panel) & Context Menu (Right Click)
+  // ---------------------------------------------------------------------------
+  const OFFICE_PREVIEW_EXTS = new Set(['.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.rtf', '.odt']);
+
+  function isLocalFileUri(uri) {
+    return typeof uri === 'string' && /^file:\/\//i.test(uri.trim());
+  }
+
+  function decodeFileUriToPath(uri) {
+    if (!isLocalFileUri(uri)) return '';
+    let clean = uri.trim().replace(/^file:\/\//i, '').split('#')[0].split('?')[0];
+    try {
+      clean = decodeURIComponent(clean);
+    } catch {}
+    if (/^\/[a-zA-Z]:/.test(clean)) clean = clean.slice(1);
+    return clean;
+  }
+
+  function getFileExt(uriOrPath) {
+    const clean = String(uriOrPath || '').split('#')[0].split('?')[0];
+    const lastSlash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+    const base = lastSlash >= 0 ? clean.slice(lastSlash + 1) : clean;
+    const dot = base.lastIndexOf('.');
+    return dot > 0 ? base.slice(dot).toLowerCase() : '';
+  }
+
+  function getFileBaseName(uriOrPath) {
+    const clean = decodeFileUriToPath(uriOrPath) || String(uriOrPath || '').split('#')[0].split('?')[0];
+    const lastSlash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+    return lastSlash >= 0 ? clean.slice(lastSlash + 1) : clean;
+  }
+
+  function fmtFileSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function detectOsPlatform() {
+    const ua = (navigator.userAgent || '').toLowerCase();
+    if (ua.includes('mac')) return 'macos';
+    if (ua.includes('win')) return 'windows';
+    return 'linux';
+  }
+
+  function getRevealMenuLabel() {
+    const os = detectOsPlatform();
+    if (os === 'macos') return '在访达中显示';
+    if (os === 'windows') return '在文件资源管理器中显示';
+    return '在文件管理器中显示';
+  }
+
+  function showToast(message, isError = false) {
+    if (state.disposed) return;
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    state.toastEl?.remove();
+    const toast = el('div', {
+      className: `aglg-toast${isError ? ' is-error' : ''}`,
+      'data-aglg-root': 'toast',
+      role: 'status'
+    }, message);
+    document.body.append(toast);
+    state.toastEl = toast;
+    state.toastTimer = setTimeout(() => {
+      toast.remove();
+      if (state.toastEl === toast) state.toastEl = null;
+      state.toastTimer = null;
+    }, 2400);
+  }
+
+  async function writeClipboardText(text) {
+    const val = String(text ?? '');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(val);
+        return true;
+      }
+    } catch {}
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '-9999px';
+    document.body.append(ta);
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {}
+    ta.remove();
+    return ok;
+  }
+
+  function readFiberFileInfo(domEl) {
+    if (!domEl) return null;
+    try {
+      const fiberKey = Object.keys(domEl).find(k => k.startsWith('__reactFiber$'));
+      if (!fiberKey) return null;
+      let node = domEl[fiberKey];
+      let foundUri = '';
+      let foundOpenFn = null;
+      for (let depth = 0; node && depth < 16; depth += 1, node = node.return) {
+        const props = node.memoizedProps;
+        if (!props || typeof props !== 'object') continue;
+        if (!foundUri) {
+          if (typeof props.fileUri === 'string' && isLocalFileUri(props.fileUri)) {
+            foundUri = props.fileUri;
+          } else if (typeof props.mediaItem?.uri === 'string' && isLocalFileUri(props.mediaItem.uri)) {
+            foundUri = props.mediaItem.uri;
+          } else if (typeof props['data-uri'] === 'string' && isLocalFileUri(props['data-uri'])) {
+            foundUri = props['data-uri'];
+          } else if (typeof props.href === 'string' && isLocalFileUri(props.href)) {
+            foundUri = props.href;
+          }
+        }
+        if (!foundOpenFn) {
+          if (typeof props.openFile === 'function') foundOpenFn = props.openFile;
+          else if (typeof props.openUri === 'function') foundOpenFn = props.openUri;
+        }
+        if (foundUri && foundOpenFn) break;
+      }
+      if (!foundUri) return null;
+      return { uri: foundUri, openFileFn: foundOpenFn };
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveFileTarget(node) {
+    if (!node || node.nodeType !== 1) return null;
+    if (node.closest('[data-aglg-root], [role="menu"], .surface-composer')) return null;
+
+    const uriEl = node.closest('[data-uri]');
+    if (uriEl) {
+      const uri = uriEl.getAttribute('data-uri') || '';
+      if (isLocalFileUri(uri)) {
+        const fiberInfo = readFiberFileInfo(uriEl);
+        return { el: uriEl, uri, openFileFn: fiberInfo?.openFileFn || null };
+      }
+    }
+
+    const linkEl = node.closest('a[href]');
+    if (linkEl) {
+      const href = linkEl.getAttribute('href') || '';
+      if (isLocalFileUri(href)) {
+        const fiberInfo = readFiberFileInfo(linkEl);
+        return { el: linkEl, uri: href, openFileFn: fiberInfo?.openFileFn || null };
+      }
+    }
+
+    const chipEl = node.closest('[data-testid="user-message-document-chip"], [data-testid="user-message-bubble"] [data-no-scroll-jump]');
+    if (chipEl) {
+      const fiberInfo = readFiberFileInfo(chipEl);
+      if (fiberInfo?.uri) {
+        return { el: chipEl, uri: fiberInfo.uri, openFileFn: fiberInfo.openFileFn };
+      }
+    }
+
+    return null;
+  }
+
+  function mountAttachmentClickability() {
+    if (!state.settings.enabled) return;
+    for (const chip of document.querySelectorAll('[data-testid="user-message-bubble"] [data-no-scroll-jump]:not(button)')) {
+      if (chip.dataset.aglgFileClickable === '1') continue;
+      const info = readFiberFileInfo(chip);
+      if (info?.uri) {
+        chip.dataset.aglgFileClickable = '1';
+      }
+    }
+  }
+
+  function triggerHostSidePanelSearch() {
+    const sideBody = document.querySelector('[data-side-panel-body="true"]');
+    const sideHeader = sideBody?.parentElement;
+    const moreBtn = sideHeader?.querySelector?.('[data-testid="more-actions-overflow"]');
+    if (moreBtn) {
+      moreBtn.click();
+      setTimeout(() => {
+        const items = document.querySelectorAll('[role="menu"] [role="menuitem"]');
+        for (const item of items) {
+          const txt = (item.textContent || '').trim();
+          if (txt === 'Search' || txt === '搜索') {
+            item.click();
+            return;
+          }
+        }
+      }, 60);
+      return;
+    }
+    const target = sideBody?.querySelector('[tabindex], input, pre, div') || document.body;
+    const isMac = detectOsPlatform() === 'macos';
+    target.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'f',
+      code: 'KeyF',
+      metaKey: isMac,
+      ctrlKey: !isMac,
+      bubbles: true,
+      cancelable: true
+    }));
+  }
+
+  function openFileInRightPanel(fileTarget, { openSearch = false } = {}) {
+    if (!fileTarget?.uri) return;
+    if (openSearch) {
+      state.pendingSearchForUri = { uri: fileTarget.uri, ts: Date.now() };
+    }
+    state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
+
+    const isHostInteractive = fileTarget.el?.matches?.('[role="button"], button, [data-testid="user-message-document-chip"]');
+    if (isHostInteractive) {
+      closeFallbackDrawer();
+      fileTarget.el.click();
+    } else if (typeof fileTarget.openFileFn === 'function') {
+      closeFallbackDrawer();
+      try {
+        fileTarget.openFileFn(fileTarget.uri);
+      } catch {
+        openFallbackSidePreview(fileTarget.uri, { openSearch });
+        return;
+      }
+    } else {
+      openFallbackSidePreview(fileTarget.uri, { openSearch });
+      return;
+    }
+
+    if (openSearch) {
+      setTimeout(() => {
+        if (state.disposed) return;
+        const officePreview = document.querySelector('[data-aglg-root="office-preview"]');
+        if (officePreview) {
+          officePreview.__aglgOpenSearch?.();
+          return;
+        }
+        const sideBody = document.querySelector('[data-side-panel-body="true"]');
+        if (sideBody && sideBody.offsetParent !== null) {
+          triggerHostSidePanelSearch();
+        } else {
+          openFallbackSidePreview(fileTarget.uri, { openSearch: true });
+        }
+      }, 280);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shared Document Content & Search Renderer
+  // ---------------------------------------------------------------------------
+  function buildDocumentViewer(uri, { showClose = false, onClose = null, autoOpenSearch = false } = {}) {
+    const root = el('div', { className: 'aglg-doc-viewer' });
+    let searchOpen = Boolean(autoOpenSearch);
+    let searchQuery = '';
+    let searchHits = [];
+    let currentHitIdx = -1;
+    let currentData = null;
+    let activeSheetIdx = 0;
+
+    const badgeEl = el('span', { className: 'aglg-doc-badge' }, (getFileExt(uri).slice(1) || 'FILE').toUpperCase());
+    const titleEl = el('span', { className: 'aglg-doc-title', title: decodeFileUriToPath(uri) }, getFileBaseName(uri));
+    const metaEl = el('span', { className: 'aglg-doc-meta' }, '');
+
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'aglg-doc-search-input',
+      placeholder: '在当前文件中搜索…',
+      'aria-label': '在当前文件中搜索'
+    });
+    const searchCountEl = el('span', { className: 'aglg-doc-search-count' }, '0 / 0');
+    const searchBar = el(
+      'div',
+      { className: 'aglg-doc-searchbar', hidden: !searchOpen },
+      searchInput,
+      searchCountEl,
+      el('button', {
+        type: 'button',
+        className: 'aglg-doc-icon-btn',
+        title: '上一个 (Shift+Enter)',
+        onClick: () => jumpHit(-1)
+      }, '↑'),
+      el('button', {
+        type: 'button',
+        className: 'aglg-doc-icon-btn',
+        title: '下一个 (Enter)',
+        onClick: () => jumpHit(1)
+      }, '↓'),
+      el('button', {
+        type: 'button',
+        className: 'aglg-doc-icon-btn',
+        title: '关闭搜索 (Esc)',
+        onClick: () => toggleSearch(false)
+      }, '✕')
+    );
+
+    const bodyEl = el('div', { className: 'aglg-doc-body' });
+
+    const searchBtn = el('button', {
+      type: 'button',
+      className: 'aglg-doc-action-btn',
+      title: '搜索文件内容 (⌘F)',
+      onClick: () => toggleSearch(!searchOpen)
+    }, '搜索');
+
+    const downloadBtn = el('button', {
+      type: 'button',
+      className: 'aglg-doc-action-btn',
+      title: '下载文件',
+      onClick: () => void runDownloadAction(uri)
+    }, '下载');
+
+    const revealBtn = el('button', {
+      type: 'button',
+      className: 'aglg-doc-action-btn',
+      title: getRevealMenuLabel(),
+      onClick: () => void runRevealAction(uri)
+    }, detectOsPlatform() === 'macos' ? '访达' : '目录');
+
+    const refreshBtn = el('button', {
+      type: 'button',
+      className: 'aglg-doc-action-btn',
+      title: '刷新预览',
+      onClick: () => void loadPreview()
+    }, '刷新');
+
+    const toolbarChildren = [
+      el('div', { className: 'aglg-doc-title-wrap' }, badgeEl, titleEl, metaEl),
+      el(
+        'div',
+        { className: 'aglg-doc-actions' },
+        searchBtn,
+        downloadBtn,
+        revealBtn,
+        refreshBtn,
+        showClose
+          ? el('button', {
+              type: 'button',
+              className: 'aglg-doc-action-btn',
+              title: '关闭预览',
+              onClick: () => onClose?.()
+            }, '✕')
+          : null
+      )
+    ];
+
+    const toolbar = el('div', { className: 'aglg-doc-toolbar' }, ...toolbarChildren);
+    root.append(toolbar, searchBar, bodyEl);
+
+    function appendHighlightedText(parent, text) {
+      const str = String(text ?? '');
+      const q = searchQuery.trim();
+      if (!q) {
+        parent.append(document.createTextNode(str));
+        return;
+      }
+      const lowerStr = str.toLowerCase();
+      const lowerQ = q.toLowerCase();
+      let pos = 0;
+      while (pos < str.length) {
+        const idx = lowerStr.indexOf(lowerQ, pos);
+        if (idx < 0) {
+          parent.append(document.createTextNode(str.slice(pos)));
+          break;
+        }
+        if (idx > pos) {
+          parent.append(document.createTextNode(str.slice(pos, idx)));
+        }
+        const mark = el('mark', { className: 'aglg-search-hit' }, str.slice(idx, idx + q.length));
+        searchHits.push(mark);
+        parent.append(mark);
+        pos = idx + q.length;
+      }
+    }
+
+    function renderRuns(parent, runs) {
+      for (const r of runs || []) {
+        const cls = ['aglg-run'];
+        if (r.bold) cls.push('is-bold');
+        if (r.italic) cls.push('is-italic');
+        if (r.underline) cls.push('is-underline');
+        if (r.strike) cls.push('is-strike');
+        const style = r.color ? { color: r.color } : undefined;
+        let span;
+        if (r.href) {
+          span = el('a', {
+            className: `${cls.join(' ')} aglg-doc-link`,
+            href: r.href,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            style
+          });
+        } else {
+          span = el('span', { className: cls.join(' '), style });
+        }
+        appendHighlightedText(span, r.text);
+        parent.append(span);
+      }
+    }
+
+    function syncSearchCount() {
+      if (!searchQuery.trim()) {
+        searchCountEl.textContent = '0 / 0';
+        return;
+      }
+      if (!searchHits.length) {
+        searchCountEl.textContent = '0 / 0';
+        return;
+      }
+      searchCountEl.textContent = `${currentHitIdx + 1} / ${searchHits.length}`;
+    }
+
+    function jumpHit(delta) {
+      if (!searchHits.length) return;
+      if (currentHitIdx >= 0 && searchHits[currentHitIdx]) {
+        searchHits[currentHitIdx].classList.remove('is-current');
+      }
+      currentHitIdx = (currentHitIdx + delta + searchHits.length) % searchHits.length;
+      const target = searchHits[currentHitIdx];
+      target.classList.add('is-current');
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+      syncSearchCount();
+    }
+
+    function toggleSearch(open) {
+      searchOpen = open;
+      searchBar.hidden = !open;
+      searchBtn.classList.toggle('is-active', open);
+      if (open) {
+        requestAnimationFrame(() => {
+          searchInput.focus();
+          searchInput.select();
+        });
+      } else if (searchQuery) {
+        searchQuery = '';
+        searchInput.value = '';
+        renderBody();
+      }
+    }
+
+    searchInput.addEventListener('input', () => {
+      searchQuery = searchInput.value;
+      renderBody();
+    });
+
+    searchInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        jumpHit(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSearch(false);
+      }
+    });
+
+    root.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSearch(true);
+      }
+    });
+
+    function renderDocx(data) {
+      const sheet = el('div', { className: 'aglg-docx-paper' });
+      let orderedCounter = 0;
+      for (const blk of data.blocks || []) {
+        if (blk.type === 'hr') {
+          orderedCounter = 0;
+          sheet.append(el('hr', { className: 'aglg-docx-hr' }));
+          continue;
+        }
+        if (blk.type === 'image') {
+          orderedCounter = 0;
+          sheet.append(el('figure', { className: 'aglg-docx-figure' },
+            el('img', { className: 'aglg-docx-img', src: blk.src, alt: blk.alt || '' })
+          ));
+          continue;
+        }
+        if (blk.type === 'heading') {
+          orderedCounter = 0;
+          const tag = `h${Math.min(6, Math.max(1, Number(blk.level) || 1))}`;
+          const hEl = el(tag, {
+            className: `aglg-docx-heading level-${blk.level || 1}`,
+            style: blk.align ? { textAlign: blk.align } : undefined
+          });
+          renderRuns(hEl, blk.runs);
+          sheet.append(hEl);
+          continue;
+        }
+        if (blk.type === 'paragraph') {
+          const pEl = el('p', {
+            className: `aglg-docx-p${blk.listLevel !== undefined ? ' is-list' : ''}`,
+            style: {
+              ...(blk.align ? { textAlign: blk.align } : {}),
+              ...(blk.listLevel !== undefined ? { paddingLeft: `${16 + blk.listLevel * 18}px` } : {})
+            }
+          });
+          if (blk.listLevel !== undefined) {
+            if (blk.listType === 'ordered') {
+              orderedCounter += 1;
+              pEl.append(el('span', { className: 'aglg-docx-bullet' }, `${orderedCounter}.`));
+            } else {
+              orderedCounter = 0;
+              pEl.append(el('span', { className: 'aglg-docx-bullet' }, '•'));
+            }
+          } else {
+            orderedCounter = 0;
+          }
+          renderRuns(pEl, blk.runs);
+          sheet.append(pEl);
+          continue;
+        }
+        if (blk.type === 'table') {
+          orderedCounter = 0;
+          const tbl = el('table', { className: 'aglg-docx-table' });
+          const tbody = el('tbody');
+          for (const row of blk.rows || []) {
+            const tr = el('tr');
+            for (const cell of row.cells || []) {
+              const td = el(cell.isHeader ? 'th' : 'td', {
+                colSpan: cell.colSpan > 1 ? cell.colSpan : undefined
+              });
+              renderRuns(td, cell.runs);
+              tr.append(td);
+            }
+            tbody.append(tr);
+          }
+          tbl.append(tbody);
+          sheet.append(el('div', { className: 'aglg-docx-table-wrap' }, tbl));
+        }
+      }
+      if (!data.blocks?.length) {
+        sheet.append(el('div', { className: 'aglg-doc-empty' }, '该文档内容为空'));
+      }
+      return sheet;
+    }
+
+    function renderXlsx(data) {
+      const sheets = data.sheets || [];
+      if (!sheets.length) {
+        return el('div', { className: 'aglg-doc-empty' }, '工作簿中未检测到工作表');
+      }
+      if (activeSheetIdx >= sheets.length) activeSheetIdx = 0;
+      const activeSheet = sheets[activeSheetIdx];
+
+      const tabsBar = el('div', { className: 'aglg-xlsx-tabs' });
+      sheets.forEach((sh, idx) => {
+        tabsBar.append(el('button', {
+          type: 'button',
+          className: `aglg-xlsx-tab${idx === activeSheetIdx ? ' is-active' : ''}`,
+          onClick: () => {
+            activeSheetIdx = idx;
+            renderBody();
+          }
+        }, sh.name));
+      });
+
+      const table = el('table', { className: 'aglg-xlsx-table' });
+      const tbody = el('tbody');
+      (activeSheet.rows || []).forEach((row, rIdx) => {
+        const tr = el('tr');
+        row.forEach(val => {
+          const cell = el(rIdx === 0 ? 'th' : 'td');
+          appendHighlightedText(cell, val);
+          tr.append(cell);
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+
+      const wrap = el('div', { className: 'aglg-xlsx-wrap' },
+        sheets.length > 1 ? tabsBar : null,
+        activeSheet.truncated
+          ? el('div', { className: 'aglg-doc-banner' }, `当前工作表共 ${activeSheet.totalRows} 行 × ${activeSheet.totalCols} 列，已预览前 500 行 × 50 列`)
+          : null,
+        el('div', { className: 'aglg-xlsx-scroll' }, table)
+      );
+      return wrap;
+    }
+
+    function renderPptx(data) {
+      const wrap = el('div', { className: 'aglg-pptx-deck' });
+      const slides = data.slides || [];
+      if (!slides.length) {
+        wrap.append(el('div', { className: 'aglg-doc-empty' }, '演示文稿中未检测到幻灯片内容'));
+        return wrap;
+      }
+      for (const s of slides) {
+        const card = el('section', { className: 'aglg-pptx-slide' },
+          el('div', { className: 'aglg-pptx-slide-head' },
+            el('span', { className: 'aglg-pptx-num' }, `第 ${s.index} 页`),
+            s.title ? el('h3', { className: 'aglg-pptx-title' }, ...(() => {
+              const span = el('span');
+              appendHighlightedText(span, s.title);
+              return [span];
+            })()) : null
+          )
+        );
+        for (const p of s.paragraphs || []) {
+          const pEl = el('p', { className: 'aglg-pptx-p' });
+          appendHighlightedText(pEl, p);
+          card.append(pEl);
+        }
+        for (const tblRows of s.tables || []) {
+          const tbl = el('table', { className: 'aglg-docx-table' });
+          const tbody = el('tbody');
+          tblRows.forEach((row, rIdx) => {
+            const tr = el('tr');
+            row.forEach(cellText => {
+              const td = el(rIdx === 0 ? 'th' : 'td');
+              appendHighlightedText(td, cellText);
+              tr.append(td);
+            });
+            tbody.append(tr);
+          });
+          tbl.append(tbody);
+          card.append(el('div', { className: 'aglg-docx-table-wrap' }, tbl));
+        }
+        for (const img of s.images || []) {
+          card.append(el('img', { className: 'aglg-docx-img', src: img.src, alt: img.alt || '' }));
+        }
+        wrap.append(card);
+      }
+      return wrap;
+    }
+
+    function renderBody() {
+      searchHits = [];
+      currentHitIdx = -1;
+      bodyEl.replaceChildren();
+      if (!currentData) return;
+
+      if (currentData.kind === 'docx') {
+        bodyEl.append(renderDocx(currentData));
+      } else if (currentData.kind === 'xlsx') {
+        bodyEl.append(renderXlsx(currentData));
+      } else if (currentData.kind === 'pptx') {
+        bodyEl.append(renderPptx(currentData));
+      } else if (currentData.kind === 'richtext') {
+        const box = el('div', { className: 'aglg-docx-paper' });
+        for (const line of currentData.paragraphs || []) {
+          const p = el('p', { className: 'aglg-docx-p' });
+          appendHighlightedText(p, line);
+          box.append(p);
+        }
+        bodyEl.append(box);
+      } else if (currentData.kind === 'text') {
+        const pre = el('pre', { className: 'aglg-text-pre' });
+        appendHighlightedText(pre, currentData.text || '');
+        if (currentData.truncated) {
+          bodyEl.append(el('div', { className: 'aglg-doc-banner' }, '文件较大，仅展示前 512 KB 内容'));
+        }
+        bodyEl.append(pre);
+      } else if (currentData.kind === 'image') {
+        bodyEl.append(el('div', { className: 'aglg-image-stage' },
+          el('img', { className: 'aglg-preview-img', src: currentData.dataUrl, alt: currentData.name || '' })
+        ));
+      } else {
+        bodyEl.append(el('div', { className: 'aglg-doc-empty' }, currentData.message || '暂不支持预览该文件类型'));
+      }
+
+      if (searchHits.length > 0) {
+        currentHitIdx = 0;
+        searchHits[0].classList.add('is-current');
+        if (searchQuery.trim()) {
+          searchHits[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+      syncSearchCount();
+    }
+
+    async function loadPreview() {
+      bodyEl.replaceChildren(el('div', { className: 'aglg-doc-loading' }, '正在解析并加载预览…'));
+      try {
+        const data = await callHost('file.preview', { uri });
+        if (state.disposed) return;
+        currentData = data;
+        badgeEl.textContent = (data.kind || getFileExt(uri).slice(1) || 'FILE').toUpperCase();
+        titleEl.textContent = data.name || getFileBaseName(uri);
+        const parts = [fmtFileSize(data.size)];
+        if (data.kind === 'docx' && data.stats) {
+          parts.push(`${data.stats.paragraphs} 段`);
+          if (data.stats.tables) parts.push(`${data.stats.tables} 表`);
+        } else if (data.kind === 'xlsx' && data.sheets) {
+          parts.push(`${data.sheets.length} 个工作表`);
+        } else if (data.kind === 'pptx' && data.slides) {
+          parts.push(`${data.slides.length} 页`);
+        }
+        metaEl.textContent = parts.join(' · ');
+        renderBody();
+        if (autoOpenSearch || (state.pendingSearchForUri && state.pendingSearchForUri.uri === uri && Date.now() - state.pendingSearchForUri.ts < 6000)) {
+          state.pendingSearchForUri = null;
+          toggleSearch(true);
+        }
+      } catch (err) {
+        bodyEl.replaceChildren(el('div', { className: 'aglg-doc-empty is-error' }, err?.message || '读取文件预览失败'));
+      }
+    }
+
+    void loadPreview();
+    return {
+      el: root,
+      openSearch: () => toggleSearch(true)
+    };
+  }
+
+  function mountSidePanelFilePreviews() {
+    if (state.disposed || !state.settings.enabled) return;
+    const sideBody = document.querySelector('[data-side-panel-body="true"]');
+    if (!sideBody) return;
+
+    // Clean up orphaned overlays whose host no-preview placeholder disappeared
+    for (const overlay of sideBody.querySelectorAll('[data-aglg-root="office-preview"]')) {
+      const parent = overlay.parentElement;
+      const replaced = parent?.querySelector?.('[data-aglg-preview-replaced="1"]');
+      if (!replaced) overlay.remove();
+    }
+
+    const placeholders = sideBody.querySelectorAll('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]');
+    for (const ph of placeholders) {
+      if (ph.dataset.aglgPreviewReplaced === '1') continue;
+      let uri = readFiberFileInfo(ph)?.uri || '';
+      if (!uri && state.lastClickedFile && (Date.now() - state.lastClickedFile.ts) < 6000) {
+        uri = state.lastClickedFile.uri;
+      }
+      if (!uri) continue;
+      const ext = getFileExt(uri);
+      if (!OFFICE_PREVIEW_EXTS.has(ext)) continue;
+
+      const parent = ph.parentElement;
+      if (!parent) continue;
+      if (getComputedStyle(parent).position === 'static') {
+        parent.style.position = 'relative';
+      }
+
+      ph.dataset.aglgPreviewReplaced = '1';
+      const autoSearch = Boolean(
+        state.pendingSearchForUri
+        && state.pendingSearchForUri.uri === uri
+        && (Date.now() - state.pendingSearchForUri.ts) < 6000
+      );
+      const viewer = buildDocumentViewer(uri, { showClose: false, autoOpenSearch: autoSearch });
+      const overlay = el('div', {
+        className: 'aglg-office-preview',
+        'data-aglg-root': 'office-preview',
+        'data-aglg-uri': uri
+      }, viewer.el);
+      overlay.__aglgOpenSearch = viewer.openSearch;
+      parent.append(overlay);
+    }
+  }
+
+  function closeFallbackDrawer() {
+    if (!state.activeFallbackDrawer) return;
+    state.activeFallbackDrawer.el.remove();
+    state.activeFallbackDrawer = null;
+  }
+
+  function openFallbackSidePreview(uri, { openSearch = false } = {}) {
+    closeFallbackDrawer();
+    const drawer = el('aside', {
+      className: 'aglg-fallback-drawer',
+      'data-aglg-root': 'fallback-drawer',
+      'aria-label': `预览 ${getFileBaseName(uri)}`
+    });
+    const viewer = buildDocumentViewer(uri, {
+      showClose: true,
+      onClose: closeFallbackDrawer,
+      autoOpenSearch: openSearch
+    });
+    drawer.append(viewer.el);
+    document.body.append(drawer);
+    state.activeFallbackDrawer = { el: drawer, uri };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Context Menu Actions & Liquid Glass Menu (Figure 2)
+  // ---------------------------------------------------------------------------
+  async function runCopyContentAction(uri) {
+    try {
+      const res = await callHost('file.readText', { uri });
+      const ok = await writeClipboardText(res?.text || '');
+      showToast(ok ? (res?.truncated ? '已复制前 2 MB 文本内容' : '已复制内容') : '写入剪贴板失败', !ok);
+    } catch (err) {
+      showToast(err?.message || '复制内容失败', true);
+    }
+  }
+
+  async function runDownloadAction(uri) {
+    try {
+      const res = await callHost('file.download', { uri });
+      if (res?.mode === 'blob' && res.base64) {
+        const binStr = atob(res.base64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const blob = new Blob([bytes], { type: res.mime || 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.name || getFileBaseName(uri) || 'download';
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        showToast(`已开始下载 ${a.download}`);
+      } else if (res?.mode === 'saved') {
+        showToast(`已保存到下载目录：${res.name}`);
+      } else {
+        showToast('下载失败', true);
+      }
+    } catch (err) {
+      showToast(err?.message || '下载文件失败', true);
+    }
+  }
+
+  async function runCopyPathAction(uri) {
+    const filePath = decodeFileUriToPath(uri) || uri;
+    const ok = await writeClipboardText(filePath);
+    showToast(ok ? '已复制路径' : '复制路径失败', !ok);
+  }
+
+  async function runRevealAction(uri) {
+    try {
+      await callHost('file.reveal', { uri });
+    } catch (err) {
+      showToast(err?.message || '打开所在文件夹失败', true);
+    }
+  }
+
+  function makeMenuIcon(kind) {
+    if (kind === 'copy_content') {
+      return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        svgEl('path', { d: 'M7 4.5h6.5L16.5 7.5V14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 14V6A1.5 1.5 0 0 1 7 4.5Z' }),
+        svgEl('path', { d: 'M13 4.5V7.5h3.5' }),
+        svgEl('path', { d: 'M3.5 8v8a1.5 1.5 0 0 0 1.5 1.5h7.5' })
+      );
+    }
+    if (kind === 'download') {
+      return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        svgEl('path', { d: 'M10 3.2v9.3' }),
+        svgEl('path', { d: 'M6.5 9.3 10 12.8l3.5-3.5' }),
+        svgEl('path', { d: 'M3.8 14.2v1.6a1.4 1.4 0 0 0 1.4 1.4h9.6a1.4 1.4 0 0 0 1.4-1.4v-1.6' })
+      );
+    }
+    if (kind === 'copy_path') {
+      return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        svgEl('rect', { x: '6.5', y: '3.2', width: '9', height: '11.2', rx: '1.6' }),
+        svgEl('path', { d: 'M4.2 6.8v8.4a1.6 1.6 0 0 0 1.6 1.6H12' })
+      );
+    }
+    if (kind === 'search') {
+      return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        svgEl('circle', { cx: '8.8', cy: '8.8', r: '5.2' }),
+        svgEl('path', { d: 'm12.8 12.8 3.8 3.8' })
+      );
+    }
+    if (detectOsPlatform() === 'macos') {
+      return svgEl('svg', { viewBox: '0 0 512 512', width: '16', height: '16', 'aria-hidden': 'true', className: 'aglg-finder-icon' },
+        svgEl('defs', {},
+          svgEl('linearGradient', { id: 'aglg-finder-a', x2: '0', y1: '100%' },
+            svgEl('stop', { offset: '0', 'stop-color': '#1e73f2' }),
+            svgEl('stop', { offset: '1', 'stop-color': '#19d3fd' })
+          ),
+          svgEl('linearGradient', { id: 'aglg-finder-b', x2: '0', y1: '100%' },
+            svgEl('stop', { offset: '0', 'stop-color': '#dbe9f4' }),
+            svgEl('stop', { offset: '1', 'stop-color': '#f7f6f6' })
+          )
+        ),
+        svgEl('rect', { width: '512', height: '512', rx: '15%', fill: 'url(#aglg-finder-a)' }),
+        svgEl('path', { fill: 'url(#aglg-finder-b)', d: 'M435.2 0H274.4c-21.2 49.2-59.2 129.6-60.8 283.4a9.9 9.9 0 0010 10.1h58.7a9.9 9.9 0 019.9 10.2A933.3 933.3 0 00311.3 512h123.9a76.8 76.8 0 0076.8-76.8V76.8A76.8 76.8 0 00435.2 0z' }),
+        svgEl('path', { fill: 'none', stroke: '#000000', 'stroke-linecap': 'round', 'stroke-width': '24', d: 'M371 149v34m-229-34v34m263.4 147.2a215.2 215.2 0 01-298.8 0' })
+      );
+    }
+    return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M3 5.5A1.5 1.5 0 0 1 4.5 4h3.8l1.6 1.8h5.6A1.5 1.5 0 0 1 17 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-9Z' })
+    );
+  }
+
+  function closeFileMenu() {
+    if (!state.activeFileMenu) return;
+    state.activeFileMenu.cleanup?.();
+    state.activeFileMenu.el.remove();
+    state.activeFileMenu = null;
+  }
+
+  function positionFileMenu(menuEl, clientX, clientY) {
+    const pad = 10;
+    const rect = menuEl.getBoundingClientRect();
+    let left = clientX + 2;
+    let top = clientY + 2;
+    if (left + rect.width > window.innerWidth - pad) {
+      left = Math.max(pad, clientX - rect.width - 2);
+    }
+    if (top + rect.height > window.innerHeight - pad) {
+      top = Math.max(pad, window.innerHeight - rect.height - pad);
+    }
+    menuEl.style.left = `${Math.max(pad, Math.round(left))}px`;
+    menuEl.style.top = `${Math.max(pad, Math.round(top))}px`;
+  }
+
+  function openFileContextMenu(fileTarget, clientX, clientY) {
+    closeFileMenu();
+    closePopover();
+    closeDropdown();
+
+    const uri = fileTarget.uri;
+    const itemsDef = [
+      { id: 'copy_content', label: '复制内容', onRun: () => void runCopyContentAction(uri) },
+      { id: 'download', label: '下载文件', onRun: () => void runDownloadAction(uri) },
+      { id: 'copy_path', label: '复制路径', onRun: () => void runCopyPathAction(uri) },
+      { id: 'search', label: '搜索', onRun: () => openFileInRightPanel(fileTarget, { openSearch: true }) },
+      { id: 'reveal', label: getRevealMenuLabel(), onRun: () => void runRevealAction(uri) }
+    ];
+
+    const menuEl = el('div', {
+      className: 'aglg-file-menu',
+      'data-aglg-root': 'file-menu',
+      role: 'menu',
+      'aria-label': `文件操作：${getFileBaseName(uri)}`
+    });
+
+    const itemBtns = new Map();
+    for (const def of itemsDef) {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-file-menu-item',
+        role: 'menuitem',
+        'data-action-id': def.id,
+        onClick: e => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (btn.disabled) return;
+          closeFileMenu();
+          def.onRun();
+        }
+      },
+        el('span', { className: 'aglg-file-menu-icon' }, makeMenuIcon(def.id)),
+        el('span', { className: 'aglg-file-menu-label' }, def.label)
+      );
+      itemBtns.set(def.id, btn);
+      menuEl.append(btn);
+    }
+
+    const onMenuKeyDown = e => {
+      const activeBtns = [...itemBtns.values()].filter(b => !b.disabled);
+      if (!activeBtns.length) return;
+      const curIdx = activeBtns.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        activeBtns[(curIdx + 1) % activeBtns.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        activeBtns[(curIdx - 1 + activeBtns.length) % activeBtns.length].focus();
+      } else if (e.key === 'Enter' && curIdx >= 0) {
+        e.preventDefault();
+        activeBtns[curIdx].click();
+      }
+    };
+    const onScrollOrBlur = () => closeFileMenu();
+    menuEl.addEventListener('keydown', onMenuKeyDown);
+    window.addEventListener('scroll', onScrollOrBlur, true);
+    window.addEventListener('blur', onScrollOrBlur);
+
+    document.body.append(menuEl);
+    positionFileMenu(menuEl, clientX, clientY);
+    itemBtns.get('copy_content')?.focus?.({ preventScroll: true });
+
+    state.activeFileMenu = {
+      el: menuEl,
+      uri,
+      cleanup: () => {
+        menuEl.removeEventListener('keydown', onMenuKeyDown);
+        window.removeEventListener('scroll', onScrollOrBlur, true);
+        window.removeEventListener('blur', onScrollOrBlur);
+      }
+    };
+
+    void callHost('file.stat', { uri }).then(st => {
+      if (state.disposed || state.activeFileMenu?.el !== menuEl || !st) return;
+      if (!st.exists) {
+        for (const id of ['copy_content', 'download', 'search', 'reveal']) {
+          const btn = itemBtns.get(id);
+          if (btn) {
+            btn.disabled = true;
+            btn.title = '文件不存在或已被移动';
+          }
+        }
+      } else if (st.isDirectory) {
+        for (const id of ['copy_content', 'download']) {
+          const btn = itemBtns.get(id);
+          if (btn) {
+            btn.disabled = true;
+            btn.title = '文件夹不支持此操作';
+          }
+        }
+      } else if (!st.canCopyText) {
+        const copyBtn = itemBtns.get('copy_content');
+        if (copyBtn) {
+          copyBtn.disabled = true;
+          copyBtn.title = '该二进制文件不支持提取文本';
+        }
+      }
+    }).catch(() => {});
+  }
 
   syncI18nState();
   runMount();
