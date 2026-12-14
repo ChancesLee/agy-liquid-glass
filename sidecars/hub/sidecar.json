@@ -4,8 +4,8 @@
     "main.mjs"
   ],
   "restart_policy": "always",
-  "display_name": "Liquid Glass",
-  "description": "Kollektiva Liquid Glass theme & local read-only telemetry hub.",
+  "display_name": "Vantage",
+  "description": "Vantage local read-only telemetry, quota & studio glass workbench for Antigravity.",
   "env": {
     "NODE_USE_ENV_PROXY": "0"
   }

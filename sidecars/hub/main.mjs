@@ -4,13 +4,20 @@ import { fileURLToPath } from 'node:url';
 import {
   CdpClient,
   isAntigravityHubTarget,
+  isDebugPortAlive,
   isSwarmTarget,
   listCdpTargets,
   readDebugPort
 } from '../../lib/cdp.mjs';
 import { getAppDataDir, getRunningProjects } from '../../lib/database.mjs';
+import {
+  configureLaunchers,
+  isRemoteSshEnvironment,
+  maybeAutoRelaunchMac,
+  recordDebugPortReady
+} from '../../lib/launcher.mjs';
 import { createPricingCache } from '../../lib/pricing.mjs';
-import { createSettingsStore, defaultDataDir } from '../../lib/settings.mjs';
+import { createSettingsStore, defaultDataDir, migrateLegacyDataDir } from '../../lib/settings.mjs';
 import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -18,9 +25,12 @@ const PLUGIN_ROOT = resolve(__dirname, '..', '..');
 const THEME_CSS_PATH = join(PLUGIN_ROOT, 'renderer', 'theme.css');
 const RENDERER_UI_PATH = join(PLUGIN_ROOT, 'renderer', 'ui.js');
 
-const settingsStore = createSettingsStore();
-const pricingCache = createPricingCache(defaultDataDir());
+migrateLegacyDataDir();
+const dataDir = defaultDataDir();
+const settingsStore = createSettingsStore(dataDir);
+const pricingCache = createPricingCache(dataDir);
 const appDataDir = getAppDataDir();
+const remoteSsh = isRemoteSshEnvironment();
 
 const hubClients = new Map(); // targetId -> { client, scriptId }
 const swarmClients = new Map(); // targetId -> { client, scriptId }
@@ -32,6 +42,10 @@ let cachedUiMtime = 0;
 let lastRunningProjectsJson = '';
 let polling = false;
 let stopping = false;
+let everConnectedDebugPort = false;
+let missingPortPolls = 0;
+let launchersHealed = false;
+let coldStartRelaunchScheduled = false;
 
 function readAssetIfUpdated(filePath, prevText, prevMtime) {
   if (!existsSync(filePath)) return { text: '', mtime: 0, changed: prevText !== '' };
@@ -59,6 +73,22 @@ function getAssets() {
 }
 
 const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
+const I18N_START_MARKER = '/* === AGLG_I18N_START === */';
+const I18N_END_MARKER = '/* === AGLG_I18N_END === */';
+
+function sliceI18nModule(uiJs) {
+  const src = String(uiJs || '');
+  const start = src.indexOf(I18N_START_MARKER);
+  const end = src.indexOf(I18N_END_MARKER);
+  if (start < 0 || end <= start) return '';
+  return src.slice(start, end + I18N_END_MARKER.length);
+}
+
+function buildSwarmI18nExpression(uiJs, enabled) {
+  const block = sliceI18nModule(uiJs);
+  if (!block) return '';
+  return `${block}\nglobalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(enabled))});`;
+}
 
 function buildSwarmCssExpression(css, enabled, intensity) {
   const splitIdx = String(css || '').indexOf(WIDGET_SPLIT_MARKER);
@@ -128,9 +158,10 @@ async function broadcastSettingsAndCss(settingsObj) {
   for (const entry of hubClients.values()) {
     void entry.client.send('Runtime.evaluate', { expression: `${applyCssExpr}\n${applySettingsExpr}` }).catch(() => {});
   }
-  const swarmExpr = buildSwarmCssExpression(css, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity);
+  const swarmCssExpr = buildSwarmCssExpression(css, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity);
+  const swarmI18nExpr = `globalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(settingsObj.enabled && settingsObj.localizeHostUi))});`;
   for (const entry of swarmClients.values()) {
-    void entry.client.send('Runtime.evaluate', { expression: swarmExpr }).catch(() => {});
+    void entry.client.send('Runtime.evaluate', { expression: `${swarmCssExpr}\n${swarmI18nExpr}` }).catch(() => {});
   }
 }
 
@@ -193,9 +224,11 @@ async function attachSwarmTarget(target) {
     swarmClients.delete(target.id);
   });
 
-  const { css } = getAssets();
+  const { css, ui } = getAssets();
   const s = settingsStore.get();
-  const expr = buildSwarmCssExpression(css, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
+  const cssExpr = buildSwarmCssExpression(css, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
+  const i18nExpr = buildSwarmI18nExpression(ui, s.enabled && s.localizeHostUi);
+  const expr = i18nExpr ? `${cssExpr}\n${i18nExpr}` : cssExpr;
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }).catch(() => null);
   await client.send('Runtime.evaluate', { expression: expr });
 
@@ -216,13 +249,45 @@ async function pollOnce() {
         for (const entry of hubClients.values()) {
           void entry.client.send('Runtime.evaluate', { expression: initBundle }).catch(() => {});
         }
+        const swarmCssExpr = buildSwarmCssExpression(assets.css, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
+        const swarmI18nExpr = buildSwarmI18nExpression(assets.ui, s.enabled && s.localizeHostUi);
+        const swarmBundle = swarmI18nExpr ? `${swarmCssExpr}\n${swarmI18nExpr}` : swarmCssExpr;
+        for (const entry of swarmClients.values()) {
+          void entry.client.send('Runtime.evaluate', { expression: swarmBundle }).catch(() => {});
+        }
       } else {
         await broadcastSettingsAndCss(s);
       }
     }
 
     const port = readDebugPort();
-    if (!port) return;
+    const portAlive = port ? await isDebugPortAlive(port) : false;
+    if (!portAlive) {
+      if (!everConnectedDebugPort && !remoteSsh) {
+        missingPortPolls += 1;
+        if (!launchersHealed) {
+          launchersHealed = true;
+          try { configureLaunchers({ dataDir }); } catch {}
+        }
+        if (missingPortPolls >= 2 && !coldStartRelaunchScheduled && s.enabled !== false) {
+          const res = maybeAutoRelaunchMac({
+            dataDir,
+            enabled: s.enabled !== false,
+            macAutoRelaunch: s.macAutoRelaunch !== false
+          });
+          if (res.relaunched) {
+            coldStartRelaunchScheduled = true;
+            console.log(`[vantage] cold start without debug port; scheduled relaunch of ${res.target}`);
+          }
+        }
+      }
+      return;
+    }
+    if (!everConnectedDebugPort) {
+      everConnectedDebugPort = true;
+      missingPortPolls = 0;
+      try { recordDebugPortReady(dataDir); } catch {}
+    }
     const targets = await listCdpTargets(port);
     const activeIds = new Set(targets.map(t => t.id));
 
@@ -242,11 +307,11 @@ async function pollOnce() {
     for (const target of targets) {
       if (isAntigravityHubTarget(target) && !hubClients.has(target.id)) {
         await attachHubTarget(target).catch(err => {
-          console.error('[agy-liquid-glass] hub attach error:', err.message);
+          console.error('[vantage] hub attach error:', err.message);
         });
       } else if (isSwarmTarget(target) && !swarmClients.has(target.id)) {
         await attachSwarmTarget(target).catch(err => {
-          console.error('[agy-liquid-glass] swarm attach error:', err.message);
+          console.error('[vantage] swarm attach error:', err.message);
         });
       }
     }
@@ -273,7 +338,7 @@ async function shutdown() {
     entry.client.close();
   }
   for (const entry of swarmClients.values()) {
-    await entry.client.send('Runtime.evaluate', { expression: "document.getElementById('agy-liquid-glass-style')?.remove();" }).catch(() => {});
+    await entry.client.send('Runtime.evaluate', { expression: "document.getElementById('agy-liquid-glass-style')?.remove();\nglobalThis.__aglgI18n?.dispose?.();" }).catch(() => {});
     entry.client.close();
   }
   process.exit(0);
@@ -282,6 +347,6 @@ async function shutdown() {
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 
-console.log('[agy-liquid-glass] glass_hub sidecar started');
+console.log('[vantage] hub sidecar started');
 void pollOnce();
 const timer = setInterval(() => void pollOnce(), 3000);
