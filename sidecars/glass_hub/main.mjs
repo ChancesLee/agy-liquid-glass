@@ -1,0 +1,256 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  CdpClient,
+  isAntigravityHubTarget,
+  isSwarmTarget,
+  listCdpTargets,
+  readDebugPort
+} from '../../lib/cdp.mjs';
+import { getAppDataDir } from '../../lib/database.mjs';
+import { createSettingsStore } from '../../lib/settings.mjs';
+import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = resolve(__dirname, '..', '..');
+const THEME_CSS_PATH = join(PLUGIN_ROOT, 'renderer', 'theme.css');
+const RENDERER_UI_PATH = join(PLUGIN_ROOT, 'renderer', 'ui.js');
+
+const settingsStore = createSettingsStore();
+const appDataDir = getAppDataDir();
+
+const hubClients = new Map(); // targetId -> { client, scriptId }
+const swarmClients = new Map(); // targetId -> { client, scriptId }
+
+let cachedThemeCss = '';
+let cachedThemeMtime = 0;
+let cachedUiJs = '';
+let cachedUiMtime = 0;
+let polling = false;
+let stopping = false;
+
+function readAssetIfUpdated(filePath, prevText, prevMtime) {
+  if (!existsSync(filePath)) return { text: '', mtime: 0, changed: prevText !== '' };
+  const mtime = statSync(filePath).mtimeMs;
+  if (mtime === prevMtime && prevText) return { text: prevText, mtime, changed: false };
+  const text = readFileSync(filePath, 'utf8');
+  return { text, mtime, changed: true };
+}
+
+function getAssets() {
+  const cssRes = readAssetIfUpdated(THEME_CSS_PATH, cachedThemeCss, cachedThemeMtime);
+  cachedThemeCss = cssRes.text;
+  cachedThemeMtime = cssRes.mtime;
+
+  const uiRes = readAssetIfUpdated(RENDERER_UI_PATH, cachedUiJs, cachedUiMtime);
+  cachedUiJs = uiRes.text;
+  cachedUiMtime = uiRes.mtime;
+
+  return {
+    css: cachedThemeCss,
+    cssChanged: cssRes.changed,
+    ui: cachedUiJs,
+    uiChanged: uiRes.changed
+  };
+}
+
+const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
+
+function buildSwarmCssExpression(css, enabled, intensity) {
+  const splitIdx = String(css || '').indexOf(WIDGET_SPLIT_MARKER);
+  const hostCss = splitIdx >= 0 ? css.slice(0, splitIdx) : css;
+  return `(() => {
+    const id = 'agy-liquid-glass-style';
+    let s = document.getElementById(id);
+    if (!${JSON.stringify(Boolean(enabled))}) { s?.remove(); return; }
+    if (!s) { s = document.createElement('style'); s.id = id; document.head?.append(s); }
+    const next = ${JSON.stringify(hostCss)};
+    if (s.textContent !== next) s.textContent = next;
+    document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100))))});
+  })();`;
+}
+
+function handleRpcMethod(method, params = {}) {
+  const currentSettings = settingsStore.get();
+
+  if (method === 'telemetry.conversation') {
+    return getConversationTelemetry(appDataDir, params.conversationId || '', currentSettings);
+  }
+  if (method === 'telemetry.dashboard') {
+    return getDashboardTelemetry(appDataDir, {
+      range: params.range || 'weeklyQuota',
+      settings: currentSettings
+    });
+  }
+  if (method === 'settings.get') {
+    return currentSettings;
+  }
+  if (method === 'settings.set') {
+    const next = settingsStore.set(params);
+    void broadcastSettingsAndCss(next);
+    return next;
+  }
+  if (method === 'pricing.set') {
+    const modelKey = String(params.modelKey || '').trim();
+    if (!modelKey) throw new Error('Missing modelKey');
+    const customPricing = { ...(currentSettings.customPricing || {}) };
+    customPricing[modelKey] = {
+      inputPerM: Number(params.inputPerM) || 0,
+      cacheReadPerM: Number(params.cacheReadPerM) || 0,
+      outputPerM: Number(params.outputPerM) || 0
+    };
+    return settingsStore.set({ customPricing });
+  }
+  if (method === 'pricing.reset') {
+    return settingsStore.set({ customPricing: {} });
+  }
+  throw new Error(`Unknown RPC method: ${method}`);
+}
+
+async function broadcastSettingsAndCss(settingsObj) {
+  const { css } = getAssets();
+  const applyCssExpr = `globalThis.__aglgApplyCss?.(${JSON.stringify(css)}, ${JSON.stringify(settingsObj.enabled && settingsObj.glassThemeEnabled)}, ${JSON.stringify(settingsObj.backdropIntensity)});`;
+  const applySettingsExpr = `globalThis.__aglgApplySettings?.(${JSON.stringify(settingsObj)});`;
+
+  for (const entry of hubClients.values()) {
+    void entry.client.send('Runtime.evaluate', { expression: `${applyCssExpr}\n${applySettingsExpr}` }).catch(() => {});
+  }
+  const swarmExpr = buildSwarmCssExpression(css, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity);
+  for (const entry of swarmClients.values()) {
+    void entry.client.send('Runtime.evaluate', { expression: swarmExpr }).catch(() => {});
+  }
+}
+
+async function attachHubTarget(target) {
+  const client = new CdpClient(target.webSocketDebuggerUrl);
+  await client.connect();
+  await client.send('Runtime.enable');
+  await client.send('Page.enable');
+  await client.send('Runtime.addBinding', { name: '__aglgSend' });
+
+  client.on('Runtime.bindingCalled', async params => {
+    if (params.name !== '__aglgSend') return;
+    let payload;
+    try {
+      payload = JSON.parse(params.payload || '{}');
+    } catch {
+      return;
+    }
+    const { id, method, params: rpcParams } = payload;
+    try {
+      const result = handleRpcMethod(method, rpcParams || {});
+      await client.send('Runtime.evaluate', {
+        expression: `globalThis.__aglgResolve?.(${JSON.stringify(id)}, ${JSON.stringify(result)}, null);`
+      });
+    } catch (err) {
+      await client.send('Runtime.evaluate', {
+        expression: `globalThis.__aglgResolve?.(${JSON.stringify(id)}, null, ${JSON.stringify(err?.message || 'Internal error')});`
+      }).catch(() => {});
+    }
+  });
+
+  client.on('close', () => {
+    hubClients.delete(target.id);
+  });
+
+  const { css, ui } = getAssets();
+  const s = settingsStore.get();
+  const initBundle = `${ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});`;
+
+  const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: initBundle }).catch(() => null);
+  await client.send('Runtime.evaluate', { expression: initBundle });
+
+  hubClients.set(target.id, { client, scriptId: docRes?.identifier || null });
+}
+
+async function attachSwarmTarget(target) {
+  const client = new CdpClient(target.webSocketDebuggerUrl);
+  await client.connect();
+  await client.send('Runtime.enable');
+  await client.send('Page.enable');
+  client.on('close', () => {
+    swarmClients.delete(target.id);
+  });
+
+  const { css } = getAssets();
+  const s = settingsStore.get();
+  const expr = buildSwarmCssExpression(css, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
+  const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }).catch(() => null);
+  await client.send('Runtime.evaluate', { expression: expr });
+
+  swarmClients.set(target.id, { client, scriptId: docRes?.identifier || null });
+}
+
+async function pollOnce() {
+  if (polling || stopping) return;
+  polling = true;
+  try {
+    const assets = getAssets();
+    const s = settingsStore.get();
+    if (assets.cssChanged || assets.uiChanged) {
+      if (assets.uiChanged) {
+        const initBundle = `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});`;
+        for (const entry of hubClients.values()) {
+          void entry.client.send('Runtime.evaluate', { expression: initBundle }).catch(() => {});
+        }
+      } else {
+        await broadcastSettingsAndCss(s);
+      }
+    }
+
+    const port = readDebugPort();
+    if (!port) return;
+    const targets = await listCdpTargets(port);
+    const activeIds = new Set(targets.map(t => t.id));
+
+    for (const [id, entry] of hubClients.entries()) {
+      if (!activeIds.has(id)) {
+        entry.client.close();
+        hubClients.delete(id);
+      }
+    }
+    for (const [id, entry] of swarmClients.entries()) {
+      if (!activeIds.has(id)) {
+        entry.client.close();
+        swarmClients.delete(id);
+      }
+    }
+
+    for (const target of targets) {
+      if (isAntigravityHubTarget(target) && !hubClients.has(target.id)) {
+        await attachHubTarget(target).catch(err => {
+          console.error('[agy-liquid-glass] hub attach error:', err.message);
+        });
+      } else if (isSwarmTarget(target) && !swarmClients.has(target.id)) {
+        await attachSwarmTarget(target).catch(err => {
+          console.error('[agy-liquid-glass] swarm attach error:', err.message);
+        });
+      }
+    }
+  } finally {
+    polling = false;
+  }
+}
+
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(timer);
+  for (const entry of hubClients.values()) {
+    await entry.client.send('Runtime.evaluate', { expression: 'globalThis.__aglgDispose?.();' }).catch(() => {});
+    entry.client.close();
+  }
+  for (const entry of swarmClients.values()) {
+    await entry.client.send('Runtime.evaluate', { expression: "document.getElementById('agy-liquid-glass-style')?.remove();" }).catch(() => {});
+    entry.client.close();
+  }
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());
+
+console.log('[agy-liquid-glass] glass_hub sidecar started');
+void pollOnce();
+const timer = setInterval(() => void pollOnce(), 3000);

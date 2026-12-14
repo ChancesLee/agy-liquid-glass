@@ -1,0 +1,12 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Liquid Glass",
+  "description": "Kollektiva Liquid Glass theme & local read-only telemetry hub.",
+  "env": {
+    "NODE_USE_ENV_PROXY": "0"
+  }
+}
