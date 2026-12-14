@@ -19,6 +19,13 @@ import {
 import { createPricingCache } from '../../lib/pricing.mjs';
 import { createSettingsStore, defaultDataDir, migrateLegacyDataDir } from '../../lib/settings.mjs';
 import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
+import {
+  prepareFileDownload,
+  previewLocalFile,
+  readFileTextForCopy,
+  revealLocalFile,
+  statLocalFile
+} from '../../lib/file-preview.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, '..', '..');
@@ -146,6 +153,21 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'pricing.refresh') {
     return pricingCache.refresh();
+  }
+  if (method === 'file.stat') {
+    return statLocalFile(params.uri);
+  }
+  if (method === 'file.preview') {
+    return previewLocalFile(params.uri);
+  }
+  if (method === 'file.readText') {
+    return readFileTextForCopy(params.uri);
+  }
+  if (method === 'file.download') {
+    return prepareFileDownload(params.uri);
+  }
+  if (method === 'file.reveal') {
+    return revealLocalFile(params.uri);
   }
   throw new Error(`Unknown RPC method: ${method}`);
 }
