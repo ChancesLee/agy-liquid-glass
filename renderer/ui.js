@@ -90,6 +90,7 @@
       glassThemeEnabled: true,
       layoutRefinementEnabled: readStoredLayoutRefinement(),
       localizeHostUi: readStoredLocalizeHostUi(),
+      macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
       backdropIntensity: 100,
       showContextRing: true,
@@ -151,7 +152,8 @@
     lastKnownAccount: '',
     runningProjects: {},
     runningProjectsJson: '{}',
-    runningProjectsRpcUnsupported: false
+    runningProjectsRpcUnsupported: false,
+    pendingSend: null
   };
 
   const cleanupFns = [];
@@ -391,6 +393,15 @@
     void callHost('settings.set', { layoutRefinementEnabled: clean }).catch(() => {});
   }
 
+  function setMacAutoRelaunch(enabled) {
+    const clean = Boolean(enabled);
+    state.settings.macAutoRelaunch = clean;
+    if (state.dashboardOpen && state.activeTab === 'settings') {
+      renderDashboardViewportOnly();
+    }
+    void callHost('settings.set', { macAutoRelaunch: clean }).catch(() => {});
+  }
+
   globalThis.__aglgApplyCss = (css, themeEnabled = true, intensity = 100) => {
     if (state.disposed) return;
     state.lastRawCss = String(css || '');
@@ -409,6 +420,7 @@
     const prevThemeMode = state.settings.themeMode;
     const prevLayoutRefinement = state.settings.layoutRefinementEnabled;
     const prevLocalizeHostUi = state.settings.localizeHostUi;
+    const prevMacAutoRelaunch = state.settings.macAutoRelaunch;
     const prevOrbs = {
       orbsEnabled: state.settings.orbsEnabled,
       orbsChatEnabled: state.settings.orbsChatEnabled,
@@ -424,6 +436,9 @@
     }
     if (nextSettings.localizeHostUi === undefined) {
       state.settings.localizeHostUi = prevLocalizeHostUi;
+    }
+    if (nextSettings.macAutoRelaunch === undefined) {
+      state.settings.macAutoRelaunch = prevMacAutoRelaunch;
     }
     if (nextSettings.orbsEnabled === undefined) state.settings.orbsEnabled = prevOrbs.orbsEnabled;
     if (nextSettings.orbsChatEnabled === undefined) state.settings.orbsChatEnabled = prevOrbs.orbsChatEnabled;
@@ -1005,18 +1020,6 @@
   function resolveOrbInkSpec(orbState = 'working') {
     const glassOn = document.documentElement.dataset.aglgGlass === 'on';
     const colorMode = document.documentElement.dataset.aglgColorMode || resolveColorMode();
-    if (orbState === 'step_done') {
-      if (glassOn) {
-        return {
-          dark: true,
-          tint: colorMode === 'dark' ? { r: 182, g: 214, b: 196 } : { r: 196, g: 230, b: 210 }
-        };
-      }
-      return {
-        dark: colorMode === 'dark',
-        tint: colorMode === 'dark' ? { r: 182, g: 214, b: 196 } : { r: 37, g: 111, b: 73 }
-      };
-    }
     if (glassOn) {
       return {
         dark: true,
@@ -1231,32 +1234,68 @@
     }
   }
 
+  function isNativeLeadingOrbIcon(node) {
+    if (!node || node.nodeType !== 1 || node.dataset?.aglgRoot || node.closest?.('.aglg-shell')) return false;
+    if (node.tagName === 'svg' || node.tagName === 'SVG') return true;
+    if (node.tagName === 'IMG') {
+      const testId = node.getAttribute('data-testid') || '';
+      const width = Number(node.getAttribute('width') || 0);
+      if (/-favicon$/i.test(testId)
+        || node.closest?.('[data-testid="idle-status-text"], [data-testid="browser-subagent-step"]')
+        || (width > 0 && width <= 24)) {
+        return true;
+      }
+    }
+    if (node.classList?.contains('google-symbols')) return true;
+    if (node.matches?.('[data-testid="status-loading-spinner"], [data-testid="status-task-running"]')) return true;
+    return false;
+  }
+
   function mountThinkingOrbs() {
     const allowChat = Boolean(state.settings.enabled && state.settings.orbsEnabled && state.settings.orbsChatEnabled);
     const allowSidebar = Boolean(state.settings.enabled && state.settings.orbsEnabled && state.settings.orbsSidebarEnabled);
+    document.documentElement.dataset.aglgOrbsChat = allowChat ? 'on' : 'off';
     document.documentElement.dataset.aglgOrbsSidebar = allowSidebar ? 'on' : 'off';
 
     // Prune detached or disabled chat orbs
     for (const slot of document.querySelectorAll('[data-aglg-root="orb-chat"]')) {
       const next = slot.nextElementSibling;
-      if (!allowChat || !next || !next.classList?.contains('animate-shimmer-text')) {
+      const isFeedCardWithSpinner = allowSidebar
+        && next?.parentElement?.matches?.('[data-testid="feed-card-now-doing"]')
+        && next.parentElement.previousElementSibling?.matches?.('[data-testid="status-loading-spinner"]');
+      if (!allowChat || !next || !next.classList?.contains('animate-shimmer-text') || isFeedCardWithSpinner) {
         slot.firstElementChild?.__aglgOrbHandle?.destroy?.();
         slot.remove();
       }
     }
 
+    const hiddenNativeIcons = new Set();
     if (allowChat) {
       for (const shimmerEl of document.querySelectorAll('.animate-shimmer-text')) {
         if (shimmerEl.closest('.aglg-shell')) continue;
         const parent = shimmerEl.parentElement;
         if (!parent) continue;
+        if (allowSidebar
+          && parent.matches?.('[data-testid="feed-card-now-doing"]')
+          && parent.previousElementSibling?.matches?.('[data-testid="status-loading-spinner"]')) {
+          continue;
+        }
         const targetState = state.settings.orbsMode === 'auto'
           ? inferOrbStateFromText(shimmerEl.textContent)
           : state.settings.orbsMode;
         const prev = shimmerEl.previousElementSibling;
         if (prev?.dataset?.aglgRoot === 'orb-chat') {
           prev.firstElementChild?.__aglgOrbHandle?.setState?.(targetState);
+          const leading = prev.previousElementSibling;
+          if (isNativeLeadingOrbIcon(leading)) {
+            leading.dataset.aglgOrbHidden = '1';
+            hiddenNativeIcons.add(leading);
+          }
           continue;
+        }
+        if (isNativeLeadingOrbIcon(prev)) {
+          prev.dataset.aglgOrbHidden = '1';
+          hiddenNativeIcons.add(prev);
         }
         const slot = el('span', { className: 'aglg-orb-slot aglg-orb-chat', 'data-aglg-root': 'orb-chat', 'aria-hidden': 'true' });
         const handle = createOrbCanvas(targetState, 20);
@@ -1266,9 +1305,18 @@
       }
     }
 
+    for (const node of document.querySelectorAll('[data-aglg-orb-hidden="1"]')) {
+      if (!hiddenNativeIcons.has(node)) {
+        delete node.dataset.aglgOrbHidden;
+      }
+    }
+
+    const isSuppressedSpinner = elNode => elNode.dataset?.aglgOrbHidden === '1'
+      || (allowChat && Boolean(elNode.closest?.('li[data-testid="step-plan-item"] > span:first-child')));
+
     // Sidebar status spinners (hide host SVG via CSS attribute rather than mutating React nodes)
     for (const host of document.querySelectorAll('[data-aglg-orb-replaced="1"]')) {
-      if (!allowSidebar || !host.matches('[data-testid="status-loading-spinner"]')) {
+      if (!allowSidebar || !host.matches('[data-testid="status-loading-spinner"]') || isSuppressedSpinner(host)) {
         delete host.dataset.aglgOrbReplaced;
         const child = host.querySelector(':scope > [data-aglg-root="orb-sidebar"]');
         if (child) {
@@ -1281,7 +1329,7 @@
     if (allowSidebar) {
       const targetState = state.settings.orbsMode === 'auto' ? 'working' : state.settings.orbsMode;
       for (const spinner of document.querySelectorAll('[data-testid="status-loading-spinner"]')) {
-        if (spinner.closest('.aglg-shell')) continue;
+        if (spinner.closest('.aglg-shell') || isSuppressedSpinner(spinner)) continue;
         spinner.dataset.aglgOrbReplaced = '1';
         const existing = spinner.querySelector(':scope > [data-aglg-root="orb-sidebar"]');
         if (existing) {
@@ -1884,6 +1932,100 @@
 
   let sidebarResizeObserver = null;
   let observedSidebarEl = null;
+  let observedSidebarScroller = null;
+  let sidebarScrollCleanup = null;
+
+  function mountSidebarScrollState() {
+    const scroller = document.querySelector('div.bg-sidebar [data-sidebar-scroll-container="true"]');
+    if (!scroller) {
+      if (sidebarScrollCleanup) {
+        sidebarScrollCleanup();
+        sidebarScrollCleanup = null;
+        observedSidebarScroller = null;
+      }
+      return;
+    }
+    const sync = () => {
+      scroller.dataset.aglgScrolled = scroller.scrollTop > 2 ? '1' : '0';
+    };
+    if (scroller !== observedSidebarScroller) {
+      sidebarScrollCleanup?.();
+      scroller.addEventListener('scroll', sync, { passive: true });
+      observedSidebarScroller = scroller;
+      sidebarScrollCleanup = () => {
+        scroller.removeEventListener('scroll', sync);
+        delete scroller.dataset.aglgScrolled;
+      };
+    }
+    sync();
+  }
+
+  function isReducedMotion() {
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  }
+
+  function capturePendingSend(composerEl) {
+    if (!state.settings.enabled || isReducedMotion() || !composerEl) return;
+    const editable = composerEl.querySelector('[contenteditable="true"], textarea');
+    const textSnippet = (editable?.textContent || '').trim().slice(0, 80);
+    const hasAttachment = Boolean(composerEl.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    if (!textSnippet && !hasAttachment) return;
+    state.pendingSend = {
+      ts: performance.now(),
+      composerRect: composerEl.getBoundingClientRect(),
+      inputRect: (editable || composerEl).getBoundingClientRect(),
+      textSnippet
+    };
+  }
+
+  function animateSentMessageBubble(bubble, pending) {
+    if (!bubble || !pending || isReducedMotion() || typeof bubble.animate !== 'function') return;
+    requestAnimationFrame(() => {
+      if (!bubble.isConnected) return;
+      const bubbleRect = bubble.getBoundingClientRect();
+      if (bubbleRect.width <= 0 || bubbleRect.height <= 0) return;
+
+      const rawDy = (pending.inputRect.top + pending.inputRect.height * 0.5) - (bubbleRect.top + bubbleRect.height * 0.5);
+      const dy = Math.max(28, Math.min(Number.isFinite(rawDy) && rawDy > 0 ? rawDy : 72, 220));
+      const rawDx = (pending.inputRect.left + Math.min(pending.inputRect.width * 0.35, 160)) - bubbleRect.left;
+      const dx = Math.max(-48, Math.min(Number.isFinite(rawDx) ? rawDx * 0.25 : -16, 0));
+
+      bubble.animate([
+        { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.92)`, opacity: 0.2, offset: 0 },
+        { transform: 'translate3d(0px, -3px, 0) scale(1.012)', opacity: 1, offset: 0.72 },
+        { transform: 'translate3d(0px, 0px, 0) scale(1)', opacity: 1, offset: 1 }
+      ], {
+        duration: 360,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'backwards'
+      });
+
+      const actionsEl = bubble.closest('[data-testid="user-input-step"]')?.querySelector('[data-testid="user-message-actions"]');
+      if (actionsEl && typeof actionsEl.animate === 'function') {
+        actionsEl.animate([
+          { opacity: 0 },
+          { opacity: 1 }
+        ], {
+          duration: 240,
+          delay: 140,
+          easing: 'ease-out',
+          fill: 'backwards'
+        });
+      }
+
+      const composer = document.querySelector('.surface-composer');
+      if (composer && typeof composer.animate === 'function') {
+        composer.animate([
+          { transform: 'translate3d(0, 0, 0)' },
+          { transform: 'translate3d(0, -2px, 0)', offset: 0.4 },
+          { transform: 'translate3d(0, 0, 0)' }
+        ], {
+          duration: 220,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+        });
+      }
+    });
+  }
 
   function findSidebarEl() {
     return document.querySelector('div.bg-sidebar')
@@ -3116,6 +3258,12 @@
           el('div', { className: 'aglg-setting-label' }, '界面中文汉化'),
           el('div', { className: 'aglg-setting-control' },
             switchControl(s.localizeHostUi, '界面中文汉化', v => setLocalizeHostUi(v))
+          )
+        ),
+        el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label' }, '冷启动自动重启注入 (macOS)'),
+          el('div', { className: 'aglg-setting-control' },
+            switchControl(s.macAutoRelaunch !== false, '冷启动自动重启注入 (macOS)', v => setMacAutoRelaunch(v))
           )
         ),
         el('div', { className: glassDisabled ? 'aglg-setting-group-disabled' : '' },
@@ -4758,6 +4906,7 @@
     if (state.disposed) return;
     mountComposerCapsules();
     mountSidebarEntry();
+    mountSidebarScrollState();
     mountThinkingOrbs();
     mountSmoothCarets();
     mountSettingsEnhancements();
@@ -4791,6 +4940,10 @@
         closeDashboard();
       }
     }
+    const sendBtn = e.target?.closest?.('.surface-composer [data-testid="send-button"], .surface-composer button[type="submit"]');
+    if (sendBtn) {
+      capturePendingSend(sendBtn.closest('.surface-composer'));
+    }
     if (e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
         if (!state.disposed) {
@@ -4808,6 +4961,11 @@
       if (state.activeDropdown) closeDropdown();
       else if (state.activePopover) closePopover();
       else if (state.dashboardOpen) closeDashboard();
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && e.keyCode !== 229) {
+      const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
+      if (editable) {
+        capturePendingSend(editable.closest('.surface-composer'));
+      }
     } else if ((e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
         if (!state.disposed) {
@@ -4834,34 +4992,70 @@
     if (state.disposed) return;
     let needDialogSync = false;
     let needOrbsSync = false;
+    let needScheduleMount = false;
+    const watchSendBubble = Boolean(state.pendingSend && (performance.now() - state.pendingSend.ts) < 2200);
+    if (state.pendingSend && !watchSendBubble) {
+      state.pendingSend = null;
+    }
+    const addedUserBubbles = [];
+    const orbWatchSelector = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
     for (const rec of records) {
-      if (rec.type === 'attributes' && rec.attributeName === 'data-status') {
-        needOrbsSync = true;
+      if (rec.type === 'attributes') {
+        if (rec.attributeName === 'data-status') {
+          needOrbsSync = true;
+          needScheduleMount = true;
+        } else if (rec.attributeName === 'class') {
+          const target = rec.target;
+          if (target?.nodeType === 1
+            && !target.closest?.('[data-aglg-root], .aglg-shell')
+            && (target.classList?.contains('animate-shimmer-text') || target.previousElementSibling?.dataset?.aglgRoot === 'orb-chat')) {
+            needOrbsSync = true;
+          }
+        }
         continue;
       }
+      needScheduleMount = true;
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
         if (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]')) {
           needDialogSync = true;
         }
-        if (
-          node.matches?.('[data-testid="step-plan"], [data-testid="step-plan-item"], .animate-shimmer-text')
-          || node.querySelector?.('[data-testid="step-plan"], [data-testid="step-plan-item"], .animate-shimmer-text')
-        ) {
+        if (node.matches?.(orbWatchSelector) || node.querySelector?.(orbWatchSelector)) {
           needOrbsSync = true;
         }
+        if (watchSendBubble) {
+          if (node.matches?.('[data-testid="user-message-bubble"]')) {
+            addedUserBubbles.push(node);
+          } else if (node.querySelectorAll) {
+            for (const bubble of node.querySelectorAll('[data-testid="user-message-bubble"]')) {
+              addedUserBubbles.push(bubble);
+            }
+          }
+        }
+      }
+    }
+    if (watchSendBubble && addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
+      const candidate = addedUserBubbles[addedUserBubbles.length - 1];
+      const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
+      const isLastBubble = allBubbles[allBubbles.length - 1] === candidate;
+      const snippet = state.pendingSend?.textSnippet || '';
+      const matchesSnippet = snippet && (candidate.textContent || '').trim().includes(snippet.slice(0, 24));
+      if (isLastBubble || matchesSnippet) {
+        const pending = state.pendingSend;
+        state.pendingSend = null;
+        animateSentMessageBubble(candidate, pending);
       }
     }
     if (needDialogSync) mountSettingsEnhancements();
     if (needOrbsSync) mountThinkingOrbs();
-    scheduleMount();
+    if (needScheduleMount || needDialogSync || needOrbsSync) scheduleMount();
   });
   if (document.body) {
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-status']
+      attributeFilter: ['data-status', 'class']
     });
   }
   cleanupFns.push(() => observer.disconnect());
@@ -4922,6 +5116,9 @@
     for (const host of document.querySelectorAll('[data-aglg-orb-replaced]')) {
       delete host.dataset.aglgOrbReplaced;
     }
+    for (const host of document.querySelectorAll('[data-aglg-orb-hidden]')) {
+      delete host.dataset.aglgOrbHidden;
+    }
     for (const host of document.querySelectorAll('[data-aglg-step-orb]')) {
       delete host.dataset.aglgStepOrb;
     }
@@ -4931,6 +5128,13 @@
     sidebarResizeObserver?.disconnect();
     sidebarResizeObserver = null;
     observedSidebarEl = null;
+    sidebarScrollCleanup?.();
+    sidebarScrollCleanup = null;
+    observedSidebarScroller = null;
+    for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
+      delete scroller.dataset.aglgScrolled;
+    }
+    state.pendingSend = null;
     closePopover();
     closeDashboard();
     cleanupSettingsEnhancements();
@@ -4952,6 +5156,7 @@
     delete document.documentElement.dataset.aglgLayout;
     delete document.documentElement.dataset.aglgColorMode;
     delete document.documentElement.dataset.aglgDashboard;
+    delete document.documentElement.dataset.aglgOrbsChat;
     delete document.documentElement.dataset.aglgOrbsSidebar;
     document.documentElement.style.removeProperty('--aglg-glass-scale');
     for (const node of document.querySelectorAll('[data-aglg-root]')) node.remove();
