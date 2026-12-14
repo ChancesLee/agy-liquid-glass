@@ -175,6 +175,10 @@
     runningProjectsRpcUnsupported: false,
     pendingSends: [],
     trackedQueuedItems: [],
+    lastInteractedQueueCard: null,
+    lastQueueActionTs: 0,
+    convSettledAt: performance.now(),
+    lastTrackedConvUrl: '',
     lastFocusedComposer: null,
     activeSendFlight: null,
     activeFileMenu: null,
@@ -1251,13 +1255,13 @@
       const n1 = orbVnoise(i * 0.37 + t * 0.24, 3.1) - 0.5;
       const n2 = orbVnoise(i * 0.53 + 11, t * 0.21) - 0.5;
       const rDiff = R * (0.42 + 0.44 * orbHashD(i, 4.7) + 0.20 * n1);
-      const diffAngle = t * (0.42 - 0.18 * orbHashD(i, 9.2));
+      const wDiff = 0.42 - 0.18 * orbHashD(i, 9.2);
 
       const rForm = R * 0.66 * (1 + 0.22 * Math.sin(3 * lon + t * 0.7) * Math.cos(2 * lat));
-      const formAngle = t * 0.12;
+      const wForm = 0.12;
 
       const rr = orbLerp(rDiff, rForm, gather);
-      const swirl = orbLerp(diffAngle, formAngle, gather);
+      const swirl = 0.5 * (wDiff + wForm) * t + ((wDiff - wForm) / (2 * 1.31)) * Math.sin(t * 1.31);
       const x0 = d[0] * Math.cos(swirl) - d[2] * Math.sin(swirl);
       const z0 = d[0] * Math.sin(swirl) + d[2] * Math.cos(swirl);
       const y0 = d[1] + (1 - gather) * 0.22 * n2;
@@ -1914,20 +1918,52 @@
     );
   }
 
-  function closePopover() {
-    if (!state.activePopover) return;
-    state.activePopover.anchorEl?.setAttribute?.('aria-expanded', 'false');
-    state.activePopover.el?.remove();
-    state.activePopover = null;
+  function dismissAnimatedEl(node, { immediate = false, durationMs = 160, onDone = null } = {}) {
+    if (!node) {
+      onDone?.();
+      return;
+    }
+    if (immediate || state.disposed || isReducedMotion() || !node.isConnected) {
+      node.remove();
+      onDone?.();
+      return;
+    }
+    if (node.dataset.aglgClosing === '1') return;
+    node.dataset.aglgClosing = '1';
+    node.style.pointerEvents = 'none';
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      node.removeEventListener('animationend', onAnimEnd);
+      node.remove();
+      onDone?.();
+    };
+    const onAnimEnd = ev => {
+      if (ev.target === node || ev.target?.parentElement === node) {
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, durationMs + 70);
+    node.addEventListener('animationend', onAnimEnd);
   }
 
-  function closeDropdown() {
+  function closePopover(immediate = false) {
+    if (!state.activePopover) return;
+    const pop = state.activePopover;
+    state.activePopover = null;
+    pop.anchorEl?.setAttribute?.('aria-expanded', 'false');
+    dismissAnimatedEl(pop.el, { immediate, durationMs: 140 });
+  }
+
+  function closeDropdown(immediate = false) {
     if (!state.activeDropdown) return;
     const dd = state.activeDropdown;
     state.activeDropdown = null;
     dd.triggerEl?.setAttribute?.('aria-expanded', 'false');
     dd.onClose?.();
-    dd.menuEl?.remove();
+    dismissAnimatedEl(dd.menuEl, { immediate, durationMs: 130 });
   }
 
   function createGlassSelect({ value, options = [], ariaLabel = '', minMenuWidth = 156, onChange, onPreview, onPreviewEnd } = {}) {
@@ -1999,6 +2035,7 @@
         const spaceBelow = vh - rect.bottom - 12;
         const openAbove = spaceBelow < menuRect.height && rect.top - 12 > spaceBelow;
         menuEl.style.left = `${Math.round(left)}px`;
+        menuEl.dataset.aglgPlacement = openAbove ? 'top' : 'bottom';
         if (openAbove) {
           menuEl.style.bottom = `${Math.round(vh - rect.top + 6)}px`;
         } else {
@@ -2366,9 +2403,19 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Smooth Streaming Controller (damped auto-follow + zero-reflow block fade-in)
+  // Smooth Streaming Controller (damped auto-follow + paced token/block reveal)
   // ---------------------------------------------------------------------------
-  const RESPONSE_MD_SELECTOR = '[data-testid="planner-response-text"], [data-markdown-root]';
+  const RESPONSE_MD_SELECTOR = '[data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]';
+  const AGENT_RESPONSE_SELECTOR = '[data-testid="agent-response"]';
+  const STREAM_STEP_EXIT_SELECTOR = [
+    '[data-testid="ephemeral-tool-status"]',
+    '[data-testid="agent-loading"]',
+    '[data-testid="step-plan"]',
+    '[data-testid="step-plan-item"]',
+    '[data-testid="agent-response"] [data-step-rows] > div:not(.sr-only):not([data-aglg-root])'
+  ].join(', ');
+  const STREAM_SKIP_MUTATION_SELECTOR = '[data-aglg-root], [data-testid="tool-group-elapsed"], .shimmer-text-content, [data-slot], svg';
+  const STREAM_STEP_BLOCK_TAGS = new Set(['DIV', 'LI', 'SECTION', 'ARTICLE', 'OL', 'UL']);
   const STREAM_FADE_TAGS = new Set([
     'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
     'BLOCKQUOTE', 'PRE', 'TR', 'HR', 'DT', 'DD', 'TABLE', 'FIGCAPTION'
@@ -2384,10 +2431,20 @@
     targetScrollTop: 0,
     userScrollUntil: 0,
     pointerDown: false,
+    bootstrappedAt: performance.now(),
+    lastGeneratingTs: 0,
     lastStreamMutationTs: 0,
     lastConvId: '',
     convSwitchedAt: 0,
+    wordHorizon: 0,
+    blockHorizon: 0,
+    stepHorizon: 0,
+    pacedSpans: new WeakSet(),
     seenMarkdownRoots: new WeakSet(),
+    seenAgentNodes: new WeakSet(),
+    exitSnapshots: new WeakMap(),
+    exitGhosts: new Set(),
+    lastExitSnapshotTs: 0,
     fadeTimers: new Set(),
     nativeGet: null,
     nativeSet: null
@@ -2396,6 +2453,11 @@
   function isInsideResponseMarkdown(node) {
     const elNode = node?.nodeType === 1 ? node : node?.parentElement;
     return Boolean(elNode?.closest?.(RESPONSE_MD_SELECTOR));
+  }
+
+  function isInsideAgentResponse(node) {
+    const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+    return Boolean(elNode?.closest?.(AGENT_RESPONSE_SELECTOR));
   }
 
   function isSmoothStreamingActive() {
@@ -2408,8 +2470,12 @@
   }
 
   function isHostGeneratingNow() {
-    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) return true;
-    return (performance.now() - smoothStream.lastStreamMutationTs) < 1600;
+    const now = performance.now();
+    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
+      smoothStream.lastGeneratingTs = now;
+      return true;
+    }
+    return (now - smoothStream.lastGeneratingTs) < 2600;
   }
 
   function getActiveMainScroller() {
@@ -2484,7 +2550,7 @@
       return;
     }
 
-    const tau = remaining > 140 ? 40 : 58;
+    const tau = remaining > 420 ? 34 : remaining > 140 ? 44 : 62;
     const step = remaining * (1 - Math.exp(-dt / tau));
     setRawScrollerTop(scroller, cur + step);
     smoothStream.rafId = requestAnimationFrame(tickSmoothScroll);
@@ -2508,14 +2574,12 @@
     const clampedTarget = Math.max(0, Math.min(maxScroll, target));
     const currentTop = getCurrentScrollerTop(scroller);
     const delta = clampedTarget - currentTop;
-    const nearBottomBefore = (maxScroll - currentTop) <= Math.max(220, scroller.clientHeight * 0.45);
+    const nearBottomBefore = (maxScroll - currentTop) <= Math.max(240, scroller.clientHeight * 0.45);
     const targetNearBottom = (maxScroll - clampedTarget) <= 48;
-    const maxStepJump = Math.max(480, scroller.clientHeight * 0.75);
 
     return (nearBottomBefore || smoothStream.followLocked)
       && targetNearBottom
-      && (delta > 1.5 || (smoothStream.followLocked && delta >= 0))
-      && delta < maxStepJump;
+      && (delta > 1.5 || (smoothStream.followLocked && delta >= 0));
   }
 
   function detachSmoothScroller() {
@@ -2713,6 +2777,34 @@
     };
   }
 
+  function clearStreamExitGhosts() {
+    for (const ghost of smoothStream.exitGhosts) {
+      ghost.remove();
+    }
+    smoothStream.exitGhosts.clear();
+    for (const orphan of document.querySelectorAll('[data-aglg-root="stream-fade-out"]')) {
+      orphan.remove();
+    }
+  }
+
+  function snapshotExistingResponseNodes() {
+    for (const resp of document.querySelectorAll(AGENT_RESPONSE_SELECTOR)) {
+      smoothStream.seenAgentNodes.add(resp);
+      for (const elNode of resp.querySelectorAll('[data-step-rows] > *, [data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]')) {
+        smoothStream.seenAgentNodes.add(elNode);
+      }
+    }
+    clearStreamExitGhosts();
+    smoothStream.stepHorizon = 0;
+  }
+
+  function snapshotExistingMarkdownRoots() {
+    for (const root of document.querySelectorAll(RESPONSE_MD_SELECTOR)) {
+      smoothStream.seenMarkdownRoots.add(root);
+    }
+    snapshotExistingResponseNodes();
+  }
+
   function mountSmoothScroller() {
     if (!isSmoothStreamingActive()) {
       detachSmoothScroller();
@@ -2724,6 +2816,9 @@
     if (convChanged || scroller !== smoothStream.scroller) {
       smoothStream.lastConvId = activeConvId;
       smoothStream.convSwitchedAt = performance.now();
+      smoothStream.wordHorizon = 0;
+      smoothStream.blockHorizon = 0;
+      snapshotExistingMarkdownRoots();
       stopSmoothScrollRaf(true);
     }
     if (!scroller) {
@@ -2745,13 +2840,355 @@
 
   function disposeSmoothStreaming() {
     detachSmoothScroller();
+    clearStreamExitGhosts();
     for (const timer of smoothStream.fadeTimers) {
       clearTimeout(timer);
     }
     smoothStream.fadeTimers.clear();
-    for (const elNode of document.querySelectorAll('.aglg-stream-in')) {
-      elNode.classList.remove('aglg-stream-in');
+    for (const elNode of document.querySelectorAll('.aglg-stream-in, .aglg-stream-block-in, .aglg-stream-step-in')) {
+      elNode.classList.remove('aglg-stream-in', 'aglg-stream-block-in', 'aglg-stream-step-in');
+      elNode.style.removeProperty('--aglg-stream-delay');
     }
+  }
+
+  function refreshActiveResponseExitSnapshots(force = false) {
+    const scroller = smoothStream.scroller;
+    if (!isSmoothStreamingActive() || !scroller?.isConnected || !isHostGeneratingNow()) return;
+    const now = performance.now();
+    if (!force && (now - smoothStream.lastExitSnapshotTs) < 120) return;
+    smoothStream.lastExitSnapshotTs = now;
+
+    const responses = document.querySelectorAll(AGENT_RESPONSE_SELECTOR);
+    if (!responses.length) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const scrollTop = getCurrentScrollerTop(scroller);
+    const scrollLeft = scroller.scrollLeft || 0;
+
+    const candidates = [];
+    for (let i = Math.max(0, responses.length - 2); i < responses.length; i++) {
+      const resp = responses[i];
+      for (const elNode of resp.querySelectorAll(STREAM_STEP_EXIT_SELECTOR)) {
+        candidates.push(elNode);
+      }
+    }
+    const start = Math.max(0, candidates.length - 40);
+    for (let i = start; i < candidates.length; i++) {
+      const elNode = candidates[i];
+      if (elNode.closest?.('[data-aglg-root]') || elNode.classList?.contains('sr-only')) continue;
+      if (elNode.matches?.(RESPONSE_MD_SELECTOR) || elNode.querySelector?.(RESPONSE_MD_SELECTOR)) continue;
+      const rect = elNode.getBoundingClientRect();
+      if (rect.width <= 4 || rect.height <= 4) continue;
+      if (rect.bottom < scrollerRect.top - 120 || rect.top > scrollerRect.bottom + 120) continue;
+      const cs = getComputedStyle(elNode);
+      smoothStream.exitSnapshots.set(elNode, {
+        contentLeft: rect.left - scrollerRect.left + scrollLeft,
+        contentTop: rect.top - scrollerRect.top + scrollTop,
+        width: rect.width,
+        height: rect.height,
+        color: cs.color,
+        font: cs.font,
+        lineHeight: cs.lineHeight
+      });
+    }
+  }
+
+  function spawnStreamFadeOutGhost(removedNode) {
+    const now = performance.now();
+    const scroller = smoothStream.scroller;
+    if (
+      !removedNode
+      || removedNode.nodeType !== 1
+      || !isSmoothStreamingActive()
+      || !isHostGeneratingNow()
+      || (now - smoothStream.convSwitchedAt) <= 700
+      || (now - smoothStream.bootstrappedAt) <= 1000
+      || !scroller?.isConnected
+    ) {
+      return;
+    }
+    if (
+      removedNode.hasAttribute?.('data-aglg-root')
+      || removedNode.classList?.contains('sr-only')
+      || removedNode.matches?.(AGENT_RESPONSE_SELECTOR)
+      || removedNode.querySelector?.(AGENT_RESPONSE_SELECTOR)
+    ) {
+      return;
+    }
+
+    let target = null;
+    let snap = smoothStream.exitSnapshots.get(removedNode);
+    if (snap) {
+      target = removedNode;
+    } else if (removedNode.querySelectorAll) {
+      for (const candidate of removedNode.querySelectorAll(STREAM_STEP_EXIT_SELECTOR)) {
+        const candidateSnap = smoothStream.exitSnapshots.get(candidate);
+        if (candidateSnap) {
+          target = candidate;
+          snap = candidateSnap;
+          break;
+        }
+      }
+    }
+    if (!target || !snap) return;
+    if (!target.textContent?.trim() && !target.querySelector?.('svg, canvas')) return;
+
+    const scrollerRect = scroller.getBoundingClientRect();
+    const left = scrollerRect.left + snap.contentLeft - (scroller.scrollLeft || 0);
+    const top = scrollerRect.top + snap.contentTop - getCurrentScrollerTop(scroller);
+    if (top + snap.height < scrollerRect.top || top > scrollerRect.bottom) return;
+
+    while (smoothStream.exitGhosts.size >= 6) {
+      const oldest = smoothStream.exitGhosts.values().next().value;
+      if (!oldest) break;
+      smoothStream.exitGhosts.delete(oldest);
+      oldest.remove();
+    }
+
+    const ghost = document.createElement('div');
+    ghost.dataset.aglgRoot = 'stream-fade-out';
+    ghost.className = 'aglg-stream-fade-out-ghost';
+    ghost.style.left = `${left}px`;
+    ghost.style.top = `${top}px`;
+    ghost.style.width = `${snap.width}px`;
+    ghost.style.height = `${snap.height}px`;
+    if (snap.color) ghost.style.color = snap.color;
+    if (snap.font) ghost.style.font = snap.font;
+    if (snap.lineHeight) ghost.style.lineHeight = snap.lineHeight;
+
+    const topClip = Math.max(0, scrollerRect.top - top);
+    const bottomClip = Math.max(0, (top + snap.height) - scrollerRect.bottom);
+    if (topClip > 0 || bottomClip > 0) {
+      ghost.style.clipPath = `inset(${topClip}px 0 ${bottomClip}px 0)`;
+    }
+
+    const clone = target.cloneNode(true);
+    clone.style.margin = '0';
+    clone.style.width = '100%';
+    clone.classList?.remove('aglg-stream-in', 'aglg-stream-block-in', 'aglg-stream-step-in');
+    if (clone.id) clone.removeAttribute('id');
+    for (const idEl of clone.querySelectorAll?.('[id]') || []) {
+      idEl.removeAttribute('id');
+    }
+
+    const srcCanvases = target.tagName === 'CANVAS' ? [target] : Array.from(target.querySelectorAll?.('canvas') || []);
+    const dstCanvases = clone.tagName === 'CANVAS' ? [clone] : Array.from(clone.querySelectorAll?.('canvas') || []);
+    for (let i = 0; i < srcCanvases.length && i < dstCanvases.length; i++) {
+      const srcC = srcCanvases[i];
+      const dstC = dstCanvases[i];
+      if (srcC.width > 0 && srcC.height > 0) {
+        dstC.width = srcC.width;
+        dstC.height = srcC.height;
+        try {
+          dstC.getContext('2d')?.drawImage(srcC, 0, 0);
+        } catch {}
+      }
+    }
+
+    ghost.appendChild(clone);
+    document.body.appendChild(ghost);
+    smoothStream.exitGhosts.add(ghost);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(timer);
+      smoothStream.fadeTimers.delete(timer);
+      smoothStream.exitGhosts.delete(ghost);
+      ghost.removeEventListener('animationend', cleanup);
+      ghost.remove();
+    };
+    const timer = setTimeout(cleanup, 240);
+    smoothStream.fadeTimers.add(timer);
+    ghost.addEventListener('animationend', cleanup, { once: true });
+  }
+
+  function handleAgentResponseMutations(records) {
+    const now = performance.now();
+    smoothStream.lastStreamMutationTs = now;
+
+    if (
+      smoothStream.followLocked
+      && smoothStream.scroller
+      && isSmoothStreamingActive()
+      && !smoothStream.pointerDown
+      && now > smoothStream.userScrollUntil
+    ) {
+      const maxScroll = Math.max(0, smoothStream.scroller.scrollHeight - smoothStream.scroller.clientHeight);
+      if (maxScroll > getCurrentScrollerTop(smoothStream.scroller) + 1) {
+        smoothStream.targetScrollTop = maxScroll;
+        smoothStream.scroller.dataset.aglgStreamFollow = '1';
+        startSmoothScrollRaf();
+      }
+    }
+
+    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
+      for (const rec of records) {
+        for (const node of rec.addedNodes || []) {
+          if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+          smoothStream.seenAgentNodes.add(node);
+          for (const desc of node.querySelectorAll?.('[data-step-rows] > *, [data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]') || []) {
+            smoothStream.seenAgentNodes.add(desc);
+          }
+        }
+      }
+      return;
+    }
+
+    const generatingNow = isHostGeneratingNow();
+    const scroller = smoothStream.scroller;
+    const nearBottom = !scroller
+      || (scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight) <= Math.max(360, scroller.clientHeight * 1.4);
+    if (!generatingNow && !nearBottom) {
+      return;
+    }
+
+    if (generatingNow) {
+      for (const rec of records) {
+        if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
+        for (const removed of rec.removedNodes || []) {
+          if (removed.nodeType !== 1 || removed.hasAttribute?.('data-aglg-root')) continue;
+          spawnStreamFadeOutGhost(removed);
+        }
+      }
+    }
+
+    const rawCandidates = [];
+    const collectStepPlanWithItems = planEl => {
+      if (!planEl || planEl.closest?.('[data-aglg-root]')) return;
+      if (!smoothStream.seenAgentNodes.has(planEl)) rawCandidates.push(planEl);
+      for (const item of planEl.querySelectorAll?.('[data-testid="step-plan-item"]') || []) {
+        if (!smoothStream.seenAgentNodes.has(item)) rawCandidates.push(item);
+      }
+    };
+
+    for (const rec of records) {
+      if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
+      for (const node of rec.addedNodes || []) {
+        if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]') || node.classList?.contains('sr-only')) continue;
+        if (node.matches?.(RESPONSE_MD_SELECTOR) || node.matches?.(STREAM_SKIP_MUTATION_SELECTOR)) continue;
+        if (smoothStream.seenAgentNodes.has(node)) continue;
+
+        if (node.matches?.(AGENT_RESPONSE_SELECTOR) || node.hasAttribute?.('data-step-rows')) {
+          const rows = node.matches?.('[data-step-rows]')
+            ? [node]
+            : Array.from(node.querySelectorAll?.('[data-step-rows]') || []);
+          for (const row of rows) {
+            for (const child of row.children) {
+              if (
+                child.classList?.contains('sr-only')
+                || child.hasAttribute?.('data-aglg-root')
+                || child.matches?.(RESPONSE_MD_SELECTOR)
+                || smoothStream.seenAgentNodes.has(child)
+              ) {
+                continue;
+              }
+              if (child.matches?.('[data-testid="step-plan"]')) {
+                collectStepPlanWithItems(child);
+              } else {
+                const nestedPlans = child.querySelectorAll?.('[data-testid="step-plan"]');
+                if (nestedPlans?.length) {
+                  for (const planEl of nestedPlans) collectStepPlanWithItems(planEl);
+                } else if (!child.querySelector?.(RESPONSE_MD_SELECTOR)) {
+                  rawCandidates.push(child);
+                }
+              }
+            }
+          }
+          if (rows.length === 0) {
+            for (const item of node.querySelectorAll?.('[data-testid="step-plan"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]') || []) {
+              if (item.matches?.('[data-testid="step-plan"]')) collectStepPlanWithItems(item);
+              else if (!smoothStream.seenAgentNodes.has(item)) rawCandidates.push(item);
+            }
+          }
+          continue;
+        }
+
+        if (node.matches?.('[data-testid="step-plan"]')) {
+          collectStepPlanWithItems(node);
+          continue;
+        }
+
+        const nestedPlans = node.querySelectorAll?.('[data-testid="step-plan"]');
+        if (nestedPlans?.length) {
+          for (const planEl of nestedPlans) collectStepPlanWithItems(planEl);
+          continue;
+        }
+
+        if (
+          node.matches?.('[data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]')
+          || (rec.target?.hasAttribute?.('data-step-rows') && !node.querySelector?.(RESPONSE_MD_SELECTOR))
+        ) {
+          rawCandidates.push(node);
+          continue;
+        }
+
+        if (
+          STREAM_STEP_BLOCK_TAGS.has(node.tagName)
+          && !node.classList?.contains('contents')
+          && !node.querySelector?.(RESPONSE_MD_SELECTOR)
+          && rec.target?.closest?.('[data-step-rows], .bleed-contain')
+        ) {
+          rawCandidates.push(node);
+        }
+      }
+    }
+
+    const uniqueCandidates = [];
+    const seenInBatch = new Set();
+    for (const c of rawCandidates) {
+      smoothStream.seenAgentNodes.add(c);
+      if (!seenInBatch.has(c)) {
+        seenInBatch.add(c);
+        uniqueCandidates.push(c);
+      }
+    }
+
+    const candidateSet = new Set(uniqueCandidates);
+    const targets = [];
+    for (const node of uniqueCandidates) {
+      if (!node.isConnected) continue;
+      if (node.classList.contains('aglg-stream-step-in') || node.classList.contains('aglg-stream-block-in') || node.classList.contains('aglg-stream-in')) continue;
+      if (node.parentElement?.closest?.('.aglg-stream-step-in, .aglg-stream-block-in, .aglg-stream-in')) continue;
+      let covered = false;
+      if (!node.matches?.('[data-testid="step-plan-item"]')) {
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          if (candidateSet.has(p)) { covered = true; break; }
+        }
+      }
+      if (!covered) {
+        const r = node.getBoundingClientRect?.();
+        if (r && r.height > 0 && r.bottom >= 0) targets.push(node);
+      }
+    }
+
+    if (targets.length > 0) {
+      const batch = targets.slice(0, 16);
+      smoothStream.stepHorizon = Math.max(now, smoothStream.stepHorizon);
+      const perItem = Math.max(28, Math.min(48, 420 / batch.length));
+      for (let i = 0; i < batch.length; i++) {
+        const target = batch[i];
+        const delayMs = Math.max(0, Math.round((smoothStream.stepHorizon + i * perItem) - now));
+        target.style.setProperty('--aglg-stream-delay', `${delayMs}ms`);
+        target.classList.add('aglg-stream-step-in');
+        let cleaned = false;
+        const clean = () => {
+          if (cleaned) return;
+          cleaned = true;
+          clearTimeout(timer);
+          smoothStream.fadeTimers.delete(timer);
+          target.removeEventListener('animationend', clean);
+          target.classList.remove('aglg-stream-step-in');
+          target.style.removeProperty('--aglg-stream-delay');
+        };
+        const timer = setTimeout(clean, delayMs + 340);
+        smoothStream.fadeTimers.add(timer);
+        target.addEventListener('animationend', clean, { once: true });
+      }
+      smoothStream.stepHorizon = Math.min(now + 480, smoothStream.stepHorizon + batch.length * perItem);
+    }
+
+    refreshActiveResponseExitSnapshots(targets.length > 0);
   }
 
   function handleResponseMarkdownMutations(records) {
@@ -2773,24 +3210,96 @@
       }
     }
 
-    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 600 || !isHostGeneratingNow()) {
+    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
       return;
     }
 
-    const rawCandidates = [];
+    const generatingNow = isHostGeneratingNow();
+    const scroller = smoothStream.scroller;
+    const nearBottom = !scroller
+      || (scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight) <= Math.max(360, scroller.clientHeight * 1.4);
+    if (!generatingNow && !nearBottom) {
+      return;
+    }
+
+    // Path A: re-pace host word/CJK spans so burst chunks reveal smoothly & continuously
+    const newSpans = [];
+    const spanSeen = new Set();
+    const considerSpan = span => {
+      if (!span || span.nodeType !== 1 || span.tagName !== 'SPAN' || span.childElementCount > 0) return;
+      if (spanSeen.has(span) || smoothStream.pacedSpans.has(span) || span.closest?.('[data-aglg-root]')) return;
+      const anim = span.style?.animation || '';
+      const animName = span.style?.animationName || '';
+      if (!anim.includes('fade-in') && animName !== 'fade-in') return;
+      if (!span.closest?.(RESPONSE_MD_SELECTOR)) return;
+      spanSeen.add(span);
+      newSpans.push(span);
+    };
+
     for (const rec of records) {
-      const mdRoot = rec.target?.nodeType === 1
-        ? rec.target.closest?.(RESPONSE_MD_SELECTOR)
-        : rec.target?.parentElement?.closest?.(RESPONSE_MD_SELECTOR);
-      if (mdRoot && !smoothStream.seenMarkdownRoots.has(mdRoot)) {
-        smoothStream.seenMarkdownRoots.add(mdRoot);
-        if (mdRoot.children.length > 8) continue;
-      }
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+        if (node.tagName === 'SPAN') considerSpan(node);
+        if (node.querySelectorAll) {
+          for (const sp of node.querySelectorAll('span')) considerSpan(sp);
+        }
+      }
+    }
+
+    const pacedBlockParents = new Set();
+    if (newSpans.length > 0) {
+      smoothStream.wordHorizon = Math.max(now, smoothStream.wordHorizon);
+      const backlog = smoothStream.wordHorizon - now;
+      const stepMs = Math.max(7, Math.min(24, (420 - Math.min(260, backlog)) / Math.max(1, newSpans.length)));
+      for (let i = 0; i < newSpans.length; i++) {
+        const sp = newSpans[i];
+        smoothStream.pacedSpans.add(sp);
+        const revealAt = smoothStream.wordHorizon + i * stepMs;
+        const delayMs = Math.max(0, Math.round(revealAt - now));
+        sp.style.animation = `aglg-stream-token 220ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both`;
+        const blk = sp.closest?.('p, li, h1, h2, h3, h4, h5, h6, blockquote');
+        if (blk) pacedBlockParents.add(blk);
+      }
+      smoothStream.wordHorizon = Math.min(now + 520, smoothStream.wordHorizon + newSpans.length * stepMs);
+    }
+
+    // Path B: staggered cascade reveal for one-shot blocks, headings, lists, code blocks & tables
+    const rawCandidates = [];
+    const collectRootBlocks = mdRoot => {
+      if (!mdRoot || smoothStream.seenMarkdownRoots.has(mdRoot)) return;
+      smoothStream.seenMarkdownRoots.add(mdRoot);
+      const rect = mdRoot.getBoundingClientRect?.();
+      if (rect && rect.bottom < 0) return;
+      const blocks = mdRoot.querySelectorAll?.('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table, hr, .md-code-surface');
+      if (blocks?.length) {
+        for (const blk of blocks) {
+          if (!blk.closest?.('[data-aglg-root]')) rawCandidates.push(blk);
+        }
+      } else if (mdRoot.children.length > 0) {
+        for (const child of mdRoot.children) rawCandidates.push(child);
+      }
+    };
+
+    for (const rec of records) {
+      const targetMd = rec.target?.nodeType === 1
+        ? rec.target.closest?.(RESPONSE_MD_SELECTOR)
+        : rec.target?.parentElement?.closest?.(RESPONSE_MD_SELECTOR);
+      if (targetMd) smoothStream.seenMarkdownRoots.add(targetMd);
+
+      for (const node of rec.addedNodes || []) {
+        if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+        if (node.matches?.(RESPONSE_MD_SELECTOR)) {
+          collectRootBlocks(node);
+          continue;
+        }
+        const nestedRoots = node.querySelectorAll?.(RESPONSE_MD_SELECTOR);
+        if (nestedRoots?.length) {
+          for (const r of nestedRoots) collectRootBlocks(r);
+          continue;
+        }
         if (STREAM_FADE_TAGS.has(node.tagName) || node.classList?.contains('md-code-surface')) {
           rawCandidates.push(node);
-        } else if (node.children.length > 0 && node.children.length <= 6) {
+        } else if (node.children.length > 0 && node.children.length <= 24) {
           for (const child of node.children) {
             if (STREAM_FADE_TAGS.has(child.tagName) || child.classList?.contains('md-code-surface')) {
               rawCandidates.push(child);
@@ -2804,18 +3313,28 @@
     const candidateSet = new Set(rawCandidates);
     const targets = [];
     for (const node of rawCandidates) {
-      if (!node.isConnected || node.classList.contains('aglg-stream-in')) continue;
-      if (node.parentElement?.closest?.('.aglg-stream-in')) continue;
+      if (!node.isConnected || pacedBlockParents.has(node)) continue;
+      if (node.classList.contains('aglg-stream-in') || node.classList.contains('aglg-stream-block-in')) continue;
+      if (node.parentElement?.closest?.('.aglg-stream-in, .aglg-stream-block-in')) continue;
       let covered = false;
       for (let p = node.parentElement; p; p = p.parentElement) {
         if (candidateSet.has(p)) { covered = true; break; }
       }
-      if (!covered) targets.push(node);
+      if (!covered) {
+        const r = node.getBoundingClientRect?.();
+        if (!r || r.bottom >= 0) targets.push(node);
+      }
     }
 
-    if (targets.length === 0 || targets.length > 14) return;
-    for (const target of targets.slice(0, 10)) {
-      target.classList.add('aglg-stream-in');
+    if (!targets.length) return;
+    const batch = targets.slice(0, 24);
+    smoothStream.blockHorizon = Math.max(now, smoothStream.blockHorizon);
+    const perBlock = Math.max(22, Math.min(55, 640 / batch.length));
+    for (let i = 0; i < batch.length; i++) {
+      const target = batch[i];
+      const delayMs = Math.max(0, Math.round((smoothStream.blockHorizon + i * perBlock) - now));
+      target.style.setProperty('--aglg-stream-delay', `${delayMs}ms`);
+      target.classList.add('aglg-stream-block-in');
       let cleaned = false;
       const clean = () => {
         if (cleaned) return;
@@ -2823,12 +3342,14 @@
         clearTimeout(timer);
         smoothStream.fadeTimers.delete(timer);
         target.removeEventListener('animationend', clean);
-        target.classList.remove('aglg-stream-in');
+        target.classList.remove('aglg-stream-block-in');
+        target.style.removeProperty('--aglg-stream-delay');
       };
-      const timer = setTimeout(clean, 260);
+      const timer = setTimeout(clean, delayMs + 360);
       smoothStream.fadeTimers.add(timer);
       target.addEventListener('animationend', clean, { once: true });
     }
+    smoothStream.blockHorizon = Math.min(now + 720, smoothStream.blockHorizon + batch.length * perBlock);
   }
 
   function measureComposerTextRect(editable, composerEl) {
@@ -2939,11 +3460,11 @@
       }
     }
 
-    if (/send[-_]?now|send[-_]?immediately|interrupt[-_]?send|steer/i.test(testId)) {
+    if (/send[-_]?now|send[-_]?immediately|run[-_]?now|execute[-_]?now|interrupt[-_]?send|steer/i.test(testId)) {
       return 'immediate';
     }
     for (const lbl of labels) {
-      if (/^(?:send\s+(?:now|immediately)|interrupt\s*(?:and|&)\s*send|立即发送|立刻发送|中断并发送)$/i.test(stripShortcutSuffix(lbl))) {
+      if (/^(?:send\s+(?:now|immediately)|run\s+now|execute\s+now|steer(?:\s+now)?|interrupt\s*(?:and|&)\s*(?:send|run)|立即发送|立刻发送|立即执行|立刻执行|立即运行|立刻运行|马上发送|马上执行|中断并发送|中断并执行)$/i.test(stripShortcutSuffix(lbl))) {
         return 'immediate';
       }
     }
@@ -2959,6 +3480,19 @@
       }
     }
     return null;
+  }
+
+  function isQueueDestructiveOrEditButton(btn) {
+    if (!btn || btn.nodeType !== 1) return false;
+    const testId = String(btn.getAttribute?.('data-testid') || '');
+    if (/\b(?:delete|remove|cancel|edit|close|dismiss|trash|clear|discard|copy)\b/i.test(testId)) {
+      return true;
+    }
+    const re = /\b(?:delete|remove|cancel|edit|close|dismiss|trash|clear|discard|copy)\b|删除|移除|取消|编辑|关闭|复制/i;
+    for (const lbl of readActionLabelText(btn)) {
+      if (re.test(lbl)) return true;
+    }
+    return false;
   }
 
   function pushPendingSend(entry) {
@@ -3008,7 +3542,7 @@
     const now = performance.now();
     pushPendingSend({
       ts: now,
-      expiresAt: now + 6000,
+      expiresAt: now + 12000,
       mode,
       sourceKind: 'composer',
       composerEl,
@@ -3105,9 +3639,10 @@
       color: cs.color
     } : null);
     const now = performance.now();
+    state.lastQueueActionTs = now;
     pushPendingSend({
       ts: now,
-      expiresAt: now + 5000,
+      expiresAt: now + 15000,
       mode,
       sourceKind: 'queue-card',
       sourceCardEl: cardEl || cachedItem?.el || null,
@@ -3120,14 +3655,62 @@
     });
   }
 
+  function snapshotQueueCard(cardEl) {
+    if (!cardEl?.isConnected) return null;
+    const rect = cardEl.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    const cs = getComputedStyle(cardEl);
+    return {
+      el: cardEl,
+      textSnippet: extractCardMessageText(cardEl),
+      hasAttachment: Boolean(cardEl.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]')),
+      fontStyle: {
+        fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight,
+        fontWeight: cs.fontWeight,
+        fontFamily: cs.fontFamily,
+        color: cs.color
+      },
+      lastRect: rect,
+      lastTextRect: measureCardTextRect(cardEl),
+      ts: performance.now()
+    };
+  }
+
+  function registerTrackedQueueCard(cardEl) {
+    if (!cardEl?.isConnected) return null;
+    const existing = state.trackedQueuedItems.find(item => item?.el === cardEl);
+    const snap = snapshotQueueCard(cardEl);
+    if (!snap) return existing || null;
+    if (existing) {
+      existing.textSnippet = snap.textSnippet || existing.textSnippet;
+      existing.hasAttachment = snap.hasAttachment;
+      existing.lastRect = snap.lastRect;
+      existing.lastTextRect = snap.lastTextRect;
+      existing.fontStyle = snap.fontStyle;
+      return existing;
+    }
+    state.trackedQueuedItems.push(snap);
+    while (state.trackedQueuedItems.length > 12) state.trackedQueuedItems.shift();
+    return snap;
+  }
+
   function findQueueCardForButton(btn) {
     if (!btn || btn.nodeType !== 1) return null;
-    if (btn.closest('[data-testid="user-input-step"], [role="menu"], [role="listbox"], .agy-composer-footer, [contenteditable="true"], textarea, [data-aglg-root]')) {
+    if (btn.closest('.surface-composer-card, [data-testid="user-input-step"], [role="menu"], [role="listbox"], .agy-composer-footer, [contenteditable="true"], textarea, [data-aglg-root], .files-changed-header, div.bg-sidebar')) {
       return null;
+    }
+    for (const item of state.trackedQueuedItems) {
+      if (item?.el?.isConnected && item.el.contains(btn)) {
+        return item.el;
+      }
     }
     let cur = btn.parentElement;
     for (let depth = 0; cur && depth < 6; depth += 1, cur = cur.parentElement) {
       if (cur.matches('.surface-composer, .surface-composer-card, [data-main-content-body="true"], [data-testid="conversation-view"], [data-testid="agent-response"], body, html')) {
+        break;
+      }
+      if (cur.matches('.files-changed-header, [data-testid="step-plan"], [data-testid="aux-pane-floating-composer-status"], [data-testid="idle-status-text"]')) {
         break;
       }
       if (cur.querySelector('[contenteditable="true"], textarea, .surface-composer-card')) {
@@ -3146,30 +3729,133 @@
   function refreshTrackedQueuedItemRects() {
     if (!state.trackedQueuedItems.length) return;
     const now = performance.now();
-    state.trackedQueuedItems = state.trackedQueuedItems.filter(item => {
-      if (!item?.el || (now - item.ts) > 15 * 60_000) return false;
+    const next = [];
+    for (const item of state.trackedQueuedItems) {
+      if (!item?.el || (now - item.ts) > 15 * 60_000) continue;
       if (item.el.isConnected) {
+        const curText = extractCardMessageText(item.el);
+        const curHasAtt = Boolean(item.el.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+        // React index-keyed lists can update a card node in place when the top item dequeues
+        if (item.textSnippet && curText && curText !== item.textSnippet) {
+          capturePendingFromQueueCard(null, 'dequeue', item);
+          item.textSnippet = curText;
+          item.hasAttachment = curHasAtt;
+          item.ts = now;
+        }
         const rect = item.el.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           item.lastRect = rect;
           item.lastTextRect = measureCardTextRect(item.el);
         }
+        next.push(item);
+      } else {
+        const rect = item.lastRect;
+        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom >= -40 && rect.top <= window.innerHeight + 40) {
+          const alreadyPending = state.pendingSends.some(p =>
+            p.sourceCardEl === item.el
+            || (p.sourceKind === 'queue-card' && (now - p.ts) < 500 && p.textSnippet === item.textSnippet && p.hasAttachment === item.hasAttachment)
+          );
+          if (!alreadyPending) {
+            capturePendingFromQueueCard(null, 'dequeue', item);
+          }
+        }
       }
-      return true;
-    });
+    }
+    state.trackedQueuedItems = next;
+  }
+
+  function scanVisibleQueueCards() {
+    const composers = [...document.querySelectorAll('.surface-composer')];
+    const skipScope = '.surface-composer-card, .files-changed-header, [data-testid="user-input-step"], [data-testid="agent-response"], [data-testid="step-plan"], [data-aglg-root], [role="menu"], [role="dialog"]';
+    for (const comp of composers) {
+      if (!comp?.isConnected) continue;
+      const compCard = comp.querySelector('.surface-composer-card') || comp;
+      const compRect = compCard.getBoundingClientRect();
+      if (compRect.width <= 0 || compRect.height <= 0) continue;
+      const containers = [comp];
+      if (comp.parentElement && !comp.parentElement.matches('[data-main-content-body="true"], [data-testid="conversation-view"], body, html')) {
+        containers.push(comp.parentElement);
+      }
+      for (const root of containers) {
+        for (const btn of root.querySelectorAll('button, [role="button"]')) {
+          if (btn.closest(skipScope)) continue;
+          const isQueueBtn = classifySendTrigger(btn) === 'immediate' || isQueueDestructiveOrEditButton(btn);
+          if (!isQueueBtn) continue;
+          const btnRect = btn.getBoundingClientRect();
+          if (btnRect.width <= 0 || btnRect.height <= 0 || btnRect.bottom > compRect.top + 16) continue;
+          const cardEl = findQueueCardForButton(btn);
+          if (!cardEl) continue;
+          const cardRect = cardEl.getBoundingClientRect();
+          if (cardRect.width > 0 && cardRect.height > 0 && cardRect.bottom <= compRect.top + 16) {
+            registerTrackedQueueCard(cardEl);
+          }
+        }
+      }
+    }
+  }
+
+  function buildSyntheticQueueOriginPending(bubbleEl) {
+    if (!bubbleEl?.isConnected) return null;
+    const bRect = bubbleEl.getBoundingClientRect();
+    const composers = [...document.querySelectorAll('.surface-composer-card, .surface-composer')]
+      .filter(elNode => elNode.isConnected && !elNode.closest('[data-aglg-root]'));
+    let composerEl = null;
+    let composerRect = null;
+    for (const comp of composers) {
+      const r = comp.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.top > 0) {
+        composerEl = comp;
+        composerRect = r;
+        break;
+      }
+    }
+    if (!composerRect) return null;
+    const approxH = Math.min(Math.max(36, bRect.height), 72);
+    const originTop = Math.max(
+      bRect.top + 40,
+      Math.min(window.innerHeight - 56, composerRect.top - approxH - 10)
+    );
+    if (originTop <= bRect.top + 16) return null;
+    const originRect = {
+      left: composerRect.left,
+      top: originTop,
+      width: Math.max(120, Math.min(composerRect.width, bRect.width || composerRect.width)),
+      height: approxH
+    };
+    const originTextRect = {
+      left: originRect.left + 14,
+      top: originRect.top + 10,
+      width: Math.max(40, originRect.width - 28),
+      height: Math.max(18, approxH - 20)
+    };
+    const cs = getComputedStyle(composerEl);
+    return {
+      ts: performance.now(),
+      expiresAt: performance.now() + 5000,
+      mode: 'dequeue',
+      sourceKind: 'synthetic-queue',
+      composerRect: originRect,
+      inputRect: originRect,
+      textRect: originTextRect,
+      fontStyle: {
+        fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight,
+        fontWeight: cs.fontWeight,
+        fontFamily: cs.fontFamily,
+        color: cs.color
+      },
+      textSnippet: normalizeFlightText(bubbleEl.textContent || ''),
+      hasAttachment: Boolean(bubbleEl.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'))
+    };
   }
 
   function findQueuedCardCandidate(addedNodes, pending) {
     if (!pending || pending.sourceKind !== 'composer') return null;
     const snippet = pending.textSnippet || '';
-    if (snippet.length < 2) return null;
-    if (pending.editableEl?.isConnected) {
-      const curEditable = normalizeFlightText(readEditableText(pending.editableEl));
-      if (curEditable === pending.initialEditableText) return null;
-    }
-    const probe = snippet.slice(0, 28);
+    if (snippet.length < 1 && !pending.hasAttachment) return null;
+    const probe = snippet.length >= 2 ? snippet.slice(0, 28) : snippet;
     const trackedEls = new Set(state.trackedQueuedItems.map(i => i.el));
-    const skipAncestors = '[data-testid="user-input-step"], [data-testid="agent-response"], [data-testid="planner-response-text"], [data-markdown-root], [contenteditable="true"], textarea, [role="menu"], [role="listbox"], [role="dialog"], div.bg-sidebar, [data-aglg-root]';
+    const skipAncestors = '.surface-composer-card, [data-testid="user-input-step"], [data-testid="agent-response"], [data-testid="planner-response-text"], [data-markdown-root], [contenteditable="true"], textarea, [role="menu"], [role="listbox"], [role="dialog"], div.bg-sidebar, [data-aglg-root], .files-changed-header';
 
     let best = null;
     let bestArea = Infinity;
@@ -3178,12 +3864,35 @@
       if (trackedEls.has(node) || node.closest(skipAncestors)) return;
       if (node.querySelector('[contenteditable="true"], textarea, .surface-composer-card')) return;
       const rect = node.getBoundingClientRect();
-      if (rect.width < 60 || rect.height < 22 || rect.height > 260) return;
+      if (rect.width < 60 || rect.height < 18 || rect.height > 260) return;
       const cardText = extractCardMessageText(node);
-      if (!cardText || !cardText.includes(probe)) return;
-      const area = rect.width * rect.height;
+      const hasAtt = Boolean(node.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+      if (probe) {
+        if (!cardText) return;
+        const matched = probe.length === 1 ? cardText === probe : cardText.includes(probe);
+        if (!matched) return;
+      } else if (!hasAtt) {
+        return;
+      }
+      // Promote inner text span/p to enclosing card row if available
+      let candidate = node;
+      let candRect = rect;
+      const matchedLen = cardText.length;
+      for (let up = 0, p = node.parentElement; up < 4 && p && p !== document.body; up += 1, p = p.parentElement) {
+        if (trackedEls.has(p) || p.matches('.surface-composer, body, html') || p.closest(skipAncestors)) break;
+        if (p.querySelector('[contenteditable="true"], textarea, .surface-composer-card')) break;
+        const pr = p.getBoundingClientRect();
+        if (pr.width < 60 || pr.height < 22 || pr.height > 260) break;
+        const pText = extractCardMessageText(p);
+        if (pText.length > matchedLen + 120) break;
+        if (p.querySelector('button, [role="button"]') || pr.height >= 28) {
+          candidate = p;
+          candRect = pr;
+        }
+      }
+      const area = candRect.width * candRect.height;
       if (area < bestArea) {
-        best = node;
+        best = candidate;
         bestArea = area;
       }
     };
@@ -3193,8 +3902,8 @@
       if (root.closest(skipAncestors)) continue;
       consider(root);
       if (root.querySelectorAll) {
-        const children = root.querySelectorAll('div, li, article, section');
-        if (children.length <= 48) {
+        const children = root.querySelectorAll('div, li, article, section, p, span');
+        if (children.length <= 80) {
           for (const child of children) consider(child);
         }
       }
@@ -3424,8 +4133,8 @@
           borderRadius: bStyle.borderRadius,
           background: glassSrc.background,
           boxShadow: combinedShadow,
-          backdropFilter: glassSrc.backdropFilter,
-          WebkitBackdropFilter: glassSrc.webkitBackdropFilter || glassSrc.backdropFilter,
+          backdropFilter: glassSrc.backdropFilter || 'none',
+          WebkitBackdropFilter: glassSrc.webkitBackdropFilter || glassSrc.backdropFilter || 'none',
           opacity: '0',
           transform: 'scale(0.93)'
         }
@@ -3821,19 +4530,27 @@
     }
   }
 
-  function closeDashboard() {
-    closeDropdown();
+  function closeDashboard(immediate = false) {
+    closeDropdown(immediate);
     state.dashboardOpen = false;
     delete document.documentElement.dataset.aglgDashboard;
     if (state.navBtnEl) state.navBtnEl.removeAttribute('aria-current');
     if (state.shellEl) {
-      for (const node of state.shellEl.querySelectorAll('canvas')) {
-        node.__aglgOrbHandle?.destroy?.();
-      }
-      state.shellEl.remove();
+      const shell = state.shellEl;
       state.shellEl = null;
+      dismissAnimatedEl(shell, {
+        immediate,
+        durationMs: 160,
+        onDone: () => {
+          for (const node of shell.querySelectorAll('canvas')) {
+            node.__aglgOrbHandle?.destroy?.();
+          }
+          updateOrbScheduler();
+        }
+      });
+    } else {
+      updateOrbScheduler();
     }
-    updateOrbScheduler();
   }
 
   function renderOverviewTab(data) {
@@ -5854,9 +6571,10 @@
     for (const elNode of document.querySelectorAll('.aglg-settings-scroll-host')) {
       elNode.classList.remove('aglg-settings-scroll-host');
     }
-    for (const dlg of document.querySelectorAll('[data-aglg-scope], [data-aglg-has-topbar]')) {
+    for (const dlg of document.querySelectorAll('[data-aglg-scope], [data-aglg-has-topbar], [data-aglg-native-search]')) {
       delete dlg.dataset.aglgScope;
       delete dlg.dataset.aglgHasTopbar;
+      delete dlg.dataset.aglgNativeSearch;
     }
     for (const node of document.querySelectorAll('[data-aglg-settings-scope]')) {
       delete node.dataset.aglgSettingsScope;
@@ -6103,6 +6821,14 @@
       }
     }
 
+    const hasNativeSearch = Boolean(leftSide?.querySelector('input:not(.aglg-settings-search)'));
+    dlg.dataset.aglgNativeSearch = hasNativeSearch ? '1' : '0';
+    if (hasNativeSearch && settingsSearchQuery) {
+      settingsSearchQuery = '';
+      const injectedInput = dlg.querySelector('.aglg-settings-search');
+      if (injectedInput) injectedInput.value = '';
+    }
+
     const firstTabRoot = dlg.querySelector('.max-w-2xl');
     const rightHost = firstTabRoot?.closest('.flex.flex-col.min-h-0.flex-grow')
       || firstTabRoot?.closest('[class*="flex-grow"][class*="flex-col"]');
@@ -6143,12 +6869,14 @@
           }
         }, '×');
 
+        const searchWrap = el('div', { className: 'aglg-settings-search-wrap', hidden: hasNativeSearch }, searchInput, clearBtn);
+
         const topbar = el('div', {
           className: 'aglg-settings-topbar',
           'data-aglg-root': 'settings-topbar'
         },
           el('span', { className: 'aglg-settings-bar-title', 'data-aglg-settings-bar-title': '' }, 'Settings'),
-          el('div', { className: 'aglg-settings-search-wrap' }, searchInput, clearBtn)
+          searchWrap
         );
 
         const jumpBar = el('div', {
@@ -6159,6 +6887,9 @@
 
         rightHost.prepend(jumpBar);
         rightHost.prepend(topbar);
+      } else {
+        const searchWrap = rightHost.querySelector(':scope > [data-aglg-root="settings-topbar"] .aglg-settings-search-wrap');
+        if (searchWrap) searchWrap.hidden = hasNativeSearch;
       }
       dlg.dataset.aglgHasTopbar = '1';
       applySettingsSearchFilter(dlg, settingsSearchQuery);
@@ -6460,6 +7191,8 @@
     mountSidebarEntry();
     mountSidebarScrollState();
     mountSmoothScroller();
+    refreshActiveResponseExitSnapshots();
+    scanVisibleQueueCards();
     refreshTrackedQueuedItemRects();
     mountThinkingOrbs();
     mountSmoothCarets();
@@ -6469,6 +7202,13 @@
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
+    const curPath = location.pathname;
+    if (convId !== state.lastObservedConvId || curPath !== state.lastTrackedConvUrl) {
+      state.convSettledAt = performance.now();
+      state.lastTrackedConvUrl = curPath;
+      state.trackedQueuedItems = [];
+      state.lastInteractedQueueCard = null;
+    }
     const mainBody = document.querySelector('[data-main-content-body="true"]');
     const stepCount = mainBody ? mainBody.querySelectorAll('[data-testid]').length : -1;
     if (convId !== state.lastObservedConvId || stepCount !== state.lastObservedStepCount) {
@@ -6482,6 +7222,70 @@
     if (state.disposed || state.mountTimer !== null) return;
     state.mountTimer = setTimeout(runMount, 250);
   }
+
+  function captureSendActionFromEventTarget(target, { isPointerDown = false } = {}) {
+    if (!target || !state.settings.enabled || isReducedMotion()) return;
+    const targetEl = target.nodeType === 1 ? target : target.parentElement;
+    if (!targetEl || targetEl.closest?.('[data-aglg-root]')) return;
+
+    const btn = targetEl.closest?.('button, [role="button"]');
+    if (btn && !btn.closest?.('[role="menu"], [role="listbox"], .surface-composer-card')) {
+      const queueCard = findQueueCardForButton(btn);
+      if (queueCard) {
+        const snap = snapshotQueueCard(queueCard);
+        if (snap) state.lastInteractedQueueCard = snap;
+        state.lastQueueActionTs = performance.now();
+        if (classifySendTrigger(btn) === 'immediate' || !isQueueDestructiveOrEditButton(btn)) {
+          capturePendingFromQueueCard(queueCard, 'immediate', snap);
+        }
+        return;
+      }
+    }
+
+    if (isPointerDown) return;
+
+    const menuBtn = targetEl.closest?.('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"], [data-testid*="menu"] button');
+    if (menuBtn) {
+      const mode = classifySendTrigger(menuBtn, { inMenu: true });
+      if (mode === 'immediate') {
+        const prevLen = state.pendingSends.length;
+        capturePendingSend(resolveActiveComposer(), 'immediate');
+        if (state.pendingSends.length === prevLen) {
+          const now = performance.now();
+          const fallbackItem = (state.lastInteractedQueueCard && (now - state.lastInteractedQueueCard.ts) < 10_000)
+            ? state.lastInteractedQueueCard
+            : state.trackedQueuedItems[0];
+          if (fallbackItem) {
+            capturePendingFromQueueCard(fallbackItem.el?.isConnected ? fallbackItem.el : null, 'immediate', fallbackItem);
+          }
+        }
+      } else if (mode) {
+        capturePendingSend(resolveActiveComposer(), mode);
+      }
+      return;
+    }
+
+    const composerBtn = targetEl.closest?.('.surface-composer button, .surface-composer [role="button"]');
+    if (composerBtn) {
+      const mode = classifySendTrigger(composerBtn, { inComposer: true });
+      if (mode) {
+        capturePendingSend(composerBtn.closest('.surface-composer'), mode);
+      }
+      return;
+    }
+
+    if (btn && classifySendTrigger(btn) === 'immediate') {
+      capturePendingSend(resolveActiveComposer(), 'immediate');
+    }
+  }
+
+  const onDocPointerDown = e => {
+    if (e.button === 0) {
+      captureSendActionFromEventTarget(e.target, { isPointerDown: true });
+    }
+  };
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  cleanupFns.push(() => document.removeEventListener('pointerdown', onDocPointerDown, true));
 
   const onDocClick = e => {
     if (state.activeFileMenu && !state.activeFileMenu.el.contains(e.target)) {
@@ -6512,7 +7316,7 @@
       && !e.target?.closest?.('[data-aglg-root="file-menu"], [data-aglg-root="office-preview"], [data-aglg-root="fallback-drawer"]')
     ) {
       const fileTarget = resolveFileTarget(e.target);
-      if (fileTarget) {
+      if (fileTarget && fileTarget.uri) {
         state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
         const isHostInteractive = fileTarget.el.matches?.('[role="button"], button, [role="treeitem"], [data-tab-id], [data-testid="user-message-document-chip"]');
         if (isHostInteractive) {
@@ -6524,31 +7328,7 @@
         }
       }
     }
-    const composerBtn = e.target?.closest?.('.surface-composer button, .surface-composer [role="button"]');
-    if (composerBtn) {
-      const mode = classifySendTrigger(composerBtn, { inComposer: true });
-      if (mode) {
-        capturePendingSend(composerBtn.closest('.surface-composer'), mode);
-      }
-    } else {
-      const menuBtn = e.target?.closest?.('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"], [data-testid*="menu"] button');
-      if (menuBtn) {
-        const mode = classifySendTrigger(menuBtn, { inMenu: true });
-        if (mode) {
-          capturePendingSend(resolveActiveComposer(), mode);
-        }
-      } else {
-        const actionBtn = e.target?.closest?.('button, [role="button"]');
-        if (actionBtn && classifySendTrigger(actionBtn) === 'immediate') {
-          const cardEl = findQueueCardForButton(actionBtn);
-          if (cardEl) {
-            capturePendingFromQueueCard(cardEl, 'immediate');
-          } else {
-            capturePendingSend(resolveActiveComposer(), 'immediate');
-          }
-        }
-      }
-    }
+    captureSendActionFromEventTarget(e.target, { isPointerDown: false });
     if (e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
         if (!state.disposed) {
@@ -6617,8 +7397,8 @@
   cleanupFns.push(() => document.removeEventListener('keydown', onKeyDown, true));
 
   const onResize = () => {
-    closeFileMenu();
-    closeDropdown();
+    closeFileMenu(true);
+    closeDropdown(true);
     if (state.activePopover) positionPopover(state.activePopover.el, state.activePopover.anchorEl);
     if (state.dashboardOpen) syncSidebarOffset();
     refreshTrackedQueuedItemRects();
@@ -6646,12 +7426,19 @@
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       const snippet = p.textSnippet || '';
-      if (snippet.length >= 2 && bubbleSnippet) {
-        const prefix = snippet.slice(0, Math.min(28, snippet.length));
-        const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
-        if (bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix)) {
-          list.splice(i, 1);
-          return p;
+      if (snippet && bubbleSnippet) {
+        if (snippet.length === 1) {
+          if (bubbleSnippet === snippet) {
+            list.splice(i, 1);
+            return p;
+          }
+        } else {
+          const prefix = snippet.slice(0, Math.min(28, snippet.length));
+          const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+          if (bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix)) {
+            list.splice(i, 1);
+            return p;
+          }
         }
       }
     }
@@ -6671,12 +7458,99 @@
     return null;
   }
 
+  function matchTrackedQueueItemForBubble(bubble) {
+    const items = state.trackedQueuedItems;
+    if (!items.length || !bubble) return null;
+    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
+    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const snippet = item?.textSnippet || '';
+      let matched = false;
+      if (snippet && bubbleSnippet) {
+        if (snippet.length === 1) {
+          matched = bubbleSnippet === snippet;
+        } else {
+          const prefix = snippet.slice(0, Math.min(28, snippet.length));
+          const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+          matched = bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix);
+        }
+      } else if (!bubbleSnippet && bubbleHasAtt && !snippet && item.hasAttachment) {
+        matched = true;
+      }
+      if (!matched) continue;
+      items.splice(i, 1);
+      const liveRect = item.el?.isConnected ? item.el.getBoundingClientRect() : null;
+      const cardRect = (liveRect && liveRect.width > 0 && liveRect.height > 0) ? liveRect : item.lastRect;
+      if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return null;
+      const textRect = item.el?.isConnected ? measureCardTextRect(item.el) : (item.lastTextRect || cardRect);
+      const now = performance.now();
+      return {
+        ts: now,
+        expiresAt: now + 15000,
+        mode: 'dequeue',
+        sourceKind: 'queue-card',
+        sourceCardEl: item.el || null,
+        composerRect: cardRect,
+        inputRect: cardRect,
+        textRect,
+        fontStyle: item.fontStyle || null,
+        textSnippet: snippet,
+        hasAttachment: Boolean(item.hasAttachment)
+      };
+    }
+    return null;
+  }
+
+  function matchInteractedQueueCardForBubble(bubble) {
+    const item = state.lastInteractedQueueCard;
+    if (!item || !bubble) return null;
+    if ((performance.now() - item.ts) > 15_000) {
+      state.lastInteractedQueueCard = null;
+      return null;
+    }
+    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
+    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    const snippet = item.textSnippet || '';
+    let matched = false;
+    if (snippet && bubbleSnippet) {
+      if (snippet.length === 1) matched = bubbleSnippet === snippet;
+      else {
+        const prefix = snippet.slice(0, Math.min(28, snippet.length));
+        const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+        matched = bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix);
+      }
+    } else if (!bubbleSnippet && bubbleHasAtt && !snippet && item.hasAttachment) {
+      matched = true;
+    }
+    if (!matched) return null;
+    state.lastInteractedQueueCard = null;
+    const cardRect = item.lastRect;
+    if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return null;
+    return {
+      ts: performance.now(),
+      expiresAt: performance.now() + 15000,
+      mode: 'immediate',
+      sourceKind: 'queue-card',
+      sourceCardEl: item.el || null,
+      composerRect: cardRect,
+      inputRect: cardRect,
+      textRect: item.lastTextRect || cardRect,
+      fontStyle: item.fontStyle || null,
+      textSnippet: snippet,
+      hasAttachment: Boolean(item.hasAttachment)
+    };
+  }
+
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
     let needDialogSync = false;
     let needOrbsSync = false;
     let needScheduleMount = false;
     const nowPerf = performance.now();
+    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
+      smoothStream.lastGeneratingTs = nowPerf;
+    }
     state.pendingSends = state.pendingSends.filter(p => p && nowPerf < p.expiresAt);
     if (!state.pendingSends.length && !state.activeSendFlight) {
       clearStaleFlyingAttrs();
@@ -6688,6 +7562,8 @@
     const orbWatchSelector = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
     let needFilePreviewSync = false;
     const responseMarkdownRecords = [];
+    const agentResponseRecords = [];
+    const isNonPluginNode = n => n?.nodeType === 1 && !n.hasAttribute?.('data-aglg-root') && !n.closest?.('[data-aglg-root]');
     for (const rec of records) {
       if (rec.type === 'attributes') {
         if (rec.attributeName === 'class' && isInsideResponseMarkdown(rec.target)) continue;
@@ -6708,14 +7584,32 @@
         responseMarkdownRecords.push(rec);
         continue;
       }
+      if (rec.type === 'childList' && !rec.target?.closest?.('[data-aglg-root]')) {
+        const touchesAgentResponse = (
+          isInsideAgentResponse(rec.target)
+          || Array.from(rec.addedNodes || []).some(n => isNonPluginNode(n) && (n.matches?.(AGENT_RESPONSE_SELECTOR) || n.querySelector?.(AGENT_RESPONSE_SELECTOR)))
+        );
+        if (touchesAgentResponse) {
+          const hasHostNodeMutation = Array.from(rec.addedNodes || []).some(isNonPluginNode)
+            || Array.from(rec.removedNodes || []).some(isNonPluginNode);
+          if (hasHostNodeMutation) {
+            agentResponseRecords.push(rec);
+          }
+        }
+      }
       needScheduleMount = true;
       if (rec.removedNodes?.length) hasRemovedNodes = true;
       if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-side-panel-body="true"]') && !rec.target.closest?.('[data-aglg-root]')) {
         needFilePreviewSync = true;
       }
+      let pushedRecordForMarkdown = false;
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
         hasAddedElements = true;
+        if (!pushedRecordForMarkdown && (node.matches?.(RESPONSE_MD_SELECTOR) || node.querySelector?.(RESPONSE_MD_SELECTOR))) {
+          responseMarkdownRecords.push(rec);
+          pushedRecordForMarkdown = true;
+        }
         if (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]')) {
           needDialogSync = true;
         }
@@ -6726,20 +7620,18 @@
           needFilePreviewSync = true;
         }
         let matchedBubble = false;
-        if (state.pendingSends.length || state.trackedQueuedItems.length) {
-          if (node.matches?.('[data-testid="user-message-bubble"]')) {
-            addedUserBubbles.push(node);
+        if (node.matches?.('[data-testid="user-message-bubble"]')) {
+          addedUserBubbles.push(node);
+          matchedBubble = true;
+        } else if (node.querySelectorAll) {
+          const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
+          if (innerBubbles.length) {
+            for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
             matchedBubble = true;
-          } else if (node.querySelectorAll) {
-            const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
-            if (innerBubbles.length) {
-              for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
-              matchedBubble = true;
-            }
           }
-          if (!matchedBubble) {
-            addedNonBubbleNodes.push(node);
-          }
+        }
+        if (!matchedBubble && state.pendingSends.some(p => p.sourceKind === 'composer')) {
+          addedNonBubbleNodes.push(node);
         }
       }
     }
@@ -6748,32 +7640,29 @@
       state.activeSendFlight.syncExternalFooters();
     }
 
-    if (hasRemovedNodes && state.trackedQueuedItems.length > 0) {
-      const remaining = [];
-      for (const item of state.trackedQueuedItems) {
-        if (item.el.isConnected) {
-          remaining.push(item);
-          continue;
-        }
-        const rect = item.lastRect;
-        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom >= -40 && rect.top <= window.innerHeight + 40) {
-          const alreadyPending = state.pendingSends.some(p =>
-            p.sourceCardEl === item.el
-            || (p.sourceKind === 'queue-card' && (nowPerf - p.ts) < 500 && p.textSnippet === item.textSnippet && p.hasAttachment === item.hasAttachment)
-          );
-          if (!alreadyPending) {
-            capturePendingFromQueueCard(null, 'dequeue', item);
-          }
-        }
-      }
-      state.trackedQueuedItems = remaining;
+    if ((hasRemovedNodes || addedUserBubbles.length > 0) && state.trackedQueuedItems.length > 0) {
+      refreshTrackedQueuedItemRects();
     }
 
-    if (state.pendingSends.length > 0 && addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
+    if (addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
       const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
       const lastGlobalBubble = allBubbles[allBubbles.length - 1];
       for (const candidate of addedUserBubbles) {
-        const pending = matchPendingForBubble(candidate, candidate === lastGlobalBubble);
+        let pending = matchPendingForBubble(candidate, candidate === lastGlobalBubble)
+          || matchTrackedQueueItemForBubble(candidate)
+          || matchInteractedQueueCardForBubble(candidate);
+        if (
+          !pending
+          && addedUserBubbles.length === 1
+          && candidate === lastGlobalBubble
+          && state.settings.enabled
+          && !isReducedMotion()
+          && (nowPerf - state.convSettledAt) > 1200
+          && location.pathname === state.lastTrackedConvUrl
+          && ((nowPerf - smoothStream.lastGeneratingTs) < 12_000 || (nowPerf - state.lastQueueActionTs) < 12_000)
+        ) {
+          pending = buildSyntheticQueueOriginPending(candidate);
+        }
         if (pending) {
           state.activeSendFlight?.finish?.(false);
           state.activeSendFlight = null;
@@ -6806,9 +7695,16 @@
         state.activeSendFlight = null;
         clearStaleFlyingAttrs();
         animateMessageFlight(cardEl, pending, { isBubble: false });
+        requestAnimationFrame(() => {
+          if (!state.disposed) refreshTrackedQueuedItemRects();
+        });
+        setTimeout(() => {
+          if (!state.disposed) refreshTrackedQueuedItemRects();
+        }, 220);
       }
     }
     if (responseMarkdownRecords.length > 0) handleResponseMarkdownMutations(responseMarkdownRecords);
+    if (agentResponseRecords.length > 0) handleAgentResponseMutations(agentResponseRecords);
     if (needDialogSync) mountSettingsEnhancements();
     if (needOrbsSync) mountThinkingOrbs();
     if (needFilePreviewSync) mountSidePanelFilePreviews();
@@ -6837,6 +7733,8 @@
 
   const pollTimer = setInterval(() => {
     if (state.disposed || document.hidden) return;
+    scanVisibleQueueCards();
+    refreshTrackedQueuedItemRects();
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
     const liveExec = readLiveExecutionStatus(convId);
@@ -6901,12 +7799,14 @@
     }
     state.pendingSends = [];
     state.trackedQueuedItems = [];
+    state.lastInteractedQueueCard = null;
+    state.lastQueueActionTs = 0;
     state.lastFocusedComposer = null;
     state.activeSendFlight?.finish?.(false);
     state.activeSendFlight = null;
     clearStaleFlyingAttrs();
-    closeFileMenu();
-    closeFallbackDrawer();
+    closeFileMenu(true);
+    closeFallbackDrawer(true);
     if (state.toastTimer) {
       clearTimeout(state.toastTimer);
       state.toastTimer = null;
@@ -6919,8 +7819,8 @@
     for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) {
       delete node.dataset.aglgFileClickable;
     }
-    closePopover();
-    closeDashboard();
+    closePopover(true);
+    closeDashboard(true);
     cleanupSettingsEnhancements();
     globalThis.__aglgI18n?.dispose?.();
     for (const node of document.querySelectorAll('[data-aglg-bound-click]')) {
@@ -7091,13 +7991,22 @@
     return '在文件管理器中显示';
   }
 
+  const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif']);
+
+  function isImageUri(uriOrPath) {
+    return IMAGE_EXTS.has(getFileExt(uriOrPath));
+  }
+
   function showToast(message, isError = false) {
     if (state.disposed) return;
     if (state.toastTimer) {
       clearTimeout(state.toastTimer);
       state.toastTimer = null;
     }
-    state.toastEl?.remove();
+    if (state.toastEl) {
+      dismissAnimatedEl(state.toastEl, { immediate: true });
+      state.toastEl = null;
+    }
     const toast = el('div', {
       className: `aglg-toast${isError ? ' is-error' : ''}`,
       'data-aglg-root': 'toast',
@@ -7106,9 +8015,13 @@
     document.body.append(toast);
     state.toastEl = toast;
     state.toastTimer = setTimeout(() => {
-      toast.remove();
-      if (state.toastEl === toast) state.toastEl = null;
       state.toastTimer = null;
+      dismissAnimatedEl(toast, {
+        durationMs: 150,
+        onDone: () => {
+          if (state.toastEl === toast) state.toastEl = null;
+        }
+      });
     }, 2400);
   }
 
@@ -7139,6 +8052,8 @@
   function extractFiberUriFromProps(props) {
     if (!props || typeof props !== 'object') return { uri: '', isDirectory: false };
     const candidates = [
+      { raw: props.originalFilePath, isDir: false },
+      { raw: props.media?.uri, isDir: false },
       { raw: props.fileUri, isDir: Boolean(props.isDirectory) },
       { raw: props.entry?.uri, isDir: props.entry?.fileType === 2 || Boolean(props.entry?.isDirectory) },
       { raw: props.item?.uri, isDir: props.item?.fileType === 2 || Boolean(props.item?.isDirectory) },
@@ -7231,14 +8146,27 @@
   function resolveFileTarget(node) {
     const targetEl = node?.nodeType === 1 ? node : node?.parentElement;
     if (!targetEl || targetEl.nodeType !== 1) return null;
-    if (targetEl.closest('[data-aglg-root], [role="menu"], .surface-composer')) return null;
+    if (targetEl.closest('[data-aglg-root="file-menu"], [data-aglg-root="composer"], [data-aglg-root="dashboard"], [data-aglg-root="sidebar-nav"], [data-aglg-root="popover"], [data-aglg-root="dropdown"], [role="menu"], .surface-composer')) {
+      return null;
+    }
+
+    const previewOwner = targetEl.closest('[data-aglg-root="office-preview"], [data-aglg-root="fallback-drawer"]');
+    if (previewOwner) {
+      const imgEl = targetEl.closest('img');
+      if (imgEl) {
+        const previewUri = previewOwner.dataset?.aglgUri || state.activeFallbackDrawer?.uri || '';
+        const imgSrc = imgEl.currentSrc || imgEl.getAttribute('src') || '';
+        return { el: imgEl, uri: previewUri, imgSrc, isImage: true, isDirectory: false, openFileFn: null };
+      }
+      return null;
+    }
 
     const uriEl = targetEl.closest('[data-uri]');
     if (uriEl) {
       const uri = normalizeLocalFileUri(uriEl.getAttribute('data-uri') || '');
       if (uri) {
         const fiberInfo = readFiberFileInfo(uriEl);
-        return { el: uriEl, uri, isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
+        return { el: uriEl, uri, imgSrc: '', isImage: isImageUri(uri), isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
       }
     }
 
@@ -7247,7 +8175,7 @@
       const uri = normalizeLocalFileUri(linkEl.getAttribute('href') || '');
       if (uri) {
         const fiberInfo = readFiberFileInfo(linkEl);
-        return { el: linkEl, uri, isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
+        return { el: linkEl, uri, imgSrc: '', isImage: isImageUri(uri), isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
       }
     }
 
@@ -7255,7 +8183,7 @@
     if (treeEl) {
       const treeInfo = readTreeItemFileInfo(treeEl);
       if (treeInfo?.uri) {
-        return { el: treeEl, uri: treeInfo.uri, isDirectory: Boolean(treeInfo.isDirectory), openFileFn: treeInfo.openFileFn || null };
+        return { el: treeEl, uri: treeInfo.uri, imgSrc: '', isImage: isImageUri(treeInfo.uri), isDirectory: Boolean(treeInfo.isDirectory), openFileFn: treeInfo.openFileFn || null };
       }
     }
 
@@ -7264,15 +8192,35 @@
       const uri = decodeTabIdToFileUri(tabEl.getAttribute('data-tab-id') || '');
       if (uri) {
         const fiberInfo = readFiberFileInfo(tabEl);
-        return { el: tabEl, uri, isDirectory: false, openFileFn: fiberInfo?.openFileFn || null };
+        return { el: tabEl, uri, imgSrc: '', isImage: isImageUri(uri), isDirectory: false, openFileFn: fiberInfo?.openFileFn || null };
       }
     }
 
-    const chipEl = targetEl.closest('[data-testid="user-message-document-chip"], [data-testid="user-message-bubble"] [data-no-scroll-jump], [data-testid="user-message-media-scroll"] button');
+    const mediaBtn = targetEl.closest('[data-testid="user-message-media-scroll"] button');
+    const directImg = targetEl.closest('img');
+    const mediaImg = directImg || mediaBtn?.querySelector?.('img') || null;
+    if (mediaImg && !mediaImg.closest('.aglg-orb-stage, [data-aglg-root="orb-chat"], [data-aglg-root="orb-sidebar"], [data-aglg-root="orb-step"]')) {
+      const imgSrc = mediaImg.currentSrc || mediaImg.getAttribute('src') || '';
+      const fiberInfo = readFiberFileInfo(mediaBtn || mediaImg);
+      const localUri = fiberInfo?.uri || (imgSrc ? normalizeLocalFileUri(imgSrc) : '');
+      const isVideoThumb = mediaImg.dataset?.testid === 'user-message-video-preview';
+      if (localUri || (imgSrc && !isVideoThumb)) {
+        return {
+          el: mediaBtn || mediaImg,
+          uri: localUri || '',
+          imgSrc: isVideoThumb ? '' : imgSrc,
+          isImage: !isVideoThumb,
+          isDirectory: false,
+          openFileFn: fiberInfo?.openFileFn || null
+        };
+      }
+    }
+
+    const chipEl = targetEl.closest('[data-testid="user-message-document-chip"], [data-testid="user-message-bubble"] [data-no-scroll-jump]');
     if (chipEl) {
       const fiberInfo = readFiberFileInfo(chipEl);
       if (fiberInfo?.uri) {
-        return { el: chipEl, uri: fiberInfo.uri, isDirectory: Boolean(fiberInfo.isDirectory), openFileFn: fiberInfo.openFileFn };
+        return { el: chipEl, uri: fiberInfo.uri, imgSrc: '', isImage: isImageUri(fiberInfo.uri), isDirectory: Boolean(fiberInfo.isDirectory), openFileFn: fiberInfo.openFileFn };
       }
     }
 
@@ -7282,7 +8230,7 @@
       const uri = normalizeLocalFileUri(rawPath);
       if (uri) {
         const fiberInfo = readFiberFileInfo(pathAttrEl);
-        return { el: pathAttrEl, uri, isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
+        return { el: pathAttrEl, uri, imgSrc: '', isImage: isImageUri(uri), isDirectory: Boolean(fiberInfo?.isDirectory), openFileFn: fiberInfo?.openFileFn || null };
       }
     }
 
@@ -7291,7 +8239,7 @@
       if (candidateEl) {
         const fiberInfo = readFiberFileInfo(candidateEl);
         if (fiberInfo?.uri) {
-          return { el: candidateEl, uri: fiberInfo.uri, isDirectory: Boolean(fiberInfo.isDirectory), openFileFn: fiberInfo.openFileFn };
+          return { el: candidateEl, uri: fiberInfo.uri, imgSrc: '', isImage: isImageUri(fiberInfo.uri), isDirectory: Boolean(fiberInfo.isDirectory), openFileFn: fiberInfo.openFileFn };
         }
       }
     }
@@ -7889,14 +8837,15 @@
     }
   }
 
-  function closeFallbackDrawer() {
+  function closeFallbackDrawer(immediate = false) {
     if (!state.activeFallbackDrawer) return;
-    state.activeFallbackDrawer.el.remove();
+    const drawer = state.activeFallbackDrawer.el;
     state.activeFallbackDrawer = null;
+    dismissAnimatedEl(drawer, { immediate, durationMs: 160 });
   }
 
   function openFallbackSidePreview(uri, { openSearch = false } = {}) {
-    closeFallbackDrawer();
+    closeFallbackDrawer(true);
     const drawer = el('aside', {
       className: 'aglg-fallback-drawer',
       'data-aglg-root': 'fallback-drawer',
@@ -7915,6 +8864,92 @@
   // ---------------------------------------------------------------------------
   // Context Menu Actions & Liquid Glass Menu (Figure 2)
   // ---------------------------------------------------------------------------
+  async function imageUrlToPngBlob(src) {
+    if (!src) throw new Error('未找到图片源');
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise((resolvePromise, rejectPromise) => {
+      img.onload = resolvePromise;
+      img.onerror = () => rejectPromise(new Error('加载图片失败'));
+      img.src = src;
+    });
+    const w = Math.max(1, img.naturalWidth || img.width || 1);
+    const h = Math.max(1, img.naturalHeight || img.height || 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('无法创建图片画布');
+    ctx.drawImage(img, 0, 0, w, h);
+    return new Promise((resolvePromise, rejectPromise) => {
+      canvas.toBlob(blob => {
+        if (blob) resolvePromise(blob);
+        else rejectPromise(new Error('图片编码失败'));
+      }, 'image/png');
+    });
+  }
+
+  async function runCopyImageAction(fileTarget) {
+    const uri = fileTarget?.uri || '';
+    let src = fileTarget?.imgSrc || '';
+    try {
+      if (!src && uri) {
+        const preview = await callHost('file.preview', { uri });
+        if (preview?.kind === 'image' && preview.dataUrl) {
+          src = preview.dataUrl;
+        }
+      }
+      if (src && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        try {
+          const pngBlob = await imageUrlToPngBlob(src);
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+          showToast('已复制图片');
+          return;
+        } catch {}
+      }
+      if (uri) {
+        await callHost('file.copy', { uri, mode: 'image' });
+        showToast('已复制图片');
+        return;
+      }
+      showToast('复制图片失败', true);
+    } catch (err) {
+      showToast(err?.message || '复制图片失败', true);
+    }
+  }
+
+  async function runCopyFileAction(uri) {
+    try {
+      const res = await callHost('file.copy', { uri, mode: 'file' });
+      showToast(res?.name ? `已复制文件 ${res.name}` : '已复制文件');
+    } catch (err) {
+      showToast(err?.message || '复制文件失败', true);
+    }
+  }
+
+  async function runDownloadImageDataAction(imgSrc, fallbackName = '') {
+    try {
+      const res = await fetch(imgSrc);
+      if (!res.ok) throw new Error(`下载失败 (${res.status})`);
+      const blob = await res.blob();
+      const mimeExt = (blob.type || '').split('/')[1]?.split(';')[0]?.split('+')[0] || 'png';
+      const ext = mimeExt === 'jpeg' ? 'jpg' : mimeExt;
+      const base = String(fallbackName || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+      const fileName = base ? (/\.[a-z0-9]+$/i.test(base) ? base : `${base}.${ext}`) : `image.${ext}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      showToast(`已开始下载 ${fileName}`);
+    } catch (err) {
+      showToast(err?.message || '下载图片失败', true);
+    }
+  }
+
   async function runCopyContentAction(uri) {
     try {
       const res = await callHost('file.readText', { uri });
@@ -7967,6 +9002,19 @@
   }
 
   function makeMenuIcon(kind) {
+    if (kind === 'copy_image') {
+      return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        svgEl('rect', { x: '3.2', y: '4', width: '13.6', height: '12', rx: '2' }),
+        svgEl('circle', { cx: '7.4', cy: '8.2', r: '1.2' }),
+        svgEl('path', { d: 'm4.5 14.5 3.6-3.6 2.5 2.5 2.1-2.1 2.8 3.2' })
+      );
+    }
+    if (kind === 'copy_file') {
+      return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        svgEl('rect', { x: '6.5', y: '3.2', width: '9.8', height: '11.6', rx: '1.8' }),
+        svgEl('path', { d: 'M4 6.8v8.4A1.6 1.6 0 0 0 5.6 16.8h7.2' })
+      );
+    }
     if (kind === 'copy_content') {
       return svgEl('svg', { viewBox: '0 0 20 20', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
         svgEl('path', { d: 'M7 4.5h6.5L16.5 7.5V14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 14V6A1.5 1.5 0 0 1 7 4.5Z' }),
@@ -8015,11 +9063,12 @@
     );
   }
 
-  function closeFileMenu() {
+  function closeFileMenu(immediate = false) {
     if (!state.activeFileMenu) return;
-    state.activeFileMenu.cleanup?.();
-    state.activeFileMenu.el.remove();
+    const fm = state.activeFileMenu;
     state.activeFileMenu = null;
+    fm.cleanup?.();
+    dismissAnimatedEl(fm.el, { immediate, durationMs: 130 });
   }
 
   function positionFileMenu(menuEl, clientX, clientY, anchorEl = null) {
@@ -8043,30 +9092,52 @@
     if (top + rect.height > window.innerHeight - pad) {
       top = Math.max(pad, window.innerHeight - rect.height - pad);
     }
-    menuEl.style.left = `${Math.max(pad, Math.round(left))}px`;
-    menuEl.style.top = `${Math.max(pad, Math.round(top))}px`;
+    const finalLeft = Math.max(pad, Math.round(left));
+    const finalTop = Math.max(pad, Math.round(top));
+    menuEl.style.left = `${finalLeft}px`;
+    menuEl.style.top = `${finalTop}px`;
+    const originX = finalLeft < x ? 'right' : 'left';
+    const originY = finalTop < y ? 'bottom' : 'top';
+    menuEl.style.transformOrigin = `${originY} ${originX}`;
   }
 
   function openFileContextMenu(fileTarget, clientX, clientY) {
-    closeFileMenu();
+    closeFileMenu(true);
     closePopover();
     closeDropdown();
 
-    const uri = fileTarget.uri;
+    const uri = fileTarget.uri || '';
+    const hasLocalUri = Boolean(uri);
+    const isImage = Boolean(fileTarget.isImage || (hasLocalUri && isImageUri(uri)));
     const openedAt = performance.now();
-    const itemsDef = [
-      { id: 'copy_content', label: '复制内容', onRun: () => void runCopyContentAction(uri) },
-      { id: 'download', label: '下载文件', onRun: () => void runDownloadAction(uri) },
-      { id: 'copy_path', label: '复制路径', onRun: () => void runCopyPathAction(uri) },
-      { id: 'search', label: '搜索', onRun: () => openFileInRightPanel(fileTarget, { openSearch: true }) },
-      { id: 'reveal', label: getRevealMenuLabel(), onRun: () => void runRevealAction(uri) }
-    ];
+    const itemsDef = isImage
+      ? [
+          { id: 'copy_image', label: '复制图片', onRun: () => void runCopyImageAction(fileTarget) },
+          ...(hasLocalUri ? [{ id: 'copy_file', label: '复制文件', onRun: () => void runCopyFileAction(uri) }] : []),
+          {
+            id: 'download',
+            label: '下载图片',
+            onRun: () => (hasLocalUri
+              ? void runDownloadAction(uri)
+              : void runDownloadImageDataAction(fileTarget.imgSrc, fileTarget.el?.getAttribute?.('alt') || ''))
+          },
+          ...(hasLocalUri ? [{ id: 'copy_path', label: '复制路径', onRun: () => void runCopyPathAction(uri) }] : []),
+          ...(hasLocalUri ? [{ id: 'reveal', label: getRevealMenuLabel(), onRun: () => void runRevealAction(uri) }] : [])
+        ]
+      : [
+          { id: 'copy_file', label: '复制文件', onRun: () => void runCopyFileAction(uri) },
+          { id: 'copy_content', label: '复制文本内容', onRun: () => void runCopyContentAction(uri) },
+          { id: 'download', label: '下载文件', onRun: () => void runDownloadAction(uri) },
+          { id: 'copy_path', label: '复制路径', onRun: () => void runCopyPathAction(uri) },
+          { id: 'search', label: '搜索', onRun: () => openFileInRightPanel(fileTarget, { openSearch: true }) },
+          { id: 'reveal', label: getRevealMenuLabel(), onRun: () => void runRevealAction(uri) }
+        ];
 
     const menuEl = el('div', {
       className: 'aglg-file-menu',
       'data-aglg-root': 'file-menu',
       role: 'menu',
-      'aria-label': `文件操作：${getFileBaseName(uri)}`
+      'aria-label': isImage && !hasLocalUri ? '图片操作' : `文件操作：${getFileBaseName(uri)}`
     });
 
     const itemBtns = new Map();
@@ -8136,7 +9207,8 @@
 
     document.body.append(menuEl);
     positionFileMenu(menuEl, clientX, clientY, fileTarget.el);
-    itemBtns.get('copy_content')?.focus?.({ preventScroll: true });
+    const firstBtn = [...itemBtns.values()].find(b => !b.disabled);
+    firstBtn?.focus?.({ preventScroll: true });
 
     state.activeFileMenu = {
       el: menuEl,
@@ -8150,32 +9222,39 @@
       }
     };
 
-    void callHost('file.stat', { uri }).then(st => {
-      if (state.disposed || state.activeFileMenu?.el !== menuEl || !st) return;
-      if (!st.exists) {
-        for (const id of ['copy_content', 'download', 'search', 'reveal']) {
+    if (hasLocalUri) {
+      void callHost('file.stat', { uri }).then(st => {
+        if (state.disposed || state.activeFileMenu?.el !== menuEl || !st) return;
+        const removeMenuItem = id => {
           const btn = itemBtns.get(id);
           if (btn) {
-            btn.disabled = true;
-            btn.title = '文件不存在或已被移动';
+            btn.remove();
+            itemBtns.delete(id);
+          }
+        };
+        if (!st.exists) {
+          for (const id of ['copy_image', 'copy_file', 'copy_content', 'download', 'search', 'reveal']) {
+            const btn = itemBtns.get(id);
+            if (btn) {
+              btn.disabled = true;
+              btn.title = '文件不存在或已被移动';
+            }
+          }
+        } else if (st.isDirectory) {
+          removeMenuItem('copy_content');
+          removeMenuItem('download');
+          removeMenuItem('search');
+        } else {
+          if (!st.canCopyText) {
+            removeMenuItem('copy_content');
+          }
+          if (st.previewKind === 'binary' || st.previewKind === 'pdf') {
+            removeMenuItem('search');
           }
         }
-      } else if (st.isDirectory) {
-        for (const id of ['copy_content', 'download']) {
-          const btn = itemBtns.get(id);
-          if (btn) {
-            btn.disabled = true;
-            btn.title = '文件夹不支持此操作';
-          }
-        }
-      } else if (!st.canCopyText) {
-        const copyBtn = itemBtns.get('copy_content');
-        if (copyBtn) {
-          copyBtn.disabled = true;
-          copyBtn.title = '该二进制文件不支持提取文本';
-        }
-      }
-    }).catch(() => {});
+        positionFileMenu(menuEl, clientX, clientY, fileTarget.el);
+      }).catch(() => {});
+    }
   }
 
   syncI18nState();
