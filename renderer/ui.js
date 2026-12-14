@@ -12,7 +12,10 @@
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const USD_TO_CNY = 6.7;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-  const VALID_ORB_STATES = new Set(['working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping']);
+  const VALID_ORB_STATES = new Set([
+    'working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping',
+    'swarming', 'executing', 'awaiting', 'imagining'
+  ]);
   const INTERNAL_ORB_STATES = new Set([...VALID_ORB_STATES, 'step_done', 'step_pending']);
 
   function readStoredThemeMode() {
@@ -154,6 +157,7 @@
     runningProjectsJson: '{}',
     runningProjectsRpcUnsupported: false,
     pendingSend: null,
+    activeSendFlight: null,
     activeFileMenu: null,
     activeFallbackDrawer: null,
     lastClickedFile: null,
@@ -470,11 +474,15 @@
     { id: 'weaving', short: '编织', label: 'weaving · 编织整合' },
     { id: 'composing', short: '撰写', label: 'composing · 撰写生成' },
     { id: 'breathing', short: '呼吸', label: 'breathing · 呼吸待命' },
-    { id: 'shaping', short: '构形', label: 'shaping · 构形设计' }
+    { id: 'shaping', short: '构形', label: 'shaping · 构形设计' },
+    { id: 'swarming', short: '星团', label: 'swarming · 星团协同' },
+    { id: 'executing', short: '涡轮', label: 'executing · 脉冲执行' },
+    { id: 'awaiting', short: '焦点', label: 'awaiting · 悬停待批' },
+    { id: 'imagining', short: '星云', label: 'imagining · 星云创作' }
   ];
 
   const ORB_COUNT_PAIRS = [['latRings', 'lonDensity'], ['rings', 'lonDensity'], ['lanes', 'segs']];
-  const ORB_COUNT_KEYS = ['orbitN', 'ghostN', 'nodeN', 'strandN', 'signals'];
+  const ORB_COUNT_KEYS = ['orbitN', 'ghostN', 'nodeN', 'strandN', 'signals', 'coreN', 'trailN', 'outerN', 'innerN', 'arcDots', 'cloudN'];
   const ORB_ICON_DENSITY_KEYS = ['iconD'];
   const ORB_RADIUS_KEYS = ['rBase', 'rDepth', 'rActive', 'rDot', 'ghostR', 'partR', 'partRDepth', 'nodeR', 'nodeRDepth'];
 
@@ -488,6 +496,10 @@
     ribbon: { lanes: 5, segs: 88, ghostN: 150, rBase: 1.1, rDepth: 1.7, rsPow: 0.6, rMin: 0.3 },
     ring: { lanes: 5, segs: 88, ghostN: 0, faceOn: 1, rBase: 1.1, rDepth: 1.7, rsPow: 0.6, rMin: 0.3 },
     morph: { rDot: 0.021, iconD: 1, rMin: 0.25 },
+    swarm: { coreN: 16, satCount: 3, trailN: 7, rBase: 0.72, rDepth: 1.45, lineW: 0.7, rsPow: 0.6, rMin: 0.3 },
+    turbine: { outerN: 28, innerN: 16, rBase: 0.65, rDepth: 1.5, rsPow: 0.6, rMin: 0.3 },
+    beacon: { arcDots: 14, coreN: 8, rBase: 0.68, rDepth: 1.4, rsPow: 0.6, rMin: 0.3 },
+    nebula: { cloudN: 72, rBase: 0.62, rDepth: 1.6, rsPow: 0.6, rMin: 0.3 },
     step_done: { ringN: 18, rMin: 0.3 },
     step_pending: { ringN: 16, rMin: 0.3 }
   };
@@ -502,6 +514,10 @@
     composing: 'ribbon',
     breathing: 'ring',
     shaping: 'morph',
+    swarming: 'swarm',
+    executing: 'turbine',
+    awaiting: 'beacon',
+    imagining: 'nebula',
     step_done: 'step_done',
     step_pending: 'step_pending'
   };
@@ -531,6 +547,26 @@
       64: { speed: 2.405, count: 0.702, size: 0.395, extra: { spread: 1.45 } },
       32: { speed: 2.2057, count: 0.5937, size: 0.6916, extra: { spread: 1.45 } },
       20: { speed: 2.08, count: 0.53, size: 1.011, extra: { spread: 1.45 } }
+    },
+    swarm: {
+      64: { speed: 1.35, count: 1, size: 1 },
+      32: { speed: 1.5, count: 0.62, size: 1.32 },
+      20: { speed: 1.65, count: 0.45, size: 1.62 }
+    },
+    turbine: {
+      64: { speed: 1.45, count: 1, size: 1 },
+      32: { speed: 1.6, count: 0.68, size: 1.3 },
+      20: { speed: 1.75, count: 0.5, size: 1.55 }
+    },
+    beacon: {
+      64: { speed: 1.1, count: 1, size: 1 },
+      32: { speed: 1.15, count: 0.72, size: 1.28 },
+      20: { speed: 1.2, count: 0.56, size: 1.55 }
+    },
+    nebula: {
+      64: { speed: 1.15, count: 1, size: 1 },
+      32: { speed: 1.25, count: 0.58, size: 1.35 },
+      20: { speed: 1.35, count: 0.38, size: 1.68 }
     },
     step_done: {
       18: { speed: 1, count: 1, size: 1 },
@@ -913,6 +949,306 @@
     return orbFinalizeFrame(dots, lines, o.rMin);
   }
 
+  function orbFrameSwarm(size, t, o) {
+    const cx = size / 2, cy = size / 2, R = size / 2 * 0.84;
+    const pt = orbMakeProj(t * 0.18, 0.34 + 0.06 * Math.sin(t * 0.4), cx, cy, 1);
+    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
+    const dots = [], lines = [];
+
+    const phase = orbFrac(t / 5.4);
+    const expandWave = Math.sin(phase * Math.PI);
+    const orbitScale = 0.60 + 0.25 * expandWave;
+    const syncPulse = phase > 0.44 && phase < 0.78 ? Math.sin(((phase - 0.44) / 0.34) * Math.PI) : 0;
+    const coreFlash = Math.exp(-(((phase - 0.78) / 0.07) ** 2));
+
+    const coreN = Math.max(6, o.coreN ?? 16);
+    const coreR = R * (0.20 + 0.04 * coreFlash);
+    for (let i = 0; i < coreN; i++) {
+      const d = orbFibDir(i, coreN);
+      const spinA = t * 0.45;
+      const dx = d[0] * Math.cos(spinA) - d[2] * Math.sin(spinA);
+      const dz = d[0] * Math.sin(spinA) + d[2] * Math.cos(spinA);
+      const [px, py, z] = pt(dx * coreR, d[1] * coreR, dz * coreR);
+      const depth = (z / coreR + 1) / 2;
+      dots.push({
+        x: px,
+        y: py,
+        z,
+        r: ((o.rBase ?? 0.72) * 0.8 + (o.rDepth ?? 1.45) * 0.42 * depth + 0.45 * coreFlash * rs) * rs,
+        white: Math.max(0.02, 0.44 - 0.32 * depth - 0.34 * coreFlash),
+        a: Math.min(1, 0.55 + 0.40 * depth + 0.25 * coreFlash)
+      });
+    }
+    if (coreFlash > 0.05) {
+      const [hx, hy, hz] = pt(0, 0, 0);
+      dots.push({
+        x: hx,
+        y: hy,
+        z: hz - 0.5,
+        r: Math.max(2.2, R * 0.42 * (0.7 + 0.5 * coreFlash)),
+        white: 0.0,
+        a: 0.20 * coreFlash
+      });
+    }
+
+    const satCount = 3;
+    const trailN = Math.max(3, o.trailN ?? 7);
+    const [cpx, cpy] = pt(0, 0, 0);
+    for (let s = 0; s < satCount; s++) {
+      const th = s * 2.094 + 0.35;
+      const phi = 0.68 + s * 0.44;
+      const nx = Math.sin(phi) * Math.cos(th), ny = Math.cos(phi), nz = Math.sin(phi) * Math.sin(th);
+      let ux = -ny, uy = nx;
+      const ul = Math.max(1e-6, Math.hypot(ux, uy));
+      ux /= ul; uy /= ul;
+      const vx = -nz * uy, vy = nz * ux, vz = nx * uy - ny * ux;
+      const ro = R * orbitScale * (0.94 + 0.08 * (s % 2));
+      const satSpeed = (1.05 + 0.16 * s) * (s % 2 === 1 ? -1 : 1);
+      const headA = t * satSpeed + s * 2.2;
+
+      for (let k = 0; k < trailN; k++) {
+        const frac = k / trailN;
+        const a = headA - frac * 0.65 * Math.sign(satSpeed);
+        const sx = (ux * Math.cos(a) + vx * Math.sin(a)) * ro;
+        const sy = (uy * Math.cos(a) + vy * Math.sin(a)) * ro;
+        const sz = vz * Math.sin(a) * ro;
+        const [tx, ty, tz] = pt(sx, sy, sz);
+        const depth = (tz / ro + 1) / 2;
+        const isHead = k === 0;
+        const r = isHead
+          ? ((o.rBase ?? 0.72) * 1.45 + (o.rDepth ?? 1.45) * 1.05 * depth) * rs
+          : ((o.rBase ?? 0.72) * 0.95 * (1 - frac * 0.72)) * rs;
+        dots.push({
+          x: tx,
+          y: ty,
+          z: tz,
+          r,
+          white: isHead ? 0.22 - 0.20 * depth : 0.58 - 0.32 * depth,
+          a: isHead ? 0.75 + 0.25 * depth : (1 - frac) * 0.52 * (0.4 + 0.6 * depth)
+        });
+        if (isHead) {
+          if (tz > 0) {
+            dots.push({ x: tx, y: ty, z: tz - 0.2, r: r * 1.9, white: 0.0, a: 0.18 * depth });
+          }
+          if (syncPulse > 0.04) {
+            lines.push({
+              x1: tx,
+              y1: ty,
+              x2: cpx,
+              y2: cpy,
+              white: 0.38,
+              a: 0.34 * syncPulse * (0.4 + 0.6 * depth),
+              w: Math.max(0.55, (o.lineW ?? 0.7) * rs)
+            });
+            const sigU = Math.min(1, Math.max(0, (phase - 0.46) / 0.30));
+            const qx = orbLerp(tx, cpx, sigU), qy = orbLerp(ty, cpy, sigU);
+            dots.push({
+              x: qx,
+              y: qy,
+              z: tz * (1 - sigU),
+              r: ((o.rBase ?? 0.72) * 1.25 + 0.5 * syncPulse) * rs,
+              white: 0.0,
+              a: 0.85 * syncPulse
+            });
+          }
+        }
+      }
+    }
+
+    return orbFinalizeFrame(dots, lines, o.rMin);
+  }
+
+  function orbFrameTurbine(size, t, o) {
+    const cx = size / 2, cy = size / 2, R = size / 2 * 0.82;
+    const pt = orbMakeProj(t * 0.14, 0.48, cx, cy, 1);
+    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
+    const dots = [];
+
+    const burstPhase = orbFrac(t / 2.2);
+    const pulseWave = Math.sin(burstPhase * Math.PI);
+    const ringFlex = 0.96 + 0.06 * pulseWave;
+    const sweepA1 = t * 2.55;
+    const sweepA2 = sweepA1 + Math.PI;
+
+    const outerN = Math.max(12, o.outerN ?? 28);
+    const outerAngOff = t * 1.15 + 0.14 * Math.sin(t * 4.6);
+    const outerR = R * 0.86 * ringFlex;
+    for (let i = 0; i < outerN; i++) {
+      const a = (i / outerN) * Math.PI * 2 + outerAngOff;
+      const [px, py, z] = pt(Math.cos(a) * outerR, Math.sin(a) * 0.12 * outerR, Math.sin(a) * outerR);
+      const depth = (z / outerR + 1) / 2;
+      const d1 = orbAngleDelta(a, sweepA1), d2 = orbAngleDelta(a, sweepA2);
+      const boost = Math.exp(-(d1 * d1) / 0.22) + Math.exp(-(d2 * d2) / 0.22);
+      const r = ((o.rBase ?? 0.65) + (o.rDepth ?? 1.5) * depth) * (1 + 0.42 * boost) * rs;
+      dots.push({
+        x: px,
+        y: py,
+        z,
+        r,
+        white: Math.max(0.0, 0.48 - 0.36 * depth - 0.42 * boost),
+        a: Math.min(1, 0.42 + 0.48 * depth + 0.35 * boost)
+      });
+    }
+
+    const innerN = Math.max(8, o.innerN ?? 16);
+    const innerAngOff = -t * 0.92;
+    const innerR = R * 0.50 * (1.03 - 0.05 * pulseWave);
+    const innerGlow = Math.exp(-(((burstPhase - 0.36) / 0.14) ** 2));
+    for (let i = 0; i < innerN; i++) {
+      const a = (i / innerN) * Math.PI * 2 + innerAngOff;
+      const [px, py, z] = pt(Math.cos(a) * innerR, -Math.sin(a) * 0.18 * innerR, Math.sin(a) * innerR);
+      const depth = (z / innerR + 1) / 2;
+      dots.push({
+        x: px,
+        y: py,
+        z,
+        r: ((o.rBase ?? 0.65) * 0.9 + (o.rDepth ?? 1.5) * 0.72 * depth + 0.35 * innerGlow * rs) * rs,
+        white: Math.max(0.02, 0.46 - 0.34 * depth - 0.28 * innerGlow),
+        a: Math.min(1, 0.45 + 0.45 * depth + 0.25 * innerGlow)
+      });
+    }
+
+    const [hx, hy, hz] = pt(0, 0, 0);
+    const hubR = ((o.rBase ?? 0.65) * 1.45 + 0.35 * innerGlow) * rs;
+    dots.push({ x: hx, y: hy, z: hz, r: hubR, white: 0.08, a: 0.92 });
+    dots.push({ x: hx, y: hy, z: hz - 0.2, r: hubR * 2.2, white: 0.0, a: 0.14 + 0.14 * innerGlow });
+
+    return orbFinalizeFrame(dots, [], o.rMin);
+  }
+
+  function orbFrameBeacon(size, t, o) {
+    const cx = size / 2, cy = size / 2, R = size / 2 * 0.82;
+    const pt = orbMakeProj(t * 0.22 + 0.18 * Math.sin(t * 0.85), 0.36, cx, cy, 1);
+    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
+    const dots = [];
+
+    const breathPhase = orbFrac(t / 2.8);
+    const breath = Math.pow(0.5 - 0.5 * Math.cos(t * 2.24), 1.6);
+
+    if (size >= 30) {
+      const ghostN = 32;
+      for (let i = 0; i < ghostN; i++) {
+        const d = orbFibDir(i, ghostN);
+        const [px, py, z] = pt(d[0] * R * 0.86, d[1] * R * 0.86, d[2] * R * 0.86);
+        const depth = (z / R + 1) / 2;
+        dots.push({ x: px, y: py, z, r: 0.7 * rs, white: 0.74, a: 0.08 + 0.14 * depth });
+      }
+    }
+
+    const arcDots = Math.max(6, o.arcDots ?? 14);
+    const span = 1.78 + 0.38 * breath;
+    const arcR = R * (0.78 + 0.07 * breath);
+    const arcRot = t * 0.42;
+    for (let arm = 0; arm < 2; arm++) {
+      const centerA = arm * Math.PI + arcRot;
+      for (let i = 0; i < arcDots; i++) {
+        const u = i / (arcDots - 1) - 0.5;
+        const a = centerA + u * span;
+        const endTip = 1 - Math.abs(u) * 2;
+        const tipBoost = Math.exp(-(endTip * endTip) / 0.18);
+        const [px, py, z] = pt(Math.cos(a) * arcR, Math.sin(a * 2) * 0.06 * arcR, Math.sin(a) * arcR);
+        const depth = (z / arcR + 1) / 2;
+        dots.push({
+          x: px,
+          y: py,
+          z,
+          r: ((o.rBase ?? 0.68) * 0.92 + (o.rDepth ?? 1.4) * 0.75 * depth + 0.45 * tipBoost * rs) * rs,
+          white: Math.max(0.02, 0.42 - 0.32 * depth - 0.25 * tipBoost),
+          a: 0.38 + 0.52 * depth
+        });
+      }
+    }
+
+    const ripR = R * (0.20 + 0.62 * breathPhase);
+    const ripAlpha = Math.sin(breathPhase * Math.PI) * 0.42;
+    if (ripAlpha > 0.03) {
+      const ripN = 14;
+      for (let i = 0; i < ripN; i++) {
+        const a = (i / ripN) * Math.PI * 2 + t * 0.2;
+        const [px, py, z] = pt(Math.cos(a) * ripR, 0, Math.sin(a) * ripR);
+        dots.push({ x: px, y: py, z, r: (o.rBase ?? 0.68) * 0.7 * rs, white: 0.18, a: ripAlpha });
+      }
+    }
+
+    const coreN = Math.max(4, o.coreN ?? 8);
+    const cR = R * (0.14 + 0.04 * breath);
+    for (let i = 0; i < coreN; i++) {
+      const d = orbFibDir(i, coreN);
+      const [px, py, z] = pt(d[0] * cR, d[1] * cR, d[2] * cR);
+      const depth = (z / cR + 1) / 2;
+      dots.push({
+        x: px,
+        y: py,
+        z: z + 0.3,
+        r: ((o.rBase ?? 0.68) * 0.85 + 0.4 * breath) * rs,
+        white: 0.15 * (1 - breath) + 0.10 * (1 - depth),
+        a: 0.68 + 0.30 * breath
+      });
+    }
+    const [hx, hy, hz] = pt(0, 0, 0);
+    const coreSize = Math.max(1.3, R * 0.15 * (0.9 + 0.2 * breath));
+    dots.push({ x: hx, y: hy, z: hz + 0.5, r: coreSize, white: 0.02, a: 0.88 + 0.12 * breath });
+    dots.push({ x: hx, y: hy, z: hz - 0.1, r: coreSize * 1.9, white: 0.0, a: 0.12 + 0.16 * breath });
+    dots.push({ x: hx, y: hy, z: hz - 0.2, r: coreSize * 2.9, white: 0.0, a: 0.04 + 0.07 * breath });
+
+    return orbFinalizeFrame(dots, [], o.rMin);
+  }
+
+  function orbFrameNebula(size, t, o) {
+    const cx = size / 2, cy = size / 2, R = size / 2 * 0.86;
+    const pt = orbMakeProj(t * 0.28, 0.36 + 0.12 * Math.sin(t * 0.5), cx, cy, 1);
+    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
+    const dots = [];
+
+    const gather = 0.5 - 0.5 * Math.cos(t * 1.31);
+    const auroraLat = -1.1 + orbFrac(t / 4.8) * 2.2;
+    const cloudN = Math.max(22, o.cloudN ?? 72);
+
+    for (let i = 0; i < cloudN; i++) {
+      const d = orbFibDir(i, cloudN);
+      const lat = Math.asin(Math.max(-1, Math.min(1, d[1])));
+      const lon = Math.atan2(d[2], d[0]);
+
+      const n1 = orbVnoise(i * 0.37 + t * 0.24, 3.1) - 0.5;
+      const n2 = orbVnoise(i * 0.53 + 11, t * 0.21) - 0.5;
+      const rDiff = R * (0.42 + 0.44 * orbHashD(i, 4.7) + 0.20 * n1);
+      const diffAngle = t * (0.42 - 0.18 * orbHashD(i, 9.2));
+
+      const rForm = R * 0.66 * (1 + 0.22 * Math.sin(3 * lon + t * 0.7) * Math.cos(2 * lat));
+      const formAngle = t * 0.12;
+
+      const rr = orbLerp(rDiff, rForm, gather);
+      const swirl = orbLerp(diffAngle, formAngle, gather);
+      const x0 = d[0] * Math.cos(swirl) - d[2] * Math.sin(swirl);
+      const z0 = d[0] * Math.sin(swirl) + d[2] * Math.cos(swirl);
+      const y0 = d[1] + (1 - gather) * 0.22 * n2;
+      const len = Math.max(1e-6, Math.hypot(x0, y0, z0));
+
+      const [px, py, z] = pt((x0 / len) * rr, (y0 / len) * rr, (z0 / len) * rr);
+      const depth = (z / R + 1) / 2;
+
+      const twinkle = 0.5 + 0.5 * Math.sin(t * 2.6 + i * 1.73);
+      const aurora = gather > 0.45 ? Math.exp(-(((d[1] - auroraLat) / 0.28) ** 2)) * (gather - 0.45) / 0.55 : 0;
+      const glow = Math.max(twinkle * (1 - gather) * 0.55, aurora);
+      const r = ((o.rBase ?? 0.62) + (o.rDepth ?? 1.6) * depth + 0.55 * glow * rs) * rs;
+
+      dots.push({
+        x: px,
+        y: py,
+        z,
+        r,
+        white: Math.max(0.02, 0.56 - 0.44 * depth - 0.36 * glow),
+        a: Math.min(1, 0.34 + 0.54 * depth + 0.22 * glow)
+      });
+
+      if (aurora > 0.65 && depth > 0.65 && i % 3 === 0) {
+        dots.push({ x: px, y: py, z: z - 0.15, r: r * 1.9, white: 0.0, a: 0.18 * aurora });
+      }
+    }
+
+    return orbFinalizeFrame(dots, [], o.rMin);
+  }
+
   function orbFrameStepDone(size, t, o) {
     const cx = size / 2;
     const cy = size / 2;
@@ -1003,6 +1339,10 @@
     ribbon: orbFrameRibbon,
     ring: orbFrameRibbon,
     morph: orbFrameMorph,
+    swarm: orbFrameSwarm,
+    turbine: orbFrameTurbine,
+    beacon: orbFrameBeacon,
+    nebula: orbFrameNebula,
     step_done: orbFrameStepDone,
     step_pending: orbFrameStepPending
   };
@@ -1189,13 +1529,29 @@
     };
   }
 
-  function inferOrbStateFromText(text) {
+  function inferOrbStateFromText(text, hostEl = null) {
     const raw = (text || '').trim();
     const low = raw.toLowerCase();
-    if (/search|grep|find|read|inspect|browse|fetch|list|check|lookup|检索|搜索|读取|查找|查看|浏览/.test(low)) return 'searching';
+    if (
+      hostEl?.classList?.contains('image-gen-shimmer-yellow')
+      || hostEl?.classList?.contains('image-gen-shimmer-banana')
+      || /image|nano banana|video|audio|music|draw|paint|render|生图|画图|绘图|图像|视频|音频/.test(low)
+    ) {
+      return 'imagining';
+    }
+    if (/approv|confirm|permission|blocked|awaiting|waiting for your|need.*input|审批|批准|确认|阻塞|等待.*回复|等待.*授权/.test(low)) return 'awaiting';
+    if (/subagent|swarm|worker|parallel|workflow|background task|delegat|子代理|智能体|蜂群|协作|并行|后台任务/.test(low)) return 'swarming';
+    if (/command|terminal|shell|exec|\brun\b|running |test|pytest|npm|pnpm|yarn|cargo|build|compile|deploy|install|命令|终端|测试|执行|运行|构建|部署|安装/.test(low)) return 'executing';
+    if (/timer|schedule|countdown|cron|standby|breath|计时|定时|倒计时|待命/.test(low)) return 'breathing';
+    if (
+      hostEl?.closest?.('[data-testid="browser-subagent-step"], [data-testid="computer-subagent-step"]')
+      || /search|grep|find|read|inspect|browse|fetch|list|check|lookup|检索|搜索|读取|查找|查看|浏览/.test(low)
+    ) {
+      return 'searching';
+    }
     if (/solve|analy|reason|plan|debug|think|evaluat|verif|diagnos|推理|分析|规划|排查|求解|思考/.test(low)) return 'solving';
-    if (/connect|call|tool|mcp|run|exec|command|terminal|deploy|install|连接|调用|执行|运行|部署/.test(low)) return 'connecting';
-    if (/edit|write|creat|compos|updat|patch|draft|build|编写|修改|生成|撰写|创建|构建/.test(low)) return 'composing';
+    if (/connect|call|tool|mcp|连接|调用|工具/.test(low)) return 'connecting';
+    if (/edit|write|creat|compos|updat|patch|draft|编写|修改|生成|撰写|创建/.test(low)) return 'composing';
     if (/weav|synthes|summar|compact|merg|整理|汇总|压缩|编织/.test(low)) return 'weaving';
     if (/design|styl|glass|layout|ui|theme|shap|设计|样式|布局|主题/.test(low)) return 'shaping';
     if (/wait|listen|idle|等待|监听/.test(low)) return 'listening';
@@ -1287,7 +1643,7 @@
           continue;
         }
         const targetState = state.settings.orbsMode === 'auto'
-          ? inferOrbStateFromText(shimmerEl.textContent)
+          ? inferOrbStateFromText(shimmerEl.textContent, shimmerEl)
           : state.settings.orbsMode;
         const prev = shimmerEl.previousElementSibling;
         if (prev?.dataset?.aglgRoot === 'orb-chat') {
@@ -1970,41 +2326,194 @@
     return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
   }
 
+  function measureComposerTextRect(editable, composerEl) {
+    const host = editable || composerEl;
+    const hostRect = host.getBoundingClientRect();
+    const cs = getComputedStyle(host);
+    const padLeft = parseFloat(cs.paddingLeft) || 8;
+    const padTop = parseFloat(cs.paddingTop) || 8;
+    const fallback = {
+      left: hostRect.left + padLeft,
+      top: hostRect.top + padTop,
+      width: Math.max(24, hostRect.width - padLeft * 2),
+      height: Math.max(20, hostRect.height - padTop * 2)
+    };
+    if (!editable || !editable.isContentEditable) return fallback;
+    try {
+      const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT, null);
+      let firstText = null;
+      let lastText = null;
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.textContent && node.textContent.trim().length > 0) {
+          if (!firstText) firstText = node;
+          lastText = node;
+        }
+      }
+      if (firstText && lastText) {
+        const range = document.createRange();
+        range.setStart(firstText, 0);
+        range.setEnd(lastText, lastText.textContent.length);
+        const r = range.getBoundingClientRect();
+        if (r && r.width > 0 && r.height > 0) {
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
+      }
+    } catch {}
+    return fallback;
+  }
+
+  function sanitizeFlightClone(node) {
+    const clone = node.cloneNode(true);
+    if (clone.nodeType === 1) {
+      clone.removeAttribute('id');
+      clone.removeAttribute('data-testid');
+      for (const desc of clone.querySelectorAll('[id], [data-testid]')) {
+        desc.removeAttribute('id');
+        desc.removeAttribute('data-testid');
+      }
+    }
+    return clone;
+  }
+
   function capturePendingSend(composerEl) {
     if (!state.settings.enabled || isReducedMotion() || !composerEl) return;
     const editable = composerEl.querySelector('[contenteditable="true"], textarea');
     const textSnippet = (editable?.textContent || '').trim().slice(0, 80);
     const hasAttachment = Boolean(composerEl.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
     if (!textSnippet && !hasAttachment) return;
+    const targetEl = editable || composerEl;
+    const cs = getComputedStyle(targetEl);
     state.pendingSend = {
       ts: performance.now(),
       composerRect: composerEl.getBoundingClientRect(),
-      inputRect: (editable || composerEl).getBoundingClientRect(),
-      textSnippet
+      inputRect: targetEl.getBoundingClientRect(),
+      textRect: measureComposerTextRect(editable, composerEl),
+      fontStyle: {
+        fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight,
+        fontWeight: cs.fontWeight,
+        fontFamily: cs.fontFamily,
+        color: cs.color
+      },
+      textSnippet,
+      hasAttachment
     };
   }
 
   function animateSentMessageBubble(bubble, pending) {
-    if (!bubble || !pending || isReducedMotion() || typeof bubble.animate !== 'function') return;
-    requestAnimationFrame(() => {
-      if (!bubble.isConnected) return;
-      const bubbleRect = bubble.getBoundingClientRect();
-      if (bubbleRect.width <= 0 || bubbleRect.height <= 0) return;
+    if (!bubble || !pending || isReducedMotion()) return;
+    if (state.activeSendFlight) {
+      state.activeSendFlight.finish();
+    }
 
-      const rawDy = (pending.inputRect.top + pending.inputRect.height * 0.5) - (bubbleRect.top + bubbleRect.height * 0.5);
-      const dy = Math.max(28, Math.min(Number.isFinite(rawDy) && rawDy > 0 ? rawDy : 72, 220));
-      const rawDx = (pending.inputRect.left + Math.min(pending.inputRect.width * 0.35, 160)) - bubbleRect.left;
-      const dx = Math.max(-48, Math.min(Number.isFinite(rawDx) ? rawDx * 0.25 : -16, 0));
+    bubble.dataset.aglgFlying = '1';
+    let finished = false;
+    let rafId = 0;
+    let flightEl = null;
 
-      bubble.animate([
-        { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.92)`, opacity: 0.2, offset: 0 },
-        { transform: 'translate3d(0px, -3px, 0) scale(1.012)', opacity: 1, offset: 0.72 },
-        { transform: 'translate3d(0px, 0px, 0) scale(1)', opacity: 1, offset: 1 }
-      ], {
-        duration: 360,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-        fill: 'backwards'
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (bubble.isConnected) {
+        delete bubble.dataset.aglgFlying;
+      }
+      flightEl?.remove();
+      flightEl = null;
+      if (state.activeSendFlight?.finish === finish) {
+        state.activeSendFlight = null;
+      }
+    };
+
+    state.activeSendFlight = { finish };
+
+    rafId = requestAnimationFrame(() => {
+      if (finished || state.disposed || !bubble.isConnected) {
+        finish();
+        return;
+      }
+
+      const bRect = bubble.getBoundingClientRect();
+      if (
+        bRect.width <= 0
+        || bRect.height <= 0
+        || bRect.bottom < -40
+        || bRect.top > window.innerHeight + 40
+      ) {
+        finish();
+        return;
+      }
+
+      const contentHost = bubble.querySelector('[data-testid="user-message-content"]');
+      const textNodeHost = contentHost?.firstElementChild || contentHost || bubble;
+      const tRect = textNodeHost.getBoundingClientRect();
+      const padX = Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : 12;
+      const padY = Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : 8;
+
+      const originLeft = (pending.textRect?.left ?? pending.inputRect.left) - padX;
+      const originTop = (pending.textRect?.top ?? pending.inputRect.top) - padY;
+      const dist = Math.hypot(bRect.left - originLeft, bRect.top - originTop);
+      const duration = Math.max(320, Math.min(480, Math.round(270 + dist * 0.28)));
+
+      const bStyle = getComputedStyle(bubble);
+      const bgEl = el('div', {
+        className: 'aglg-send-flight-bg',
+        style: {
+          borderRadius: bStyle.borderRadius,
+          background: bStyle.background,
+          boxShadow: bStyle.boxShadow,
+          backdropFilter: bStyle.backdropFilter,
+          WebkitBackdropFilter: bStyle.webkitBackdropFilter || bStyle.backdropFilter,
+          opacity: '0',
+          transform: 'scale(0.93)'
+        }
       });
+
+      const bodyEl = el('div', {
+        className: 'aglg-send-flight-body',
+        style: {
+          paddingTop: `${padY.toFixed(1)}px`,
+          paddingRight: `${Math.max(0, bRect.right - tRect.right).toFixed(1)}px`,
+          paddingBottom: `${Math.max(0, bRect.bottom - tRect.bottom).toFixed(1)}px`,
+          paddingLeft: `${padX.toFixed(1)}px`,
+          fontSize: pending.fontStyle?.fontSize || bStyle.fontSize,
+          lineHeight: bStyle.lineHeight,
+          fontWeight: bStyle.fontWeight,
+          fontFamily: bStyle.fontFamily,
+          color: bStyle.color
+        }
+      });
+
+      const extraNodes = [];
+      for (const child of bubble.children) {
+        const cloned = sanitizeFlightClone(child);
+        if (child === contentHost) {
+          bodyEl.append(cloned);
+        } else {
+          cloned.style.opacity = '0';
+          extraNodes.push(cloned);
+          bodyEl.append(cloned);
+        }
+      }
+      if (!bubble.children.length) {
+        bodyEl.textContent = bubble.textContent || pending.textSnippet || '';
+      }
+
+      flightEl = el('div', {
+        className: 'aglg-send-flight',
+        'data-aglg-root': 'send-flight',
+        'aria-hidden': 'true',
+        style: {
+          width: `${bRect.width.toFixed(2)}px`,
+          height: `${bRect.height.toFixed(2)}px`,
+          transform: `translate3d(${originLeft.toFixed(2)}px, ${originTop.toFixed(2)}px, 0)`
+        }
+      }, bgEl, bodyEl);
+      document.body.append(flightEl);
 
       const actionsEl = bubble.closest('[data-testid="user-input-step"]')?.querySelector('[data-testid="user-message-actions"]');
       if (actionsEl && typeof actionsEl.animate === 'function') {
@@ -2012,24 +2521,57 @@
           { opacity: 0 },
           { opacity: 1 }
         ], {
-          duration: 240,
-          delay: 140,
+          duration: 200,
+          delay: Math.round(duration * 0.78),
           easing: 'ease-out',
           fill: 'backwards'
         });
       }
 
-      const composer = document.querySelector('.surface-composer');
-      if (composer && typeof composer.animate === 'function') {
-        composer.animate([
-          { transform: 'translate3d(0, 0, 0)' },
-          { transform: 'translate3d(0, -2px, 0)', offset: 0.4 },
-          { transform: 'translate3d(0, 0, 0)' }
-        ], {
-          duration: 220,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
-        });
-      }
+      const startTime = performance.now();
+      const tick = now => {
+        if (finished || state.disposed || !bubble.isConnected) {
+          finish();
+          return;
+        }
+        const u = Math.min(1, (now - startTime) / duration);
+        const easeY = 1 - Math.pow(1 - u, 3.4);
+        const easeX = 1 - Math.pow(1 - u, 2.55);
+
+        const curDest = bubble.getBoundingClientRect();
+        if (curDest.width > 0 && curDest.height > 0) {
+          flightEl.style.width = `${curDest.width.toFixed(2)}px`;
+          flightEl.style.height = `${curDest.height.toFixed(2)}px`;
+        }
+        const destX = curDest.width > 0 ? curDest.left : bRect.left;
+        const destY = curDest.height > 0 ? curDest.top : bRect.top;
+
+        const x = originLeft + (destX - originLeft) * easeX;
+        const y = originTop + (destY - originTop) * easeY;
+        flightEl.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
+
+        if (u <= 0.42) {
+          bgEl.style.opacity = '0';
+          bgEl.style.transform = 'scale(0.93)';
+        } else {
+          const p = Math.min(1, (u - 0.42) / 0.54);
+          const bgEase = 1 - Math.pow(1 - p, 2.4);
+          const scale = 0.93 + 0.07 * bgEase;
+          bgEl.style.opacity = bgEase.toFixed(3);
+          bgEl.style.transform = `scale(${scale.toFixed(4)})`;
+          for (const extra of extraNodes) {
+            extra.style.opacity = bgEase.toFixed(3);
+          }
+        }
+
+        if (u >= 1) {
+          finish();
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+
+      rafId = requestAnimationFrame(tick);
     });
   }
 
@@ -5018,7 +5560,7 @@
       else if (state.activePopover) closePopover();
       else if (state.activeFallbackDrawer) closeFallbackDrawer();
       else if (state.dashboardOpen) closeDashboard();
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && e.keyCode !== 229) {
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229) {
       const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
       if (editable) {
         capturePendingSend(editable.closest('.surface-composer'));
@@ -5053,6 +5595,11 @@
     const watchSendBubble = Boolean(state.pendingSend && (performance.now() - state.pendingSend.ts) < 2200);
     if (state.pendingSend && !watchSendBubble) {
       state.pendingSend = null;
+    state.activeSendFlight?.finish?.();
+    state.activeSendFlight = null;
+    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
+      delete node.dataset.aglgFlying;
+    }
     }
     const addedUserBubbles = [];
     const orbWatchSelector = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
@@ -5107,6 +5654,11 @@
       if (isLastBubble || matchesSnippet) {
         const pending = state.pendingSend;
         state.pendingSend = null;
+    state.activeSendFlight?.finish?.();
+    state.activeSendFlight = null;
+    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
+      delete node.dataset.aglgFlying;
+    }
         animateSentMessageBubble(candidate, pending);
       }
     }
@@ -5200,6 +5752,11 @@
       delete scroller.dataset.aglgScrolled;
     }
     state.pendingSend = null;
+    state.activeSendFlight?.finish?.();
+    state.activeSendFlight = null;
+    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
+      delete node.dataset.aglgFlying;
+    }
     closeFileMenu();
     closeFallbackDrawer();
     if (state.toastTimer) {
