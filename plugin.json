@@ -1,0 +1,10 @@
+{
+  "name": "agy-liquid-glass",
+  "displayName": "Liquid Glass",
+  "version": "1.0.0",
+  "description": "Kollektiva 液态玻璃主题与本地只读上下文、速度及用量监控面板（Antigravity 2.0 独立插件）。",
+  "suggestedPrompts": [
+    "查看当前会话的上下文窗口占用与生成速度",
+    "打开 Liquid Glass 用量概览与模型价格设置"
+  ]
+}
