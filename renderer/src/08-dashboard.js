@@ -18,61 +18,6 @@
     );
   }
 
-  function buildCopySvg() {
-    return svgEl(
-      'svg',
-      {
-        viewBox: '0 0 16 16',
-        width: '13',
-        height: '13',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '1.5',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-        'aria-hidden': 'true'
-      },
-      svgEl('rect', { x: '5.5', y: '5.5', width: '7.5', height: '7.5', rx: '1.8' }),
-      svgEl('path', { d: 'M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3' })
-    );
-  }
-
-  function buildCheckSvg() {
-    return svgEl(
-      'svg',
-      {
-        viewBox: '0 0 16 16',
-        width: '13',
-        height: '13',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '1.8',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-        'aria-hidden': 'true'
-      },
-      svgEl('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.5' })
-    );
-  }
-
-  function buildChevronSvg() {
-    return svgEl(
-      'svg',
-      {
-        viewBox: '0 0 16 16',
-        width: '12',
-        height: '12',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '1.7',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-        'aria-hidden': 'true'
-      },
-      svgEl('path', { d: 'M4.5 6 8 9.5 11.5 6' })
-    );
-  }
-
   function buildDataContextBar(data, summaryNode) {
     const rw = data?.rangeWindow;
     let rangeTitle = '切换统计周期';
@@ -108,42 +53,6 @@
       el('div', { className: 'aglg-view-meta' }, summaryNode),
       el('div', { className: 'aglg-view-actions' }, rangeSelect, refreshBtn)
     );
-  }
-
-  function parseErrorDisplay(rawMsg) {
-    const raw = String(rawMsg || '').trim();
-    const urlMatch = raw.match(/"(https?:\/\/[^"]+)"/);
-    let endpoint = '';
-    if (urlMatch) {
-      const cleanUrl = urlMatch[1].split('?')[0];
-      const colonIdx = cleanUrl.lastIndexOf(':');
-      const slashIdx = cleanUrl.lastIndexOf('/');
-      const cutIdx = Math.max(colonIdx, slashIdx);
-      if (cutIdx >= 0 && cutIdx < cleanUrl.length - 1) {
-        endpoint = cleanUrl.slice(cutIdx + 1);
-      }
-    }
-    const detail = raw
-      .replace(/^request failed:\s*/i, '')
-      .replace(/^(?:Get|Post|Put|Delete|Patch)\s+"https?:\/\/[^"]+":\s*/i, '')
-      .trim() || raw;
-
-    let headline = detail;
-    if (/context canceled|cancel(?:ed|led)/i.test(detail)) {
-      headline = '用户主动取消请求';
-    } else if (/\bEOF\b|unexpected EOF/i.test(detail)) {
-      headline = '连接意外中断 (EOF)';
-    } else if (/timeout|deadline exceeded/i.test(detail)) {
-      headline = '请求响应超时';
-    } else if (/429|rate limit|quota|resource_exhausted/i.test(detail)) {
-      headline = '触发速率或配额限制';
-    } else if (/50[0-4]|internal|unavailable|overloaded/i.test(detail)) {
-      headline = '上游服务端暂时异常';
-    } else if (/connection refused|reset by peer|broken pipe|ECONN|ENOTFOUND/i.test(detail)) {
-      headline = '网络连接中断';
-    }
-
-    return { headline, detail, endpoint, raw };
   }
 
   function findSidebarEl() {
@@ -384,11 +293,6 @@
       state.reqStatusFilter = filters.status ?? 'all';
       state.reqDayFilter = filters.day ?? '';
       state.reqLimit = 80;
-    } else if (tabId === 'errors') {
-      state.errModelFilter = filters.model ?? 'all';
-      state.errKindFilter = filters.kind ?? 'all';
-      state.errMessageFilter = filters.message ?? '';
-      state.errLimit = 80;
     }
     state.activeTab = tabId;
     const panel = state.shellEl?.querySelector('.aglg-panel');
@@ -459,14 +363,6 @@
     const ov = data.overview;
     const maxTokensDay = Math.max(...(data.dailyActivity || []).map(d => d.tokens), 1);
 
-    const errCardSub = ov.errorCount
-      ? (ov.canceledCount > 0 && ov.realErrorCount > 0
-          ? `真实异常 ${ov.realErrorCount} · 已取消 ${ov.canceledCount}`
-          : ov.canceledCount === ov.errorCount
-            ? `含 ${ov.canceledCount} 条已取消 · 点击排查`
-            : '点击排查错误明细')
-      : '本周期无报错事件';
-
     const rw = data.rangeWindow;
     const windowSummary = rw && rw.startMs > 0
       ? `统计窗口 · ${fmtTime(rw.startMs)} 起 · 覆盖 ${ov.conversationCount} 个会话`
@@ -498,24 +394,12 @@
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-muted' }, '参考费用估算'),
           el('div', { className: 'aglg-kpi-value' }, fmtMoney(ov.totalUsd)),
-          el('div', { className: 'aglg-kpi-sub' }, `思维 Token ${fmtTokens(ov.totalThinkingTokens)}`)
+          el('div', { className: 'aglg-kpi-sub' }, '基于当前模型单价估算')
         ),
-        el('section', {
-          className: 'aglg-card aglg-card-clickable',
-          role: 'button',
-          tabIndex: 0,
-          title: '点击跳转到错误事件筛选查看',
-          onClick: () => drillToTab('errors', { kind: ov.realErrorCount > 0 ? 'real' : 'all' }),
-          onKeydown: e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              drillToTab('errors', { kind: ov.realErrorCount > 0 ? 'real' : 'all' });
-            }
-          }
-        },
-          el('div', { className: 'aglg-muted' }, '异常 / 重试'),
-          el('div', { className: 'aglg-kpi-value' }, `${ov.errorCount} / ${ov.retryCount}`),
-          el('div', { className: 'aglg-kpi-sub' }, errCardSub)
+        el('section', { className: 'aglg-card' },
+          el('div', { className: 'aglg-muted' }, '思维 Token'),
+          el('div', { className: 'aglg-kpi-value' }, fmtTokens(ov.totalThinkingTokens)),
+          el('div', { className: 'aglg-kpi-sub' }, `输出 ${fmtTokens(ov.totalOutputTokens)} · 共 ${data.models.length} 个模型`)
         )
       ),
       el('section', { className: 'aglg-card' },
@@ -824,316 +708,6 @@
         el('div', { className: 'aglg-toolbar-row' }, searchInput, modelSelect, scopeSelect, statusSelect),
         chipsRowEl,
         bodyWrapEl
-      )
-    );
-  }
-
-  function renderErrorsTab(data) {
-    const errs = data.errors;
-    const allErrEvents = Array.isArray(errs.events) ? errs.events : [];
-    const modelOpts = [...new Set(allErrEvents.map(ev => ev.modelName).filter(Boolean))];
-    if (state.errModelFilter !== 'all' && !modelOpts.includes(state.errModelFilter)) {
-      modelOpts.unshift(state.errModelFilter);
-    }
-
-    const realTotal = errs.realTotal ?? allErrEvents.filter(ev => ev.errorKind !== 'canceled').length;
-    const stallTotal = allErrEvents.filter(ev => ev.errorKind === 'stall').length;
-    const canceledTotal = errs.canceledTotal ?? allErrEvents.filter(ev => ev.errorKind === 'canceled').length;
-    const expandedIds = new Set();
-
-    const contextSummary = errs.total > 0
-      ? el('span', null, `共 ${errs.total} 条记录 · 真实异常 ${realTotal} · 已取消 ${canceledTotal}`)
-      : el('span', { className: 'aglg-view-meta-ok' },
-          el('span', { className: 'aglg-view-dot', 'aria-hidden': 'true' }),
-          el('span', null, '运行正常 · 本周期无异常')
-        );
-
-    const contextBar = buildDataContextBar(data, contextSummary);
-
-    if (!allErrEvents.length) {
-      return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-        contextBar,
-        el('section', { className: 'aglg-card aglg-err-empty-card' },
-          el('div', { className: 'aglg-card-title' }, '本周期所有本地请求均正常完成'),
-          el('div', { className: 'aglg-muted', style: { marginTop: '4px' } }, '未捕获请求报错、断流超时或用户取消记录，可切换右上角统计周期查看历史。')
-        )
-      );
-    }
-
-    const statDefs = [
-      { kind: 'real', label: '真实异常', value: realTotal, tone: realTotal > 0 ? 'err' : 'ok', sub: '接口报错 / 断流' },
-      { kind: 'stall', label: '断流 / 超时', value: stallTotal, tone: stallTotal > 0 ? 'warn' : 'muted', sub: 'EOF / Timeout' },
-      { kind: 'canceled', label: '用户取消', value: canceledTotal, tone: 'muted', sub: '主动中止生成' }
-    ];
-
-    const statBtns = new Map();
-    const statsRowEl = el('div', { className: 'aglg-err-stats', role: 'group', 'aria-label': '异常类型筛选' },
-      ...statDefs.map(def => {
-        const btn = el('button', {
-          type: 'button',
-          className: `aglg-err-stat${state.errKindFilter === def.kind ? ' is-active' : ''}`,
-          'aria-pressed': state.errKindFilter === def.kind ? 'true' : 'false',
-          onClick: () => {
-            state.errKindFilter = state.errKindFilter === def.kind ? 'all' : def.kind;
-            state.errLimit = 80;
-            syncFilterControls();
-            refreshErrorDetails();
-          }
-        },
-          el('div', { className: 'aglg-err-stat-head' },
-            el('span', { className: 'aglg-err-stat-label' }, def.label),
-            el('span', { className: 'aglg-err-stat-sub' }, def.sub)
-          ),
-          el('div', { className: 'aglg-err-stat-val', 'data-tone': def.tone }, String(def.value))
-        );
-        statBtns.set(def.kind, btn);
-        return btn;
-      })
-    );
-
-    const patternsWrapEl = el('div', { className: 'aglg-err-patterns', hidden: !errs.summary.length });
-    const countBadgeEl = el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, `${allErrEvents.length} 条`);
-    const clearBtnEl = el('button', {
-      type: 'button',
-      className: 'aglg-btn aglg-err-clear-btn',
-      hidden: true,
-      onClick: () => {
-        state.errSearch = '';
-        state.errModelFilter = 'all';
-        state.errKindFilter = 'all';
-        state.errMessageFilter = '';
-        state.errLimit = 80;
-        searchInput.value = '';
-        modelSelect.__aglgSetValue?.('all');
-        syncFilterControls();
-        refreshErrorDetails();
-      }
-    }, '清除筛选');
-    const detailWrapEl = el('div');
-
-    const syncFilterControls = () => {
-      for (const [kind, btn] of statBtns) {
-        const active = state.errKindFilter === kind;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
-      for (const pill of patternsWrapEl.querySelectorAll('.aglg-err-pattern-pill')) {
-        const active = state.errMessageFilter === pill.dataset.patternMsg;
-        pill.classList.toggle('is-active', active);
-        pill.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
-      const hasActiveFilter = Boolean(
-        state.errSearch.trim()
-        || state.errModelFilter !== 'all'
-        || state.errKindFilter !== 'all'
-        || state.errMessageFilter
-      );
-      clearBtnEl.hidden = !hasActiveFilter;
-    };
-
-    if (errs.summary.length) {
-      patternsWrapEl.append(
-        el('span', { className: 'aglg-err-patterns-label' }, '高频归类'),
-        ...errs.summary.map(s => {
-          const parsed = parseErrorDisplay(s.message);
-          const dotTone = s.kind === 'canceled' ? 'muted' : s.kind === 'stall' ? 'warn' : 'err';
-          const active = state.errMessageFilter === s.message;
-          const pill = el('button', {
-            type: 'button',
-            className: `aglg-err-pattern-pill${active ? ' is-active' : ''}`,
-            'aria-pressed': active ? 'true' : 'false',
-            title: s.message,
-            onClick: () => {
-              state.errMessageFilter = state.errMessageFilter === s.message ? '' : s.message;
-              state.errLimit = 80;
-              syncFilterControls();
-              refreshErrorDetails();
-            }
-          },
-            el('span', { className: 'aglg-err-pattern-dot', 'data-tone': dotTone, 'aria-hidden': 'true' }),
-            el('span', { className: 'aglg-err-pattern-text' }, parsed.headline),
-            el('span', { className: 'aglg-err-pattern-count' }, String(s.count))
-          );
-          pill.dataset.patternMsg = s.message;
-          return pill;
-        })
-      );
-    }
-
-    const refreshErrorDetails = () => {
-      const q = state.errSearch.trim().toLowerCase();
-      const filtered = allErrEvents.filter(ev => {
-        if (state.errModelFilter !== 'all' && ev.modelName !== state.errModelFilter) return false;
-        if (state.errKindFilter === 'real' && ev.errorKind === 'canceled') return false;
-        if (state.errKindFilter === 'stall' && ev.errorKind !== 'stall') return false;
-        if (state.errKindFilter === 'canceled' && ev.errorKind !== 'canceled') return false;
-        const msg = ev.error || (ev.retryErrors || []).join(' | ');
-        if (state.errMessageFilter && !msg.includes(state.errMessageFilter)) return false;
-        if (q) {
-          const hit = (ev.title || '').toLowerCase().includes(q)
-            || (ev.modelName || '').toLowerCase().includes(q)
-            || msg.toLowerCase().includes(q);
-          if (!hit) return false;
-        }
-        return true;
-      });
-
-      countBadgeEl.textContent = filtered.length === allErrEvents.length
-        ? `${filtered.length} 条`
-        : `${filtered.length} / ${allErrEvents.length} 条`;
-
-      if (!filtered.length) {
-        detailWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '12px 2px' } }, '当前筛选条件下无异常明细'));
-        return;
-      }
-
-      const shown = filtered.slice(0, state.errLimit);
-      const feedEl = el('div', { className: 'aglg-err-feed' },
-        ...shown.map(ev => {
-          const msg = ev.error || (ev.retryErrors || []).join(' | ');
-          const parsed = parseErrorDisplay(msg);
-          const isCopied = state.copiedErrorId === ev.id;
-          const isExpanded = expandedIds.has(ev.id);
-          const kindBadge = ev.errorKind === 'stall'
-            ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, '断流超时')
-            : ev.errorKind === 'canceled'
-              ? el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, '已取消')
-              : el('span', { className: 'aglg-badge', 'data-tone': 'err' }, '请求异常');
-
-          const rawEl = el('pre', { className: 'aglg-err-raw', hidden: !isExpanded }, msg);
-          const expandBtn = el('button', {
-            type: 'button',
-            className: 'aglg-err-icon-btn',
-            'aria-expanded': isExpanded ? 'true' : 'false',
-            title: isExpanded ? '收起原始日志' : '展开原始报错全文',
-            onClick: () => {
-              const nextOpen = !expandedIds.has(ev.id);
-              if (nextOpen) expandedIds.add(ev.id);
-              else expandedIds.delete(ev.id);
-              rawEl.hidden = !nextOpen;
-              expandBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
-              expandBtn.title = nextOpen ? '收起原始日志' : '展开原始报错全文';
-            }
-          }, buildChevronSvg());
-
-          const copyBtn = el('button', {
-            type: 'button',
-            className: `aglg-err-icon-btn${isCopied ? ' is-copied' : ''}`,
-            title: isCopied ? '已复制完整报错' : '复制完整报错',
-            onClick: async () => {
-              try {
-                await navigator.clipboard.writeText(msg);
-                state.copiedErrorId = ev.id;
-                refreshErrorDetails();
-                setTimeout(() => {
-                  if (state.copiedErrorId === ev.id) {
-                    state.copiedErrorId = '';
-                    if (state.dashboardOpen && state.activeTab === 'errors') refreshErrorDetails();
-                  }
-                }, 1500);
-              } catch {}
-            }
-          }, isCopied ? buildCheckSvg() : buildCopySvg());
-
-          const showDetailSub = parsed.detail && parsed.detail !== parsed.headline;
-
-          return el('article', {
-            className: `aglg-err-item${ev.errorKind === 'canceled' ? ' is-canceled' : ''}`
-          },
-            el('div', { className: 'aglg-err-item-top' },
-              el('div', { className: 'aglg-err-item-main' },
-                kindBadge,
-                el('span', { className: 'aglg-err-headline', title: parsed.raw }, parsed.headline),
-                parsed.endpoint ? el('span', { className: 'aglg-err-endpoint', title: parsed.raw }, parsed.endpoint) : null
-              ),
-              el('div', { className: 'aglg-err-item-right' },
-                el('span', { className: 'aglg-err-time' }, fmtTime(ev.timestampMs)),
-                expandBtn,
-                copyBtn
-              )
-            ),
-            el('div', { className: 'aglg-err-item-meta' },
-              el('button', {
-                type: 'button',
-                className: 'aglg-link-btn',
-                title: `打开会话：${ev.title}`,
-                onClick: () => navigateToConversation(ev.conversationId)
-              }, ev.title),
-              el('span', { className: 'aglg-err-sep', 'aria-hidden': 'true' }, '·'),
-              el('span', { className: 'aglg-err-meta-model', title: ev.modelName }, ev.modelName),
-              showDetailSub ? el('span', { className: 'aglg-err-sep', 'aria-hidden': 'true' }, '·') : null,
-              showDetailSub ? el('span', { className: 'aglg-err-meta-detail', title: parsed.detail }, parsed.detail) : null
-            ),
-            rawEl
-          );
-        })
-      );
-
-      const footerRow = el('div', { className: 'aglg-load-more' },
-        el('span', { className: 'aglg-muted' }, `已显示 ${shown.length} / ${filtered.length} 条`),
-        filtered.length > shown.length
-          ? el('button', {
-              type: 'button',
-              className: 'aglg-btn',
-              onClick: () => { state.errLimit += 100; refreshErrorDetails(); }
-            }, '显示更多 (+100)')
-          : null
-      );
-
-      detailWrapEl.replaceChildren(feedEl, footerRow);
-    };
-
-    const searchInput = el('input', {
-      type: 'search',
-      className: 'aglg-input',
-      style: { flex: '1 1 200px', minWidth: '160px' },
-      placeholder: '搜索错误内容 / 会话 / 模型...',
-      value: state.searchFilter ? '' : state.errSearch,
-      onInput: debounce(e => {
-        state.errSearch = e.target.value;
-        state.errLimit = 80;
-        syncFilterControls();
-        refreshErrorDetails();
-      }, 120)
-    });
-    searchInput.value = state.errSearch;
-
-    const modelSelect = createGlassSelect({
-      value: state.errModelFilter,
-      ariaLabel: '按模型筛选',
-      minMenuWidth: 160,
-      options: [
-        { value: 'all', label: '全部模型' },
-        ...modelOpts.map(m => ({ value: m, label: m }))
-      ],
-      onChange: val => {
-        state.errModelFilter = val;
-        state.errLimit = 80;
-        syncFilterControls();
-        refreshErrorDetails();
-      }
-    });
-
-    syncFilterControls();
-    refreshErrorDetails();
-
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-      contextBar,
-      statsRowEl,
-      el('section', { className: 'aglg-card aglg-err-list-card' },
-        el('div', { className: 'aglg-err-toolbar' },
-          el('div', { className: 'aglg-err-toolbar-left' },
-            el('h3', { className: 'aglg-card-title' }, '异常明细'),
-            countBadgeEl,
-            clearBtnEl
-          ),
-          el('div', { className: 'aglg-err-toolbar-right' },
-            searchInput,
-            modelSelect
-          )
-        ),
-        patternsWrapEl,
-        detailWrapEl
       )
     );
   }
@@ -1805,9 +1379,9 @@
     }
     if (!state.dashboardData && state.activeTab !== 'quota' && state.activeTab !== 'settings') return;
 
+    if (!TABS.some(t => t.id === state.activeTab)) state.activeTab = 'overview';
     if (state.activeTab === 'overview') viewport.append(renderOverviewTab(state.dashboardData));
     else if (state.activeTab === 'requests') viewport.append(renderRequestsTab(state.dashboardData));
-    else if (state.activeTab === 'errors') viewport.append(renderErrorsTab(state.dashboardData));
     else if (state.activeTab === 'quota') viewport.append(renderQuotaTab());
     else if (state.activeTab === 'pricing') viewport.append(renderPricingTab(state.dashboardData));
     else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
@@ -1821,6 +1395,7 @@
 
     let panel = state.shellEl.querySelector('.aglg-panel');
     if (!panel) {
+      if (!TABS.some(t => t.id === state.activeTab)) state.activeTab = 'overview';
       const tabsEl = el('nav', { className: 'aglg-tabs', role: 'tablist', 'aria-label': 'Vantage 视图' },
         ...TABS.map(tab =>
           el('button', {

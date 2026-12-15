@@ -49,11 +49,9 @@
   function buildQuotaGaugeSvg() {
     return svgEl(
       'svg',
-      { viewBox: '0 0 16 16', width: '15', height: '15', class: 'aglg-quota-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
-      svgEl('path', { d: 'M2.5 11.8h11' }),
-      svgEl('path', { d: 'M3 11.8a5 5 0 1 1 10 0' }),
-      svgEl('path', { d: 'M8 10.6l2.4-3.1' }),
-      svgEl('circle', { cx: '8', cy: '10.6', r: '0.85', fill: 'currentColor', stroke: 'none' })
+      { viewBox: '0 0 24 24', width: '15', height: '15', class: 'aglg-quota-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M20.08 10.87A8.5 8.5 0 0 1 18.02 19.5H5.98a8.5 8.5 0 0 1 8.93-13.99' }),
+      svgEl('path', { d: 'M10.55 13.35a1.8 1.8 0 1 0 2.55 2.55l3.35-5.35a0.35 0.35 0 0 0-.48-.48l-5.42 3.28z', fill: 'currentColor', stroke: 'none' })
     );
   }
 
