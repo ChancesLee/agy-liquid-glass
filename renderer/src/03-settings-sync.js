@@ -243,7 +243,7 @@
       node.style.removeProperty('--aglg-push-dist');
     }
 
-    for (const slot of document.querySelectorAll('[data-aglg-root="orb-chat"], [data-aglg-root="orb-sidebar"], [data-aglg-root="orb-project"], [data-aglg-root="orb-step"]')) {
+    for (const slot of document.querySelectorAll('[data-aglg-root="orb-chat"], [data-aglg-root="orb-sidebar"], [data-aglg-root="orb-project"], [data-aglg-root="orb-step"], [data-aglg-root="unread-project"]')) {
       for (const canvas of slot.querySelectorAll('canvas')) {
         canvas.__aglgOrbHandle?.destroy?.();
       }
@@ -258,6 +258,7 @@
     for (const host of document.querySelectorAll('[data-aglg-orb-hidden]')) delete host.dataset.aglgOrbHidden;
     for (const host of document.querySelectorAll('[data-aglg-step-orb]')) delete host.dataset.aglgStepOrb;
     for (const host of document.querySelectorAll('[data-aglg-project-running]')) delete host.dataset.aglgProjectRunning;
+    for (const host of document.querySelectorAll('[data-aglg-project-unread]')) delete host.dataset.aglgProjectUnread;
 
     if (typeof disposeSmoothStreaming === 'function') disposeSmoothStreaming();
 
@@ -360,6 +361,7 @@
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
+    document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'liquid';
     document.documentElement.dataset.aglgColorMode = colorMode;
     if (glassStyle) {
       document.documentElement.dataset.aglgGlassStyle = glassStyle;
@@ -480,6 +482,22 @@
     return persistSettingsPatch({ smoothStreamingEnabled: clean });
   }
 
+  function setSmoothStreamingConfig(patch = {}, { commit = true } = {}) {
+    const cleanPatch = {};
+    const sanitized = sanitizeSmoothStreamingConfig({ ...state.settings, ...patch });
+    if ('smoothStreamingStyle' in patch) cleanPatch.smoothStreamingStyle = sanitized.smoothStreamingStyle;
+    if ('smoothStreamingSpeed' in patch) cleanPatch.smoothStreamingSpeed = sanitized.smoothStreamingSpeed;
+    if (Object.keys(cleanPatch).length === 0) return null;
+
+    Object.assign(state.settings, cleanPatch);
+    writeStoredSmoothStreamingConfig(state.settings);
+    document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'liquid';
+    if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
+    if (!commit) return null;
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch(cleanPatch);
+  }
+
   function setMacAutoRelaunch(enabled) {
     const clean = Boolean(enabled);
     state.settings.macAutoRelaunch = clean;
@@ -577,6 +595,7 @@
     const prevThemeMode = prevSettings.themeMode;
     const prevLayoutRefinement = prevSettings.layoutRefinementEnabled;
     const prevSmoothStreaming = prevSettings.smoothStreamingEnabled;
+    const prevStreamConfig = sanitizeSmoothStreamingConfig(prevSettings);
     const prevLocalizeHostUi = prevSettings.localizeHostUi;
     const prevMacAutoRelaunch = prevSettings.macAutoRelaunch;
     const prevShowQuotaPill = prevSettings.showQuotaPill;
@@ -596,6 +615,14 @@
     }
     if (nextSettings.smoothStreamingEnabled === undefined) {
       merged.smoothStreamingEnabled = prevSmoothStreaming;
+    }
+    if (!nextSettings.smoothStreamingStyle) {
+      merged.smoothStreamingStyle = prevStreamConfig.smoothStreamingStyle;
+    }
+    if (nextSettings.smoothStreamingSpeed === undefined) {
+      merged.smoothStreamingSpeed = prevStreamConfig.smoothStreamingSpeed;
+    } else {
+      merged.smoothStreamingSpeed = sanitizeSmoothStreamingConfig(nextSettings).smoothStreamingSpeed;
     }
     if (nextSettings.localizeHostUi === undefined) {
       merged.localizeHostUi = prevLocalizeHostUi;
@@ -654,6 +681,9 @@
     }
     if (!state.pendingSettingKeys.has('smoothStreamingEnabled')) {
       writeStoredSmoothStreaming(merged.smoothStreamingEnabled);
+    }
+    if (!['smoothStreamingStyle', 'smoothStreamingSpeed'].some(k => state.pendingSettingKeys.has(k))) {
+      writeStoredSmoothStreamingConfig(merged);
     }
     if (!state.pendingSettingKeys.has('localizeHostUi')) {
       writeStoredLocalizeHostUi(merged.localizeHostUi);

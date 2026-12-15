@@ -396,6 +396,7 @@
 
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
+    syncSmoothStreamConvRoute();
     let needDialogSync = false;
     let needOrbsSync = false;
     let needScheduleMount = false;

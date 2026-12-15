@@ -1282,6 +1282,71 @@
       orbsGroupEl.className = state.settings.orbsEnabled ? '' : 'aglg-setting-group-disabled';
     });
 
+    const streamStyleButtons = [
+      { id: 'editorial', label: '段落轻浮' },
+      { id: 'curtain', label: '宽幕笔锋' },
+      { id: 'liquid', label: '液态流光' },
+      { id: 'fluid', label: '恒速溪流' }
+    ].map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-theme-seg-btn',
+        'aria-pressed': (s.smoothStreamingStyle || 'liquid') === opt.id ? 'true' : 'false',
+        onClick: () => void setSmoothStreamingConfig({ smoothStreamingStyle: opt.id }, { commit: true })
+      }, opt.label);
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingStyle || 'liquid') === opt.id ? 'true' : 'false');
+      });
+      return btn;
+    });
+
+    const streamSpeedInit = Math.round(Math.min(2, Math.max(0.5, Number(s.smoothStreamingSpeed) || 1)) * 10) / 10;
+    const streamSpeedValEl = el('span', { className: 'aglg-range-val' }, `${streamSpeedInit.toFixed(1)}x`);
+    const streamSpeedInput = el('input', {
+      type: 'range',
+      className: 'aglg-range',
+      min: '0.5',
+      max: '2',
+      step: '0.1',
+      value: String(streamSpeedInit),
+      'aria-label': '流式动画速度',
+      onInput: e => {
+        const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 1)) * 10) / 10;
+        streamSpeedValEl.textContent = `${val.toFixed(1)}x`;
+        setSmoothStreamingConfig({ smoothStreamingSpeed: val }, { commit: false });
+      },
+      onChange: e => {
+        const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 1)) * 10) / 10;
+        streamSpeedValEl.textContent = `${val.toFixed(1)}x`;
+        void setSmoothStreamingConfig({ smoothStreamingSpeed: val }, { commit: true });
+      }
+    });
+    controlSyncFns.push(() => {
+      const nextVal = Math.round(Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 1)) * 10) / 10;
+      if (document.activeElement !== streamSpeedInput) {
+        streamSpeedInput.value = String(nextVal);
+      }
+      streamSpeedValEl.textContent = `${nextVal.toFixed(1)}x`;
+    });
+
+    const streamGroupEl = el('div', { className: s.smoothStreamingEnabled ? '' : 'aglg-setting-group-disabled' },
+      el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, '流式风格'),
+        el('div', { className: 'aglg-setting-control' },
+          el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '流式风格' }, ...streamStyleButtons)
+        )
+      ),
+      el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, '动画速度'),
+        el('div', { className: 'aglg-setting-control' },
+          el('div', { className: 'aglg-range-wrap' }, streamSpeedInput, streamSpeedValEl)
+        )
+      )
+    );
+    controlSyncFns.push(() => {
+      streamGroupEl.className = state.settings.smoothStreamingEnabled ? '' : 'aglg-setting-group-disabled';
+    });
+
     const root = el('div', { className: 'aglg-settings-stack' },
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
@@ -1335,6 +1400,7 @@
             switchControl(() => state.settings.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
           )
         ),
+        streamGroupEl,
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '输入框胶囊'),
           el('div', { className: 'aglg-setting-control' },

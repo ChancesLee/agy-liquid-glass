@@ -1156,35 +1156,75 @@
     return 'working';
   }
 
-  function findRunningProjectInfo(label) {
-    if (!label) return null;
-    if (Object.prototype.hasOwnProperty.call(state.runningProjects, label)) {
-      return state.runningProjects[label];
+  function findProjectMapInfo(map, label) {
+    if (!map || !label) return null;
+    if (Object.prototype.hasOwnProperty.call(map, label)) {
+      return map[label];
     }
     const lower = label.toLowerCase();
-    for (const [key, val] of Object.entries(state.runningProjects)) {
+    for (const [key, val] of Object.entries(map)) {
       if (key.toLowerCase() === lower) return val;
     }
     return null;
+  }
+
+  function findRunningProjectInfo(label) {
+    return findProjectMapInfo(state.runningProjects, label);
+  }
+
+  function findUnreadProjectInfo(label) {
+    const source = state.hasHostUnreadProjects ? state.unreadProjects : state.localUnreadProjects;
+    return findProjectMapInfo(source, label);
   }
 
   globalThis.__aglgApplyRunningProjects = payload => {
     if (state.disposed) return;
     state.runningProjectsRpcUnsupported = false;
     state.receivedRunningProjectsPush = true;
-    const next = payload && typeof payload.projects === 'object' && payload.projects !== null
+    const prevRunning = state.runningProjects || {};
+    const nextRunning = payload && typeof payload.projects === 'object' && payload.projects !== null
       ? payload.projects
       : {};
-    const json = JSON.stringify(next);
-    if (json === state.runningProjectsJson) return;
-    state.runningProjects = next;
-    state.runningProjectsJson = json;
+    const nextRunningJson = JSON.stringify(nextRunning);
+    const runningChanged = nextRunningJson !== state.runningProjectsJson;
+
+    const hasHostUnread = Boolean(payload && typeof payload.unreadProjects === 'object' && payload.unreadProjects !== null);
+    let unreadChanged = false;
+    if (hasHostUnread) {
+      state.hasHostUnreadProjects = true;
+      const nextUnreadJson = JSON.stringify(payload.unreadProjects);
+      if (nextUnreadJson !== state.unreadProjectsJson) {
+        state.unreadProjects = payload.unreadProjects;
+        state.unreadProjectsJson = nextUnreadJson;
+        unreadChanged = true;
+      }
+    } else if (runningChanged) {
+      // Fallback for an un-restarted older sidecar: track running->finished transitions on collapsed folders
+      for (const [label, prevInfo] of Object.entries(prevRunning)) {
+        const prevCount = Number(prevInfo?.count) || 0;
+        if (prevCount <= 0) continue;
+        const nextInfo = findProjectMapInfo(nextRunning, label);
+        const nextCount = Number(nextInfo?.count) || 0;
+        const delta = prevCount - nextCount;
+        if (delta <= 0) continue;
+        const collapsedHeader = Array.from(document.querySelectorAll('button[data-testid="project-header"]'))
+          .find(b => !b.closest('.aglg-shell') && ((b.getAttribute('data-project-label') || b.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim().toLowerCase() === label.toLowerCase()));
+        if (collapsedHeader && collapsedHeader.getAttribute('aria-expanded') === 'false') {
+          const prevLocal = Number(findProjectMapInfo(state.localUnreadProjects, label)?.count) || 0;
+          state.localUnreadProjects[label] = { count: Math.max(prevLocal, delta) };
+          unreadChanged = true;
+        }
+      }
+    }
+
+    if (!runningChanged && !unreadChanged) return;
+    state.runningProjects = nextRunning;
+    state.runningProjectsJson = nextRunningJson;
     mountThinkingOrbs();
   };
 
   async function refreshRunningProjects() {
     if (!isPluginUiActive() || document.hidden || state.runningProjectsRpcUnsupported) return;
-    if (!state.settings.orbsEnabled || !state.settings.orbsSidebarEnabled) return;
     state.lastRunningProjectsFetchMs = Date.now();
     try {
       const res = await callHost('telemetry.runningProjects', {});
@@ -1192,6 +1232,40 @@
     } catch (err) {
       if (/Unknown RPC method/i.test(String(err?.message || ''))) {
         state.runningProjectsRpcUnsupported = true;
+      }
+    }
+  }
+
+  function syncExpandedProjectUnreadFromDom() {
+    if (state.hasHostUnreadProjects) return;
+    const scroller = document.querySelector('div.bg-sidebar [data-sidebar-scroll-container="true"]');
+    if (!scroller) return;
+    const observed = new Map();
+    let activeLabel = '';
+    let activeExpanded = false;
+    for (const node of scroller.querySelectorAll('button[data-testid="project-header"], [data-testid="conversation-row-sidebar"]')) {
+      if (node.closest('.aglg-shell')) continue;
+      if (node.matches('button[data-testid="project-header"]')) {
+        activeLabel = (node.getAttribute('data-project-label') || node.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim();
+        activeExpanded = node.getAttribute('aria-expanded') === 'true';
+        if (activeLabel && activeExpanded && !observed.has(activeLabel)) {
+          observed.set(activeLabel, 0);
+        }
+      } else if (activeExpanded && activeLabel) {
+        if (node.querySelector('[data-testid="status-unread-dot"]')) {
+          observed.set(activeLabel, (observed.get(activeLabel) || 0) + 1);
+        }
+      }
+    }
+    for (const [label, count] of observed.entries()) {
+      if (count > 0) {
+        state.localUnreadProjects[label] = { count };
+      } else {
+        for (const k of Object.keys(state.localUnreadProjects)) {
+          if (k.toLowerCase() === label.toLowerCase()) {
+            delete state.localUnreadProjects[k];
+          }
+        }
       }
     }
   }
@@ -1368,6 +1442,61 @@
         const handle = createOrbCanvas(targetState, 18);
         handle.canvas.__aglgOrbHandle = handle;
         slot.append(handle.canvas);
+        container.append(slot);
+      }
+    }
+
+    // Collapsed project folder Unread/Completed Dots
+    syncExpandedProjectUnreadFromDom();
+    for (const slot of document.querySelectorAll('[data-aglg-root="unread-project"]')) {
+      const container = slot.closest('[data-testid="project-header-container"]');
+      const btn = container?.querySelector('button[data-testid="project-header"]');
+      const label = (btn?.getAttribute('data-project-label') || btn?.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim();
+      const info = pluginActive && btn && btn.getAttribute('aria-expanded') === 'false' && !container?.dataset?.aglgProjectRunning
+        ? findUnreadProjectInfo(label)
+        : null;
+      if (!info || info.count <= 0) {
+        slot.remove();
+        if (container) delete container.dataset.aglgProjectUnread;
+      }
+    }
+
+    if (!pluginActive) {
+      for (const elNode of document.querySelectorAll('[data-aglg-project-unread]')) {
+        delete elNode.dataset.aglgProjectUnread;
+      }
+    } else {
+      for (const btn of document.querySelectorAll('button[data-testid="project-header"]')) {
+        if (btn.closest('.aglg-shell')) continue;
+        const container = btn.closest('[data-testid="project-header-container"]');
+        if (!container) continue;
+        const isCollapsed = btn.getAttribute('aria-expanded') === 'false';
+        const label = (btn.getAttribute('data-project-label') || btn.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim();
+        const unreadInfo = isCollapsed && !container.dataset.aglgProjectRunning ? findUnreadProjectInfo(label) : null;
+        if (!unreadInfo || unreadInfo.count <= 0) {
+          delete container.dataset.aglgProjectUnread;
+          continue;
+        }
+        container.dataset.aglgProjectUnread = unreadInfo.count > 1 ? 'multi' : '1';
+        let slot = container.querySelector(':scope > [data-aglg-root="unread-project"]');
+        if (slot) {
+          const countEl = slot.querySelector('.aglg-orb-project-count');
+          if (unreadInfo.count > 1) {
+            if (countEl) {
+              if (countEl.textContent !== String(unreadInfo.count)) countEl.textContent = String(unreadInfo.count);
+            } else {
+              slot.prepend(el('span', { className: 'aglg-orb-project-count' }, String(unreadInfo.count)));
+            }
+          } else {
+            countEl?.remove();
+          }
+          continue;
+        }
+        slot = el('span', { className: 'aglg-unread-project', 'data-aglg-root': 'unread-project', 'aria-hidden': 'true' });
+        if (unreadInfo.count > 1) {
+          slot.append(el('span', { className: 'aglg-orb-project-count' }, String(unreadInfo.count)));
+        }
+        slot.append(el('span', { className: 'aglg-unread-project-dot' }));
         container.append(slot);
       }
     }

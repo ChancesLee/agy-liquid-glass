@@ -10,6 +10,8 @@
   const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
+  const SMOOTH_STREAMING_CONFIG_STORAGE_KEY = 'aglg.smoothStreamingConfig';
+  const VALID_STREAM_STYLES = new Set(['editorial', 'curtain', 'liquid', 'fluid']);
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const USD_TO_CNY = 6.7;
@@ -116,6 +118,30 @@
     } catch {}
   }
 
+  function sanitizeSmoothStreamingConfig(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const num = Number(src.smoothStreamingSpeed);
+    const clamped = Number.isFinite(num) ? Math.min(2, Math.max(0.5, num)) : 1;
+    return {
+      smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'liquid',
+      smoothStreamingSpeed: Math.round(clamped * 10) / 10
+    };
+  }
+
+  function readStoredSmoothStreamingConfig() {
+    try {
+      return sanitizeSmoothStreamingConfig(JSON.parse(localStorage.getItem(SMOOTH_STREAMING_CONFIG_STORAGE_KEY) || 'null'));
+    } catch {
+      return sanitizeSmoothStreamingConfig(null);
+    }
+  }
+
+  function writeStoredSmoothStreamingConfig(s) {
+    try {
+      localStorage.setItem(SMOOTH_STREAMING_CONFIG_STORAGE_KEY, JSON.stringify(sanitizeSmoothStreamingConfig(s)));
+    } catch {}
+  }
+
   function readStoredLocalizeHostUi() {
     try {
       const v = localStorage.getItem(I18N_STORAGE_KEY);
@@ -148,6 +174,7 @@
 
   const storedOrbs = readStoredOrbsSettings();
   const storedGlassOptics = readStoredGlassOptics();
+  const storedSmoothStreamingConfig = readStoredSmoothStreamingConfig();
 
   const state = {
     disposed: false,
@@ -157,6 +184,8 @@
       glassThemeEnabled: true,
       layoutRefinementEnabled: readStoredLayoutRefinement(),
       smoothStreamingEnabled: readStoredSmoothStreaming(),
+      smoothStreamingStyle: storedSmoothStreamingConfig.smoothStreamingStyle,
+      smoothStreamingSpeed: storedSmoothStreamingConfig.smoothStreamingSpeed,
       localizeHostUi: readStoredLocalizeHostUi(),
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
@@ -232,6 +261,10 @@
     lastKnownAccount: '',
     runningProjects: {},
     runningProjectsJson: '{}',
+    unreadProjects: {},
+    unreadProjectsJson: '{}',
+    hasHostUnreadProjects: false,
+    localUnreadProjects: {},
     lastRunningProjectsFetchMs: 0,
     receivedRunningProjectsPush: false,
     runningProjectsRpcUnsupported: false,
