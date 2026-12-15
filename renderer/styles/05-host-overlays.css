@@ -19,8 +19,38 @@ html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.agl
 }
 
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog) {
-  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(185%) contrast(1.03) !important;
-  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(185%) contrast(1.03) !important;
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(122%) brightness(1.05) !important;
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(122%) brightness(1.05) !important;
+}
+
+:is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog):not(.fixed):not(.absolute) {
+  position: relative !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-specular="on"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog):hover {
+  background: radial-gradient(240px circle at var(--aglg-mx, 50%) var(--aglg-my, 18%), rgb(255 255 255 / 28%), transparent 68%), var(--studio-dialog-light), var(--studio-dialog-bg) !important;
+}
+
+@supports (mask-composite: exclude) {
+  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1px;
+    opacity: 0.42;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    -webkit-mask-composite: xor;
+    background: var(--studio-glass-rim);
+  }
+
+  html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog)::after {
+    opacity: 0.9;
+  }
 }
 
 body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
@@ -109,8 +139,8 @@ html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role
 }
 
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
-  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
-  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(122%) brightness(1.05);
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(122%) brightness(1.05);
 }
 
 html[data-aglg-color-mode="white"][data-aglg-specular="on"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu)):hover::before {
@@ -275,6 +305,10 @@ html[data-aglg-color-mode="white"] .fixed.inset-0:has(:is(.agy-dialog, [role="di
   background: rgb(15 23 42 / 16%);
 }
 
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+  background: rgb(15 23 42 / 6%);
+}
+
 body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover))) > * {
   position: relative;
   z-index: 1;
@@ -309,11 +343,17 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is
 }
 
 html[data-aglg-color-mode="white"] .agy-dialog .bg-sidebar {
-  background: rgb(244 245 248 / 62%) !important;
+  background: rgb(246 248 252 / 58%) !important;
 }
 
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .agy-dialog .bg-sidebar {
-  background: rgb(244 245 248 / 26%) !important;
+  background: linear-gradient(
+    168deg,
+    rgb(255 255 255 / 54%) 0%,
+    rgb(255 255 255 / 34%) 55%,
+    rgb(255 255 255 / 46%) 100%
+  ) !important;
+  border-right: 1px solid rgb(15 23 42 / 8%) !important;
 }
 
 body[data-agy-theme] .agy-dialog .bg-sidebar .bg-sidebar {
@@ -340,6 +380,22 @@ body[data-agy-theme] .agy-dialog .bg-sidebar :is(button, a):not(.aglg-theme-seg-
   box-shadow: var(--studio-card-edge) !important;
 }
 
+html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog .bg-sidebar :is(button, a):not(.aglg-theme-seg-btn):is([aria-current="page"], [data-active="true"], .bg-background, .bg-sidebar-accent) {
+  background: rgb(255 255 255 / 78%) !important;
+  color: var(--studio-ink) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 9%),
+    0 1px 3px rgb(15 23 42 / 6%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .agy-dialog .bg-sidebar :is(button, a):not(.aglg-theme-seg-btn):is([aria-current="page"], [data-active="true"], .bg-background, .bg-sidebar-accent) {
+  background: rgb(255 255 255 / 82%) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 8%),
+    inset 0 1px 0 #FFFFFF,
+    0 1px 3px rgb(15 23 42 / 5%) !important;
+}
+
 body[data-agy-theme] .agy-dialog :is(div, section, main, aside).bg-background {
   background: transparent !important;
 }
@@ -357,10 +413,40 @@ body[data-agy-theme] .agy-dialog .bg-card {
   border-color: transparent !important;
 }
 
+html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog .bg-card {
+  background: rgb(255 255 255 / 44%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(92 118 156 / 16%),
+    inset 0 1px 0 rgb(255 255 255 / 88%),
+    0 2px 10px rgb(30 52 86 / 4%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .agy-dialog .bg-card {
+  background: rgb(255 255 255 / 46%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(15 23 42 / 8%),
+    inset 0 1px 0 rgb(255 255 255 / 88%),
+    0 2px 8px rgb(15 23 42 / 4%) !important;
+}
+
 body[data-agy-theme] .agy-dialog :is(.bg-secondary, .bg-muted):not(.bg-card):not(button):not([role="button"]) {
   background: var(--studio-field-bg) !important;
   box-shadow: inset 0 0 0 0.5px var(--studio-line-faint) !important;
   border-color: transparent !important;
+}
+
+html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog :is(.bg-secondary, .bg-muted):not(.bg-card):not(button):not([role="button"]) {
+  background: rgb(255 255 255 / 46%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(15 23 42 / 9%),
+    inset 0 1px 0 rgb(255 255 255 / 82%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .agy-dialog :is(.bg-secondary, .bg-muted):not(.bg-card):not(button):not([role="button"]) {
+  background: rgb(255 255 255 / 48%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(15 23 42 / 8%),
+    inset 0 1px 0 rgb(255 255 255 / 84%) !important;
 }
 
 body[data-agy-theme] .agy-dialog button:is(.bg-secondary, .bg-muted, .bg-card),
@@ -374,6 +460,28 @@ body[data-agy-theme] .agy-dialog [role="button"]:is(.bg-secondary, .bg-muted, .b
 body[data-agy-theme] .agy-dialog button:is(.bg-secondary, .bg-muted, .bg-card):hover,
 body[data-agy-theme] .agy-dialog [role="button"]:is(.bg-secondary, .bg-muted, .bg-card):hover {
   background: var(--studio-surface-3) !important;
+}
+
+html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card) {
+  background: rgb(255 255 255 / 66%) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 11%),
+    inset 0 1px 0 rgb(255 255 255 / 92%) !important;
+}
+
+html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card):hover {
+  background: rgb(255 255 255 / 90%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card) {
+  background: rgb(255 255 255 / 66%) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 9%),
+    inset 0 1px 0 #FFFFFF !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card):hover {
+  background: rgb(255 255 255 / 86%) !important;
 }
 
 body[data-agy-theme] .agy-overlay:has(> [role="menu"]),

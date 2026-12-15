@@ -46,6 +46,7 @@
   .surface-composer-card::after,
   [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
   .aglg-send-flight-bg::after,
+  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog)::after,
   html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after,
   html[data-aglg-color-mode="white"] .aglg-popover::after,
   html[data-aglg-color-mode="white"] .aglg-file-menu::after,
