@@ -45,31 +45,127 @@
     btn.title = isDark ? '点击切换为日间暖石玻璃' : '点击切换为夜间深炭玻璃';
   }
 
+  function hasActiveWidgetStyles() {
+    const style = document.getElementById(WIDGET_STYLE_ID);
+    return Boolean(style && style.textContent && style.textContent.trim().length > 0);
+  }
+
+  function isPluginUiActive() {
+    return Boolean(!state.disposed && state.settings.enabled && hasActiveWidgetStyles());
+  }
+
+  function teardownMountedUi() {
+    if (typeof closePopover === 'function') closePopover(true);
+    if (typeof closeDropdown === 'function') closeDropdown(true);
+    if (typeof closeFileMenu === 'function') closeFileMenu(true);
+    if (typeof closeFallbackDrawer === 'function') closeFallbackDrawer(true);
+    if (typeof closeDashboard === 'function') closeDashboard(true);
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    state.toastEl?.remove();
+    state.toastEl = null;
+
+    for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
+    for (const node of document.querySelectorAll('[data-aglg-mounted]')) delete node.dataset.aglgMounted;
+
+    for (const node of document.querySelectorAll('[data-aglg-root="sidebar-nav"]')) node.remove();
+    state.navBtnEl = null;
+
+    if (typeof sidebarResizeObserver !== 'undefined' && sidebarResizeObserver) {
+      sidebarResizeObserver.disconnect();
+      sidebarResizeObserver = null;
+      observedSidebarEl = null;
+    }
+    if (typeof sidebarScrollCleanup === 'function') {
+      sidebarScrollCleanup();
+      sidebarScrollCleanup = null;
+      observedSidebarScroller = null;
+    }
+    for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
+      delete scroller.dataset.aglgScrolled;
+    }
+
+    for (const slot of document.querySelectorAll('[data-aglg-root="orb-chat"], [data-aglg-root="orb-sidebar"], [data-aglg-root="orb-project"], [data-aglg-root="orb-step"]')) {
+      for (const canvas of slot.querySelectorAll('canvas')) {
+        canvas.__aglgOrbHandle?.destroy?.();
+      }
+      slot.remove();
+    }
+    if (typeof orbRaf !== 'undefined' && orbRaf) {
+      cancelAnimationFrame(orbRaf);
+      orbRaf = 0;
+    }
+    if (typeof orbScratchPool !== 'undefined') orbScratchPool.clear();
+    for (const host of document.querySelectorAll('[data-aglg-orb-replaced]')) delete host.dataset.aglgOrbReplaced;
+    for (const host of document.querySelectorAll('[data-aglg-orb-hidden]')) delete host.dataset.aglgOrbHidden;
+    for (const host of document.querySelectorAll('[data-aglg-step-orb]')) delete host.dataset.aglgStepOrb;
+    for (const host of document.querySelectorAll('[data-aglg-project-running]')) delete host.dataset.aglgProjectRunning;
+
+    if (typeof disposeSmoothStreaming === 'function') disposeSmoothStreaming();
+
+    if (typeof caretEntries !== 'undefined') {
+      for (const entry of caretEntries.values()) entry.cleanup?.();
+      caretEntries.clear();
+    }
+
+    if (typeof cleanupSettingsEnhancements === 'function') cleanupSettingsEnhancements();
+
+    for (const node of document.querySelectorAll('[data-aglg-root="office-preview"]')) node.remove();
+    for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) delete node.dataset.aglgPreviewReplaced;
+    for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) delete node.dataset.aglgFileClickable;
+
+    state.pendingSends = [];
+    state.trackedQueuedItems = [];
+    state.lastInteractedQueueCard = null;
+    state.lastQueueActionTs = 0;
+    state.lastFocusedComposer = null;
+    state.activeSendFlight?.finish?.(false);
+    state.activeSendFlight = null;
+    if (typeof clearStaleFlyingAttrs === 'function') clearStaleFlyingAttrs();
+
+    globalThis.__aglgI18n?.setEnabled?.(false);
+
+    delete document.documentElement.dataset.aglgGlass;
+    delete document.documentElement.dataset.aglgLayout;
+    delete document.documentElement.dataset.aglgSmoothStream;
+    delete document.documentElement.dataset.aglgColorMode;
+    delete document.documentElement.dataset.aglgDashboard;
+    delete document.documentElement.dataset.aglgOrbsChat;
+    delete document.documentElement.dataset.aglgOrbsSidebar;
+    document.documentElement.style.removeProperty('--aglg-glass-scale');
+  }
+
   function syncStyleTags() {
     if (state.disposed) return;
     const raw = String(state.lastRawCss || '');
     const splitIdx = raw.indexOf(WIDGET_SPLIT_MARKER);
     const hostCss = splitIdx >= 0 ? raw.slice(0, splitIdx) : raw;
     const widgetsCss = splitIdx >= 0 ? raw.slice(splitIdx) : '';
+    const hasWidgetsCss = Boolean(splitIdx >= 0 && widgetsCss.slice(WIDGET_SPLIT_MARKER.length).trim());
 
     const pluginEnabled = Boolean(state.settings.enabled);
-    const glassOn = Boolean(pluginEnabled && state.settings.glassThemeEnabled && hostCss.trim());
-    const layoutOn = Boolean(pluginEnabled && state.settings.layoutRefinementEnabled);
-    const smoothStreamOn = Boolean(pluginEnabled && state.settings.smoothStreamingEnabled);
+    const active = Boolean(pluginEnabled && hasWidgetsCss);
+    const glassOn = Boolean(active && state.settings.glassThemeEnabled && hostCss.trim());
+    const layoutOn = Boolean(active && state.settings.layoutRefinementEnabled);
+    const smoothStreamOn = Boolean(active && state.settings.smoothStreamingEnabled);
 
     upsertStyleTag(STYLE_ID, hostCss, glassOn);
-    upsertStyleTag(WIDGET_STYLE_ID, widgetsCss, Boolean(pluginEnabled && widgetsCss.trim()));
+    upsertStyleTag(WIDGET_STYLE_ID, widgetsCss, active);
+
+    if (!active) {
+      teardownMountedUi();
+      return;
+    }
+
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
     document.documentElement.dataset.aglgColorMode = resolveColorMode();
 
-    if (pluginEnabled) {
-      const scale = Math.max(0.5, Math.min(1.3, (Number(state.settings.backdropIntensity) || 100) / 100));
-      document.documentElement.style.setProperty('--aglg-glass-scale', String(scale));
-    } else {
-      document.documentElement.style.removeProperty('--aglg-glass-scale');
-    }
+    const scale = Math.max(0.5, Math.min(1.3, (Number(state.settings.backdropIntensity) || 100) / 100));
+    document.documentElement.style.setProperty('--aglg-glass-scale', String(scale));
     syncThemeQuickButton();
     if (typeof refreshAllOrbThemes === 'function') refreshAllOrbThemes();
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
@@ -101,7 +197,7 @@
 
   function syncI18nState() {
     if (state.disposed) return;
-    const want = Boolean(state.settings.enabled && state.settings.localizeHostUi);
+    const want = Boolean(isPluginUiActive() && state.settings.localizeHostUi);
     globalThis.__aglgI18n?.setEnabled?.(want);
   }
 
@@ -152,6 +248,8 @@
 
   globalThis.__aglgApplyCss = (css, themeEnabled = true, intensity = 100) => {
     if (state.disposed) return;
+    state.lastHeartbeatTs = Date.now();
+    state.missedHeartbeats = 0;
     state.lastRawCss = String(css || '');
     if (state.settings.enabled) {
       state.settings.glassThemeEnabled = Boolean(themeEnabled);
@@ -179,6 +277,8 @@
 
   globalThis.__aglgApplySettings = nextSettings => {
     if (state.disposed || !nextSettings) return;
+    state.lastHeartbeatTs = Date.now();
+    state.missedHeartbeats = 0;
     const prevSettings = state.settings;
     const prevThemeMode = prevSettings.themeMode;
     const prevLayoutRefinement = prevSettings.layoutRefinementEnabled;

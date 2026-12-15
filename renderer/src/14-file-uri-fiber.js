@@ -390,7 +390,12 @@
   }
 
   function mountAttachmentClickability() {
-    if (!state.settings.enabled) return;
+    if (!isPluginUiActive()) {
+      for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) {
+        delete node.dataset.aglgFileClickable;
+      }
+      return;
+    }
     for (const chip of document.querySelectorAll('[data-testid="user-message-bubble"] [data-no-scroll-jump]:not(button)')) {
       if (chip.dataset.aglgFileClickable === '1' || chip.dataset.aglgFileClickable === '0') continue;
       const info = readFiberFileInfo(chip);

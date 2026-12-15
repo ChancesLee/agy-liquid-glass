@@ -1180,8 +1180,8 @@
   };
 
   async function refreshRunningProjects() {
-    if (state.disposed || document.hidden || state.runningProjectsRpcUnsupported) return;
-    if (!state.settings.enabled || !state.settings.orbsEnabled || !state.settings.orbsSidebarEnabled) return;
+    if (!isPluginUiActive() || document.hidden || state.runningProjectsRpcUnsupported) return;
+    if (!state.settings.orbsEnabled || !state.settings.orbsSidebarEnabled) return;
     state.lastRunningProjectsFetchMs = Date.now();
     try {
       const res = await callHost('telemetry.runningProjects', {});
@@ -1207,12 +1207,18 @@
     }
     if (node.classList?.contains('google-symbols')) return true;
     if (node.matches?.('[data-testid="status-loading-spinner"], [data-testid="status-task-running"]')) return true;
+    if ((node.tagName === 'SPAN' || node.tagName === 'DIV')
+      && !(node.textContent || '').trim()
+      && node.querySelector?.('svg, img, .google-symbols, [data-testid="status-loading-spinner"], [data-testid="status-task-running"], [data-agent-state-dot]')) {
+      return true;
+    }
     return false;
   }
 
   function mountThinkingOrbs() {
-    const allowChat = Boolean(state.settings.enabled && state.settings.orbsEnabled && state.settings.orbsChatEnabled);
-    const allowSidebar = Boolean(state.settings.enabled && state.settings.orbsEnabled && state.settings.orbsSidebarEnabled);
+    const pluginActive = isPluginUiActive();
+    const allowChat = Boolean(pluginActive && state.settings.orbsEnabled && state.settings.orbsChatEnabled);
+    const allowSidebar = Boolean(pluginActive && state.settings.orbsEnabled && state.settings.orbsSidebarEnabled);
     document.documentElement.dataset.aglgOrbsChat = allowChat ? 'on' : 'off';
     document.documentElement.dataset.aglgOrbsSidebar = allowSidebar ? 'on' : 'off';
 
@@ -1243,19 +1249,21 @@
           ? inferOrbStateFromText(shimmerEl.textContent, shimmerEl)
           : state.settings.orbsMode;
         const prev = shimmerEl.previousElementSibling;
+        const hideLeadingNativeIcons = startNode => {
+          let sib = startNode;
+          for (let step = 0; sib && step < 2; step += 1, sib = sib.previousElementSibling) {
+            if (isNativeLeadingOrbIcon(sib)) {
+              sib.dataset.aglgOrbHidden = '1';
+              hiddenNativeIcons.add(sib);
+            }
+          }
+        };
         if (prev?.dataset?.aglgRoot === 'orb-chat') {
           prev.firstElementChild?.__aglgOrbHandle?.setState?.(targetState);
-          const leading = prev.previousElementSibling;
-          if (isNativeLeadingOrbIcon(leading)) {
-            leading.dataset.aglgOrbHidden = '1';
-            hiddenNativeIcons.add(leading);
-          }
+          hideLeadingNativeIcons(prev.previousElementSibling);
           continue;
         }
-        if (isNativeLeadingOrbIcon(prev)) {
-          prev.dataset.aglgOrbHidden = '1';
-          hiddenNativeIcons.add(prev);
-        }
+        hideLeadingNativeIcons(prev);
         const slot = el('span', { className: 'aglg-orb-slot aglg-orb-chat', 'data-aglg-root': 'orb-chat', 'aria-hidden': 'true' });
         const handle = createOrbCanvas(targetState, 20);
         handle.canvas.__aglgOrbHandle = handle;
@@ -1271,7 +1279,8 @@
     }
 
     const isSuppressedSpinner = elNode => elNode.dataset?.aglgOrbHidden === '1'
-      || (allowChat && Boolean(elNode.closest?.('li[data-testid="step-plan-item"] > span:first-child')));
+      || Boolean(elNode.closest?.('li[data-testid="step-plan-item"]'))
+      || (!allowChat && Boolean(elNode.closest?.('[data-main-content-body="true"]')));
 
     // Sidebar status spinners (hide host SVG via CSS attribute rather than mutating React nodes)
     for (const host of document.querySelectorAll('[data-aglg-orb-replaced="1"]')) {
@@ -1296,7 +1305,7 @@
           continue;
         }
         const slot = el('span', { className: 'aglg-orb-slot aglg-orb-sidebar', 'data-aglg-root': 'orb-sidebar', 'aria-hidden': 'true' });
-        const handle = createOrbCanvas(targetState, 20);
+        const handle = createOrbCanvas(targetState, 18);
         handle.canvas.__aglgOrbHandle = handle;
         slot.append(handle.canvas);
         spinner.append(slot);
@@ -1353,7 +1362,7 @@
         if (info.count > 1) {
           slot.append(el('span', { className: 'aglg-orb-project-count' }, String(info.count)));
         }
-        const handle = createOrbCanvas(targetState, 20);
+        const handle = createOrbCanvas(targetState, 18);
         handle.canvas.__aglgOrbHandle = handle;
         slot.append(handle.canvas);
         container.append(slot);

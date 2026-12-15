@@ -195,7 +195,7 @@
   }
 
   function mountSettingsEnhancements() {
-    if (state.disposed || !state.settings.enabled || !state.settings.layoutRefinementEnabled) {
+    if (!isPluginUiActive() || !state.settings.layoutRefinementEnabled) {
       cleanupSettingsEnhancements();
       return;
     }

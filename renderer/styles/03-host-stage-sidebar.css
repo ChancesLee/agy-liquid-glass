@@ -97,12 +97,6 @@ html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-side-
   background-image: none !important;
 }
 
-/* Clean two-sided alpha mask on main conversation scroller */
-[data-main-content-body="true"] .overflow-y-auto.md-table-bleed {
-  mask-image: linear-gradient(to bottom, transparent 0px, #000 22px, #000 calc(100% - 22px), transparent 100%) !important;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 22px, #000 calc(100% - 22px), transparent 100%) !important;
-}
-
 /* Frosted Liquid Glass sidebar & aux panes (keep backdrop-filter off div.bg-sidebar so fixed context menus stay aligned) */
 div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar),
 [data-sidebar="sidebar"],
@@ -146,6 +140,11 @@ body[data-agy-theme] .agy-sidebar-row:has(.agy-row-actions :is([aria-expanded="t
 
 body[data-agy-theme] .agy-sidebar-row:has(.agy-row-actions :is([aria-expanded="true"], [data-state="open"])) .agy-row-status {
   opacity: 0 !important;
+}
+
+body[data-agy-theme] .agy-sidebar-row {
+  border: 0 !important;
+  box-sizing: border-box !important;
 }
 
 body[data-agy-theme] .agy-sidebar-row:not(.bg-background):not([aria-current="page"]):not([data-selected="true"]):hover {

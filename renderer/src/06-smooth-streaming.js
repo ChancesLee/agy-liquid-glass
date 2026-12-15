@@ -34,6 +34,14 @@
   let sidebarScrollCleanup = null;
 
   function mountSidebarScrollState() {
+    if (!isPluginUiActive()) {
+      if (sidebarScrollCleanup) {
+        sidebarScrollCleanup();
+        sidebarScrollCleanup = null;
+        observedSidebarScroller = null;
+      }
+      return;
+    }
     const scroller = document.querySelector('div.bg-sidebar [data-sidebar-scroll-container="true"]');
     if (!scroller) {
       if (sidebarScrollCleanup) {
@@ -79,6 +87,7 @@
   ].join(', ');
   const STREAM_SKIP_MUTATION_SELECTOR = '[data-aglg-root], [data-testid="tool-group-elapsed"], .shimmer-text-content, [data-slot], svg';
   const STREAM_STEP_BLOCK_TAGS = new Set(['DIV', 'LI', 'SECTION', 'ARTICLE', 'OL', 'UL']);
+  const STREAM_INLINE_TOKEN_TAGS = new Set(['SPAN', 'CODE', 'A', 'STRONG', 'EM', 'B', 'I', 'DEL', 'S']);
   const STREAM_FADE_TAGS = new Set([
     'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
     'BLOCKQUOTE', 'PRE', 'TR', 'HR', 'DT', 'DD', 'TABLE', 'FIGCAPTION'
@@ -93,6 +102,8 @@
     followLocked: false,
     targetScrollTop: 0,
     userScrollUntil: 0,
+    lastUserScrollTs: 0,
+    lastObservedTop: 0,
     pointerDown: false,
     bootstrappedAt: performance.now(),
     lastGeneratingTs: 0,
@@ -113,6 +124,10 @@
     nativeSet: null
   };
 
+  function isUserActivelyScrolling() {
+    return (performance.now() - smoothStream.lastUserScrollTs) < 280;
+  }
+
   function isInsideResponseMarkdown(node) {
     const elNode = node?.nodeType === 1 ? node : node?.parentElement;
     return Boolean(elNode?.closest?.(RESPONSE_MD_SELECTOR));
@@ -125,8 +140,7 @@
 
   function isSmoothStreamingActive() {
     return Boolean(
-      !state.disposed
-      && state.settings.enabled
+      isPluginUiActive()
       && state.settings.smoothStreamingEnabled
       && !isReducedMotion()
     );
@@ -270,6 +284,7 @@
     smoothStream.nativeGet = nativeGet;
     smoothStream.nativeSet = nativeSet;
     smoothStream.scroller = scroller;
+    smoothStream.lastObservedTop = getCurrentScrollerTop(scroller);
 
     const hadOwnScrollTop = Object.prototype.hasOwnProperty.call(scroller, 'scrollTop');
     const prevOwnScrollTopDesc = hadOwnScrollTop ? Object.getOwnPropertyDescriptor(scroller, 'scrollTop') : null;
@@ -327,37 +342,60 @@
     };
 
     const syncFollowReleaseAtBottom = () => {
-      if (smoothStream.pointerDown) return;
+      if (smoothStream.pointerDown || !isHostGeneratingNow()) return;
       const dist = scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight;
-      if (dist <= 36) {
+      if (dist <= 16) {
         smoothStream.userScrollUntil = 0;
       }
     };
 
     const onWheel = e => {
+      const now = performance.now();
+      smoothStream.lastUserScrollTs = now;
       if (e.deltaY < 0) {
-        smoothStream.userScrollUntil = performance.now() + 400;
+        smoothStream.userScrollUntil = now + 1200;
         stopSmoothScrollRaf(true);
       } else if (e.deltaY > 0) {
         syncFollowReleaseAtBottom();
       }
     };
 
+    const onScroll = () => {
+      const cur = getCurrentScrollerTop(scroller);
+      if (smoothStream.internalWrite) {
+        smoothStream.lastObservedTop = cur;
+        return;
+      }
+      const now = performance.now();
+      smoothStream.lastUserScrollTs = now;
+      if (smoothStream.followLocked && cur < smoothStream.lastObservedTop - 2) {
+        smoothStream.userScrollUntil = now + 1200;
+        stopSmoothScrollRaf(true);
+      }
+      smoothStream.lastObservedTop = cur;
+    };
+
     const onTouchStart = () => {
+      const now = performance.now();
       smoothStream.pointerDown = true;
-      smoothStream.userScrollUntil = performance.now() + 400;
+      smoothStream.lastUserScrollTs = now;
+      smoothStream.userScrollUntil = now + 1200;
       stopSmoothScrollRaf(true);
     };
 
     const onTouchMove = () => {
-      smoothStream.userScrollUntil = performance.now() + 400;
+      const now = performance.now();
+      smoothStream.lastUserScrollTs = now;
+      smoothStream.userScrollUntil = now + 1200;
       stopSmoothScrollRaf(true);
     };
 
     const onPointerDown = e => {
       smoothStream.pointerDown = true;
       if (e.offsetX >= scroller.clientWidth - 18) {
-        smoothStream.userScrollUntil = performance.now() + 400;
+        const now = performance.now();
+        smoothStream.lastUserScrollTs = now;
+        smoothStream.userScrollUntil = now + 1200;
         stopSmoothScrollRaf(true);
       }
     };
@@ -372,7 +410,9 @@
       const target = e.target;
       if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
       if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
-        smoothStream.userScrollUntil = performance.now() + 400;
+        const now = performance.now();
+        smoothStream.lastUserScrollTs = now;
+        smoothStream.userScrollUntil = now + 1200;
         stopSmoothScrollRaf(true);
       }
     };
@@ -386,6 +426,7 @@
     };
 
     scroller.addEventListener('wheel', onWheel, { passive: true });
+    scroller.addEventListener('scroll', onScroll, { passive: true });
     scroller.addEventListener('touchstart', onTouchStart, { passive: true });
     scroller.addEventListener('touchmove', onTouchMove, { passive: true });
     scroller.addEventListener('pointerdown', onPointerDown, { passive: true });
@@ -419,6 +460,7 @@
 
     smoothStream.cleanupScroller = () => {
       scroller.removeEventListener('wheel', onWheel);
+      scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('touchstart', onTouchStart);
       scroller.removeEventListener('touchmove', onTouchMove);
       scroller.removeEventListener('pointerdown', onPointerDown);
@@ -699,20 +741,18 @@
     }
 
     const generatingNow = isHostGeneratingNow();
-    const scroller = smoothStream.scroller;
-    const nearBottom = !scroller
-      || (scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight) <= Math.max(360, scroller.clientHeight * 1.4);
-    if (!generatingNow && !nearBottom) {
+    if (!generatingNow) {
+      return;
+    }
+    if (!smoothStream.followLocked && (now - smoothStream.lastUserScrollTs) < 400) {
       return;
     }
 
-    if (generatingNow) {
-      for (const rec of records) {
-        if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
-        for (const removed of rec.removedNodes || []) {
-          if (removed.nodeType !== 1 || removed.hasAttribute?.('data-aglg-root')) continue;
-          spawnStreamFadeOutGhost(removed);
-        }
+    for (const rec of records) {
+      if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
+      for (const removed of rec.removedNodes || []) {
+        if (removed.nodeType !== 1 || removed.hasAttribute?.('data-aglg-root')) continue;
+        spawnStreamFadeOutGhost(removed);
       }
     }
 
@@ -891,24 +931,28 @@
     }
 
     const generatingNow = isHostGeneratingNow();
-    const scroller = smoothStream.scroller;
-    const nearBottom = !scroller
-      || (scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight) <= Math.max(360, scroller.clientHeight * 1.4);
-    if (!generatingNow && !nearBottom) {
+    if (!generatingNow) {
+      return;
+    }
+    if (!smoothStream.followLocked && (now - smoothStream.lastUserScrollTs) < 400) {
       return;
     }
 
     const newSpans = [];
     const spanSeen = new Set();
-    const considerSpan = span => {
-      if (!span || span.nodeType !== 1 || span.tagName !== 'SPAN' || span.childElementCount > 0) return;
-      if (spanSeen.has(span) || smoothStream.pacedSpans.has(span) || span.closest?.('[data-aglg-root]')) return;
-      const anim = span.style?.animation || '';
-      const animName = span.style?.animationName || '';
+    const considerToken = elNode => {
+      if (!elNode || elNode.nodeType !== 1 || !STREAM_INLINE_TOKEN_TAGS.has(elNode.tagName)) return;
+      if (spanSeen.has(elNode) || smoothStream.pacedSpans.has(elNode) || elNode.closest?.('[data-aglg-root], pre')) return;
+      for (let p = elNode.parentElement; p; p = p.parentElement) {
+        if (spanSeen.has(p) || smoothStream.pacedSpans.has(p)) return;
+        if (p.matches?.(RESPONSE_MD_SELECTOR)) break;
+      }
+      const anim = elNode.style?.animation || '';
+      const animName = elNode.style?.animationName || '';
       if (!anim.includes('fade-in') && animName !== 'fade-in') return;
-      if (!span.closest?.(RESPONSE_MD_SELECTOR)) return;
-      spanSeen.add(span);
-      newSpans.push(span);
+      if (!elNode.closest?.(RESPONSE_MD_SELECTOR)) return;
+      spanSeen.add(elNode);
+      newSpans.push(elNode);
     };
 
     const rawCandidates = [];
@@ -927,7 +971,7 @@
       }
     };
 
-    // Single pass: collect both Path A spans and Path B block candidates before mutating any inline styles
+    // Single pass: collect both Path A tokens and Path B block candidates before mutating any inline styles
     for (const rec of records) {
       const targetMd = rec.target?.nodeType === 1
         ? rec.target.closest?.(RESPONSE_MD_SELECTOR)
@@ -936,9 +980,9 @@
 
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
-        if (node.tagName === 'SPAN') considerSpan(node);
+        if (STREAM_INLINE_TOKEN_TAGS.has(node.tagName)) considerToken(node);
         if (node.querySelectorAll) {
-          for (const sp of node.querySelectorAll('span')) considerSpan(sp);
+          for (const tok of node.querySelectorAll('span, code, a, strong, em, b, i, del, s')) considerToken(tok);
         }
         if (node.matches?.(RESPONSE_MD_SELECTOR)) {
           collectRootBlocks(node);
@@ -997,7 +1041,7 @@
         smoothStream.pacedSpans.add(sp);
         const revealAt = smoothStream.wordHorizon + i * stepMs;
         const delayMs = Math.max(0, Math.round(revealAt - now));
-        sp.style.animation = `aglg-stream-token 220ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both`;
+        sp.style.animation = `aglg-stream-token 260ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both`;
       }
       smoothStream.wordHorizon = Math.min(now + 520, smoothStream.wordHorizon + newSpans.length * stepMs);
     }

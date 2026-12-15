@@ -1509,8 +1509,9 @@
   }
 
   function mountSidebarEntry() {
-    if (!state.settings.enabled) {
-      document.querySelector('[data-aglg-root="sidebar-nav"]')?.remove();
+    if (!isPluginUiActive()) {
+      closeDashboard(true);
+      for (const node of document.querySelectorAll('[data-aglg-root="sidebar-nav"]')) node.remove();
       state.navBtnEl = null;
       return;
     }

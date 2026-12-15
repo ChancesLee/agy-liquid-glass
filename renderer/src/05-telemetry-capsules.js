@@ -19,12 +19,16 @@
     const offset = c * (1 - pct / 100);
     return svgEl(
       'svg',
-      { viewBox: '0 0 16 16', class: 'aglg-ring-svg', 'aria-hidden': 'true' },
-      svgEl('circle', { cx: '8', cy: '8', r: String(r), class: 'aglg-ring-track' }),
+      { viewBox: '0 0 16 16', width: '15', height: '15', class: 'aglg-ring-svg', 'aria-hidden': 'true' },
+      svgEl('circle', { cx: '8', cy: '8', r: String(r), fill: 'none', stroke: 'rgba(128,128,128,0.28)', 'stroke-width': '2.4', class: 'aglg-ring-track' }),
       svgEl('circle', {
         cx: '8',
         cy: '8',
         r: String(r),
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2.4',
+        'stroke-linecap': 'round',
         class: 'aglg-ring-fill',
         'stroke-dasharray': c.toFixed(2),
         'stroke-dashoffset': offset.toFixed(2)
@@ -35,7 +39,7 @@
   function buildSpeedSvg() {
     return svgEl(
       'svg',
-      { viewBox: '0 0 16 16', class: 'aglg-speed-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'aria-hidden': 'true' },
+      { viewBox: '0 0 16 16', width: '15', height: '15', class: 'aglg-speed-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'aria-hidden': 'true' },
       svgEl('path', { d: 'M3.2 11.5a5.5 5.5 0 1 1 9.6 0' }),
       svgEl('path', { d: 'M8 8.5l2.6-2.8' }),
       svgEl('circle', { cx: '8', cy: '9.2', r: '0.9', fill: 'currentColor', stroke: 'none' })
@@ -341,8 +345,10 @@
   }
 
   function mountComposerCapsules() {
-    if (!state.settings.enabled || (!state.settings.showContextRing && !state.settings.showSpeedStats)) {
+    if (!isPluginUiActive() || (!state.settings.showContextRing && !state.settings.showSpeedStats)) {
+      closePopover(true);
       for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
+      for (const node of document.querySelectorAll('[data-aglg-mounted]')) delete node.dataset.aglgMounted;
       return;
     }
 

@@ -462,7 +462,12 @@
   }
 
   function mountSidePanelFilePreviews() {
-    if (state.disposed || !state.settings.enabled) return;
+    if (!isPluginUiActive()) {
+      for (const overlay of document.querySelectorAll('[data-aglg-root="office-preview"]')) overlay.remove();
+      for (const ph of document.querySelectorAll('[data-aglg-preview-replaced]')) delete ph.dataset.aglgPreviewReplaced;
+      closeFallbackDrawer(true);
+      return;
+    }
     const sideBody = document.querySelector('[data-side-panel-body="true"]');
     if (!sideBody) return;
 

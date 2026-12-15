@@ -1,6 +1,14 @@
   function runMount() {
     state.mountTimer = null;
     if (state.disposed) return;
+    if (!isPluginUiActive()) {
+      teardownMountedUi();
+      return;
+    }
+    if (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) {
+      scheduleMount();
+      return;
+    }
     mountComposerCapsules();
     mountSidebarEntry();
     mountSidebarScrollState();
@@ -36,11 +44,12 @@
 
   function scheduleMount() {
     if (state.disposed || state.mountTimer !== null) return;
-    state.mountTimer = setTimeout(runMount, 250);
+    const delayMs = (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) ? 320 : 250;
+    state.mountTimer = setTimeout(runMount, delayMs);
   }
 
   function captureSendActionFromEventTarget(target, { isPointerDown = false } = {}) {
-    if (!target || !state.settings.enabled || isReducedMotion()) return;
+    if (!target || !isPluginUiActive() || isReducedMotion()) return;
     const targetEl = target.nodeType === 1 ? target : target.parentElement;
     if (!targetEl || targetEl.closest?.('[data-aglg-root]')) return;
 
@@ -123,7 +132,7 @@
       }
     }
     if (
-      state.settings.enabled
+      isPluginUiActive()
       && e.button === 0
       && !e.metaKey
       && !e.ctrlKey
@@ -167,7 +176,7 @@
   cleanupFns.push(() => document.removeEventListener('focusin', onFocusIn, true));
 
   const onDocContextMenu = e => {
-    if (!state.settings.enabled) return;
+    if (!isPluginUiActive()) return;
     const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
     if (targetEl?.closest?.('[data-aglg-root="file-menu"]')) {
       e.preventDefault();
@@ -194,6 +203,7 @@
       else if (state.activeFallbackDrawer) closeFallbackDrawer();
       else if (state.dashboardOpen) closeDashboard();
     } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      if (!isPluginUiActive()) return;
       const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
       if (editable) {
         const composerEl = editable.closest('.surface-composer');
@@ -507,7 +517,7 @@
           !pending
           && addedUserBubbles.length === 1
           && candidate === lastGlobalBubble
-          && state.settings.enabled
+          && isPluginUiActive()
           && !isReducedMotion()
           && (nowPerf - state.convSettledAt) > 1200
           && location.pathname === state.lastTrackedConvUrl
@@ -583,10 +593,41 @@
   if (document.body) classObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   cleanupFns.push(() => classObserver.disconnect());
 
+  const onVisibilityHeartbeat = () => {
+    if (!document.hidden && !state.disposed) {
+      state.lastHeartbeatTs = Date.now();
+      state.missedHeartbeats = 0;
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibilityHeartbeat);
+  cleanupFns.push(() => document.removeEventListener('visibilitychange', onVisibilityHeartbeat));
+
   const pollTimer = setInterval(() => {
     if (state.disposed || document.hidden) return;
-    scanVisibleQueueCards();
-    if (state.trackedQueuedItems.length > 0) refreshTrackedQueuedItemRects();
+    const now = Date.now();
+    if (!state.heartbeatProbing && (now - state.lastHeartbeatTs >= 9000)) {
+      state.heartbeatProbing = true;
+      void callHost('health.ping', {}, 3500)
+        .then(() => {
+          state.lastHeartbeatTs = Date.now();
+          state.missedHeartbeats = 0;
+        })
+        .catch(() => {
+          state.missedHeartbeats += 1;
+          if (state.missedHeartbeats >= 2 && !state.disposed) {
+            globalThis.__aglgDispose?.();
+          }
+        })
+        .finally(() => {
+          state.heartbeatProbing = false;
+        });
+    }
+    if (!isPluginUiActive()) return;
+    if (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) return;
+    if (isHostGeneratingNow() || state.trackedQueuedItems.length > 0) {
+      scanVisibleQueueCards();
+      if (state.trackedQueuedItems.length > 0) refreshTrackedQueuedItemRects();
+    }
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
     const liveExec = readLiveExecutionStatus(convId);
@@ -597,7 +638,6 @@
       setBoundedMapEntry(state.lastRunningByConv, key, isRunning, 64);
     }
     const turnJustFinished = prevRunning && !isRunning;
-    const now = Date.now();
     if (turnJustFinished) {
       void refreshActiveTelemetry(true);
     } else if (now - state.lastTelemetryFetchMs >= (isRunning ? 2000 : 6000)) {
@@ -623,64 +663,9 @@
       cancelAnimationFrame(exitSnapshotRaf);
       exitSnapshotRaf = 0;
     }
-    if (orbRaf) {
-      cancelAnimationFrame(orbRaf);
-      orbRaf = 0;
-    }
-    orbScratchPool.clear();
+    teardownMountedUi();
     orbIo?.disconnect?.();
     orbInstances.clear();
-    for (const entry of caretEntries.values()) {
-      entry.cleanup?.();
-    }
-    caretEntries.clear();
-    for (const host of document.querySelectorAll('[data-aglg-orb-replaced]')) {
-      delete host.dataset.aglgOrbReplaced;
-    }
-    for (const host of document.querySelectorAll('[data-aglg-orb-hidden]')) {
-      delete host.dataset.aglgOrbHidden;
-    }
-    for (const host of document.querySelectorAll('[data-aglg-step-orb]')) {
-      delete host.dataset.aglgStepOrb;
-    }
-    for (const host of document.querySelectorAll('[data-aglg-project-running]')) {
-      delete host.dataset.aglgProjectRunning;
-    }
-    sidebarResizeObserver?.disconnect();
-    sidebarResizeObserver = null;
-    observedSidebarEl = null;
-    sidebarScrollCleanup?.();
-    sidebarScrollCleanup = null;
-    observedSidebarScroller = null;
-    disposeSmoothStreaming();
-    for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
-      delete scroller.dataset.aglgScrolled;
-    }
-    state.pendingSends = [];
-    state.trackedQueuedItems = [];
-    state.lastInteractedQueueCard = null;
-    state.lastQueueActionTs = 0;
-    state.lastFocusedComposer = null;
-    state.activeSendFlight?.finish?.(false);
-    state.activeSendFlight = null;
-    clearStaleFlyingAttrs();
-    closeFileMenu(true);
-    closeFallbackDrawer(true);
-    if (state.toastTimer) {
-      clearTimeout(state.toastTimer);
-      state.toastTimer = null;
-    }
-    state.toastEl?.remove();
-    state.toastEl = null;
-    for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) {
-      delete node.dataset.aglgPreviewReplaced;
-    }
-    for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) {
-      delete node.dataset.aglgFileClickable;
-    }
-    closePopover(true);
-    closeDashboard(true);
-    cleanupSettingsEnhancements();
     globalThis.__aglgI18n?.dispose?.();
     for (const node of document.querySelectorAll('[data-aglg-bound-click]')) {
       delete node.dataset.aglgBoundClick;
@@ -695,19 +680,12 @@
     state.pendingRpc.clear();
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(WIDGET_STYLE_ID)?.remove();
-    delete document.documentElement.dataset.aglgGlass;
-    delete document.documentElement.dataset.aglgLayout;
-    delete document.documentElement.dataset.aglgSmoothStream;
-    delete document.documentElement.dataset.aglgColorMode;
-    delete document.documentElement.dataset.aglgDashboard;
-    delete document.documentElement.dataset.aglgOrbsChat;
-    delete document.documentElement.dataset.aglgOrbsSidebar;
-    document.documentElement.style.removeProperty('--aglg-glass-scale');
     for (const node of document.querySelectorAll('[data-aglg-root]')) node.remove();
     delete globalThis.__aglgApplyCss;
     delete globalThis.__aglgApplySettings;
     delete globalThis.__aglgApplyRunningProjects;
     delete globalThis.__aglgResolve;
+    delete globalThis.__aglgHeartbeat;
     delete globalThis.__aglgDispose;
   };
 

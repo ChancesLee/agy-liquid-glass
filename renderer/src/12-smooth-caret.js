@@ -9,8 +9,7 @@
 
   function measureCaret(input, entry) {
     if (
-      state.disposed
-      || !state.settings.enabled
+      !isPluginUiActive()
       || !state.settings.glassThemeEnabled
       || orbReduced
       || document.activeElement !== input
@@ -172,6 +171,12 @@
   }
 
   function mountSmoothCarets() {
+    if (!isPluginUiActive()) {
+      for (const entry of caretEntries.values()) entry.cleanup?.();
+      caretEntries.clear();
+      return;
+    }
+
     for (const [input, entry] of [...caretEntries.entries()]) {
       if (!input.isConnected) {
         entry.cleanup?.();
@@ -179,7 +184,7 @@
       }
     }
 
-    if (!state.settings.enabled || !state.settings.glassThemeEnabled || orbReduced) {
+    if (!state.settings.glassThemeEnabled || orbReduced) {
       for (const [input, entry] of caretEntries.entries()) hideSmoothCaret(input, entry);
       return;
     }

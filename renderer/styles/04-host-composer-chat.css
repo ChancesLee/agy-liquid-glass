@@ -28,8 +28,8 @@ body[data-agy-theme] .surface-composer {
   border-radius: inherit;
   pointer-events: none;
   background: var(--studio-glass-light) var(--studio-bg-glass);
-  backdrop-filter: blur(calc(30px * var(--aglg-glass-scale))) saturate(195%) brightness(var(--studio-glass-brightness));
-  -webkit-backdrop-filter: blur(calc(30px * var(--aglg-glass-scale))) saturate(195%) brightness(var(--studio-glass-brightness));
+  backdrop-filter: blur(calc(20px * var(--aglg-glass-scale))) saturate(180%) brightness(var(--studio-glass-brightness));
+  -webkit-backdrop-filter: blur(calc(20px * var(--aglg-glass-scale))) saturate(180%) brightness(var(--studio-glass-brightness));
   box-shadow: var(--studio-glass-edge);
   transform: translateZ(0);
   backface-visibility: hidden;
@@ -372,33 +372,19 @@ html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-testi
     inset 0 -1px 1.5px rgb(255 252 245 / 10%);
 }
 
-@supports (mask-composite: exclude) {
-  [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
-  .aglg-send-flight-bg::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    border-radius: inherit;
-    padding: 1px;
-    opacity: 0.72;
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    -webkit-mask-composite: xor;
-    background: var(--studio-glass-rim);
-    transition: opacity var(--motion-short) var(--motion-ease);
-  }
-
-  [data-testid="user-input-step"] [data-testid="user-message-bubble"]:hover::after {
-    opacity: 0.92;
-  }
+[data-testid="user-input-step"] [data-testid="user-message-bubble"]:hover::before {
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 46%),
+    inset 0 1px 1.5px rgb(255 255 255 / 58%),
+    inset 0 -1px 1.5px rgb(255 255 255 / 22%);
 }
 
-[data-testid="agent-response"],
-[data-testid="user-input-step"] {
-  contain: layout style;
+html[data-aglg-color-mode="dark"] [data-testid="user-input-step"] [data-testid="user-message-bubble"]:hover::before,
+html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-testid="user-input-step"] [data-testid="user-message-bubble"]:hover::before {
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 252 245 / 30%),
+    inset 0 1px 1.5px rgb(255 252 245 / 36%),
+    inset 0 -1px 1.5px rgb(255 252 245 / 14%);
 }
 
 [data-testid="agent-response"] pre:has(> .md-code-surface) {
