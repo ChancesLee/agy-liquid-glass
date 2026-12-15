@@ -487,6 +487,222 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Slot-Machine Rolling Digits for Telemetry Capsules
+  // ---------------------------------------------------------------------------
+  const SLOT_NUMBER_RE = /^([^\d]*)(\d+(?:\.\d+)?)(.*)$/;
+
+  function setReelTransform(track, idx, transitionCss) {
+    track.style.transition = transitionCss || 'none';
+    track.style.transform = `translate3d(0, calc(-${idx} * var(--aglg-slot-h)), 0)`;
+  }
+
+  function createDigitReel(initialDigit) {
+    const cells = [];
+    for (let loop = 0; loop < 3; loop++) {
+      for (let d = 0; d <= 9; d++) {
+        cells.push(el('span', { className: 'aglg-slot-cell' }, String(d)));
+      }
+    }
+    const track = el('span', { className: 'aglg-slot-track' }, ...cells);
+    const startIdx = 10 + initialDigit;
+    setReelTransform(track, startIdx, 'none');
+    const digitEl = el('span', { className: 'aglg-slot-digit', 'aria-hidden': 'true' }, track);
+    return {
+      el: digitEl,
+      track,
+      digit: initialDigit,
+      idx: startIdx,
+      timer: null
+    };
+  }
+
+  function rollDigitReel(reel, nextDigit, dir, delayMs, shouldAnimate) {
+    if (reel.timer) {
+      clearTimeout(reel.timer);
+      reel.timer = null;
+    }
+    const restIdx = 10 + nextDigit;
+    if (!shouldAnimate || isReducedMotion()) {
+      reel.digit = nextDigit;
+      reel.idx = restIdx;
+      setReelTransform(reel.track, restIdx, 'none');
+      return;
+    }
+
+    const baseIdx = 10 + reel.digit;
+    if (reel.idx !== baseIdx) {
+      reel.idx = baseIdx;
+      setReelTransform(reel.track, baseIdx, 'none');
+    }
+    // Flush start position so the browser reliably interpolates from baseIdx to targetIdx
+    void reel.track.offsetHeight;
+
+    let targetIdx = baseIdx;
+    if (dir >= 0) {
+      if (nextDigit > reel.digit) targetIdx = 10 + nextDigit;
+      else if (nextDigit < reel.digit) targetIdx = 20 + nextDigit;
+    } else {
+      if (nextDigit < reel.digit) targetIdx = 10 + nextDigit;
+      else if (nextDigit > reel.digit) targetIdx = nextDigit;
+    }
+
+    const steps = Math.abs(targetIdx - baseIdx);
+    if (steps === 0) {
+      reel.digit = nextDigit;
+      reel.idx = restIdx;
+      setReelTransform(reel.track, restIdx, 'none');
+      return;
+    }
+
+    const durMs = Math.min(620, 380 + steps * 26);
+    reel.digit = nextDigit;
+    reel.idx = targetIdx;
+    setReelTransform(
+      reel.track,
+      targetIdx,
+      `transform ${durMs}ms cubic-bezier(0.22, 1.08, 0.36, 1) ${delayMs}ms`
+    );
+
+    reel.timer = setTimeout(() => {
+      reel.timer = null;
+      if (!reel.track.isConnected) return;
+      reel.idx = restIdx;
+      setReelTransform(reel.track, restIdx, 'none');
+    }, durMs + delayMs + 45);
+  }
+
+  function clearSlotReels(stateObj) {
+    if (!stateObj?.reels) return;
+    for (const reel of stateObj.reels.values()) {
+      if (reel.timer) {
+        clearTimeout(reel.timer);
+        reel.timer = null;
+      }
+    }
+  }
+
+  function updateSlotLabel(labelEl, nextText, { animate = true } = {}) {
+    if (!labelEl) return;
+    const textStr = String(nextText ?? '');
+    labelEl.setAttribute('aria-label', textStr);
+
+    const prevState = labelEl.__aglgSlotState || null;
+    const canAnimate = animate && Boolean(labelEl.__aglgSlotReady) && !isReducedMotion();
+    const m = SLOT_NUMBER_RE.exec(textStr);
+
+    if (!m) {
+      clearSlotReels(prevState);
+      labelEl.__aglgSlotState = null;
+      labelEl.__aglgSlotReady = true;
+      if (labelEl.textContent !== textStr || labelEl.firstElementChild) {
+        labelEl.textContent = textStr;
+      }
+      return;
+    }
+
+    const prefix = m[1];
+    const numStr = m[2];
+    const suffix = m[3];
+    const numericVal = Number(numStr);
+    const dotIdx = numStr.indexOf('.');
+    const intPart = dotIdx >= 0 ? numStr.slice(0, dotIdx) : numStr;
+    const fracPart = dotIdx >= 0 ? numStr.slice(dotIdx + 1) : '';
+
+    const tokens = [];
+    if (prefix) tokens.push({ type: 'static', key: 'prefix', text: prefix });
+    for (let i = 0; i < intPart.length; i++) {
+      const weight = intPart.length - 1 - i;
+      tokens.push({ type: 'digit', key: `i${weight}`, digit: Number(intPart[i]) });
+    }
+    if (dotIdx >= 0) {
+      tokens.push({ type: 'static', key: 'dot', text: '.' });
+      for (let i = 0; i < fracPart.length; i++) {
+        tokens.push({ type: 'digit', key: `f${i}`, digit: Number(fracPart[i]) });
+      }
+    }
+    if (suffix) tokens.push({ type: 'static', key: 'suffix', text: suffix });
+
+    const dir = prevState && Number.isFinite(prevState.value)
+      ? (numericVal >= prevState.value ? 1 : -1)
+      : 1;
+
+    const layoutSig = tokens
+      .map(t => (t.type === 'digit' ? `d:${t.key}` : `s:${t.text}`))
+      .join('|');
+
+    if (prevState && prevState.layoutSig === layoutSig && prevState.wrap?.parentNode === labelEl) {
+      let digitOrder = 0;
+      for (const tok of tokens) {
+        if (tok.type !== 'digit') continue;
+        const reel = prevState.reels.get(tok.key);
+        const delayMs = digitOrder * 32;
+        digitOrder++;
+        if (reel && reel.digit !== tok.digit) {
+          rollDigitReel(reel, tok.digit, dir, delayMs, canAnimate);
+        }
+      }
+      prevState.value = numericVal;
+      labelEl.__aglgSlotReady = true;
+      return;
+    }
+
+    const oldReels = prevState?.reels || new Map();
+    const nextReels = new Map();
+    const nodes = [];
+    const pendingRolls = [];
+    let digitOrder = 0;
+
+    for (const tok of tokens) {
+      if (tok.type === 'static') {
+        nodes.push(el('span', { className: 'aglg-slot-static', 'aria-hidden': 'true' }, tok.text));
+        continue;
+      }
+      const delayMs = digitOrder * 32;
+      digitOrder++;
+      const existing = oldReels.get(tok.key);
+      if (existing) {
+        oldReels.delete(tok.key);
+        nextReels.set(tok.key, existing);
+        nodes.push(existing.el);
+        if (existing.digit !== tok.digit) {
+          pendingRolls.push({ reel: existing, digit: tok.digit, dir, delayMs });
+        }
+      } else {
+        const reel = createDigitReel(canAnimate ? 0 : tok.digit);
+        nextReels.set(tok.key, reel);
+        nodes.push(reel.el);
+        if (canAnimate && tok.digit !== 0) {
+          pendingRolls.push({ reel, digit: tok.digit, dir: 1, delayMs });
+        }
+      }
+    }
+
+    // Clear timers on any dropped reels when digit count shrinks
+    for (const stale of oldReels.values()) {
+      if (stale.timer) {
+        clearTimeout(stale.timer);
+        stale.timer = null;
+      }
+    }
+
+    const wrap = el('span', { className: 'aglg-slot', 'aria-hidden': 'true' }, ...nodes);
+    labelEl.replaceChildren(wrap);
+    labelEl.__aglgSlotState = { value: numericVal, reels: nextReels, layoutSig, wrap };
+    labelEl.__aglgSlotReady = true;
+
+    if (canAnimate && pendingRolls.length) {
+      requestAnimationFrame(() => {
+        if (!labelEl.isConnected) return;
+        for (const item of pendingRolls) {
+          if (item.reel.el.isConnected) {
+            rollDigitReel(item.reel, item.digit, item.dir, item.delayMs, true);
+          }
+        }
+      });
+    }
+  }
+
   function updateComposerGroup(group, convId) {
     const data = state.convCache.get(convId || '__latest__');
     const ctxBtn = group.querySelector('[data-aglg-pill="context"]');
@@ -511,7 +727,7 @@
             svg.setAttribute('stroke-dashoffset', (c * (1 - pct / 100)).toFixed(2));
           }
           const label = ctxBtn.querySelector('.aglg-pill-text');
-          if (label) label.textContent = pctStr;
+          if (label) updateSlotLabel(label, pctStr, { animate: Boolean(label.__aglgSlotReady) });
         }
       }
     }
@@ -525,7 +741,7 @@
         if (group.dataset.lastSpeed !== speedStr) {
           group.dataset.lastSpeed = speedStr;
           const label = speedBtn.querySelector('.aglg-pill-text');
-          if (label) label.textContent = speedStr;
+          if (label) updateSlotLabel(label, speedStr, { animate: Boolean(label.__aglgSlotReady) });
         }
       }
     }
@@ -544,7 +760,7 @@
         quotaBtn.setAttribute('data-tone', tone);
         quotaBtn.title = titleStr;
         const label = quotaBtn.querySelector('.aglg-pill-text');
-        if (label) label.textContent = pctStr;
+        if (label) updateSlotLabel(label, pctStr, { animate: Boolean(label.__aglgSlotReady) });
       }
     }
   }

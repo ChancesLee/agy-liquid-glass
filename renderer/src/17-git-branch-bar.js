@@ -48,6 +48,31 @@
     );
   }
 
+  function clearBranchClearance(card) {
+    if (card?.style) card.style.removeProperty('--aglg-branch-clearance');
+  }
+
+  function syncBranchClearance(bar) {
+    const card = bar?.closest?.('.surface-composer-card');
+    if (!card) return;
+    if (bar.hidden) {
+      clearBranchClearance(card);
+      return;
+    }
+    const w = bar.offsetWidth;
+    if (w > 0) {
+      card.style.setProperty('--aglg-branch-clearance', `${Math.ceil(w) + 18}px`);
+    } else {
+      requestAnimationFrame(() => {
+        if (!bar.isConnected || bar.hidden) return;
+        const nextW = bar.offsetWidth;
+        if (nextW > 0) {
+          card.style.setProperty('--aglg-branch-clearance', `${Math.ceil(nextW) + 18}px`);
+        }
+      });
+    }
+  }
+
   function removeBranchBars() {
     if (state.activePopover?.kind === 'branch') {
       closePopover(true);
@@ -55,12 +80,16 @@
     for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) {
       node.remove();
     }
+    for (const card of document.querySelectorAll('.surface-composer-card')) {
+      clearBranchClearance(card);
+    }
   }
 
   function applyBranchBarState(bar, convId) {
     const status = state.gitBranchCache.get(convId);
     if (!status || !status.isGitRepo) {
       bar.hidden = true;
+      syncBranchClearance(bar);
       return Boolean(status);
     }
     const btn = bar.querySelector('.aglg-branch-trigger');
@@ -82,6 +111,7 @@
       btn.setAttribute('aria-label', `切换 Git 分支，当前：${labelText}`);
     }
     bar.hidden = false;
+    syncBranchClearance(bar);
     return true;
   }
 
@@ -104,19 +134,22 @@
       const existingBars = composer.querySelectorAll('[data-aglg-root="branch-bar"]');
       if (!card || !card.querySelector('[data-testid="model-selector-trigger"]')) {
         for (const n of existingBars) n.remove();
+        clearBranchClearance(card);
         continue;
       }
       if (composer.querySelector('[data-testid="input-box-bottom-toolbar"], [data-testid="branch-pill-trigger"]')) {
         for (const n of existingBars) n.remove();
+        clearBranchClearance(card);
         continue;
       }
       const convId = detectConversationId(card);
       if (!convId || !UUID_RE.test(convId)) {
         for (const n of existingBars) n.remove();
+        clearBranchClearance(card);
         continue;
       }
 
-      let bar = composer.querySelector(':scope > [data-aglg-root="branch-bar"]');
+      let bar = card.querySelector(':scope > [data-aglg-root="branch-bar"]');
       for (const extra of existingBars) {
         if (extra !== bar) extra.remove();
       }
@@ -144,10 +177,10 @@
           'data-conv-id': convId,
           hidden: true
         }, triggerBtn);
-        composer.insertBefore(bar, card);
+        card.append(bar);
       } else {
         if (bar.dataset.convId !== convId) bar.dataset.convId = convId;
-        if (bar.nextSibling !== card) composer.insertBefore(bar, card);
+        if (bar.parentElement !== card || bar.nextElementSibling) card.append(bar);
       }
 
       const hasCached = applyBranchBarState(bar, convId);
@@ -157,6 +190,14 @@
     if (needFetch) {
       void refreshActiveGitBranch(true);
     }
+  }
+
+  function positionBranchPopover(popEl, triggerBtn) {
+    const rect = triggerBtn.getBoundingClientRect();
+    const popW = popEl.offsetWidth || Math.min(268, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.right - popW));
+    popEl.style.left = `${Math.round(left)}px`;
+    popEl.style.bottom = `${Math.max(12, Math.round(window.innerHeight - rect.top + 8))}px`;
   }
 
   function openBranchPopover(triggerBtn, convId) {
@@ -264,7 +305,7 @@
               creating = true;
               errMsg = '';
               renderContent(true);
-              positionPopover(popEl, triggerBtn);
+              positionBranchPopover(popEl, triggerBtn);
             }
           },
             buildBranchForkSvg(),
@@ -281,7 +322,7 @@
             if (!trimmed) {
               errMsg = '请输入新分支名称';
               renderContent(true);
-              positionPopover(popEl, triggerBtn);
+              positionBranchPopover(popEl, triggerBtn);
               return;
             }
             void runBranchAction('create', trimmed);
@@ -312,7 +353,7 @@
                 draftName = '';
                 errMsg = '';
                 renderContent(false);
-                positionPopover(popEl, triggerBtn);
+                positionBranchPopover(popEl, triggerBtn);
                 return;
               }
               if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229) {
@@ -372,17 +413,17 @@
       }
       busy = false;
       renderContent(creating);
-      if (popEl.isConnected) positionPopover(popEl, triggerBtn);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
     }
 
     popEl.__aglgRefreshBranchPopover = () => {
       renderContent(false);
-      if (popEl.isConnected) positionPopover(popEl, triggerBtn);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
     };
 
     renderContent(false);
     document.body.append(popEl);
-    positionPopover(popEl, triggerBtn);
+    positionBranchPopover(popEl, triggerBtn);
     state.activePopover = { kind: 'branch', anchorEl: triggerBtn, convId, el: popEl };
     void refreshActiveGitBranch(true);
   }
