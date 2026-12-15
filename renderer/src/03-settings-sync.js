@@ -198,6 +198,7 @@
   function teardownMountedUi() {
     if (typeof closePopover === 'function') closePopover(true);
     if (typeof closeDropdown === 'function') closeDropdown(true);
+    if (typeof closeImageGallery === 'function') closeImageGallery(true);
     if (typeof closeFileMenu === 'function') closeFileMenu(true);
     if (typeof closeFallbackDrawer === 'function') closeFallbackDrawer(true);
     if (typeof closeDashboard === 'function') closeDashboard(true);
@@ -209,6 +210,8 @@
     state.toastEl = null;
 
     for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
+    for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) node.remove();
+    state.gitBranchCache.clear();
     for (const node of document.querySelectorAll('[data-aglg-mounted]')) delete node.dataset.aglgMounted;
 
     for (const node of document.querySelectorAll('[data-aglg-root="sidebar-nav"]')) node.remove();
@@ -222,10 +225,22 @@
     if (typeof sidebarScrollCleanup === 'function') {
       sidebarScrollCleanup();
       sidebarScrollCleanup = null;
+      sidebarScrollSync = null;
       observedSidebarScroller = null;
     }
     for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
       delete scroller.dataset.aglgScrolled;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-clip-anim]')) {
+      delete node.dataset.aglgClipAnim;
+      node.style.removeProperty('--aglg-clip-start');
+      node.style.removeProperty('--aglg-clip-end');
+    }
+    for (const node of document.querySelectorAll('[data-aglg-sticky-push]')) {
+      delete node.dataset.aglgStickyPush;
+      node.style.removeProperty('--aglg-push-start');
+      node.style.removeProperty('--aglg-push-end');
+      node.style.removeProperty('--aglg-push-dist');
     }
 
     for (const slot of document.querySelectorAll('[data-aglg-root="orb-chat"], [data-aglg-root="orb-sidebar"], [data-aglg-root="orb-project"], [data-aglg-root="orb-step"]')) {

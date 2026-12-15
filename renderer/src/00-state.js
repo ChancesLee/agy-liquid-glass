@@ -181,8 +181,12 @@
       accountLabel: ''
     },
     convCache: new Map(),
-    activePopover: null, // { kind: 'context'|'speed', anchorEl, convId, el }
+    gitBranchCache: new Map(),
+    gitRpcUnsupported: false,
+    lastGitFetchMs: 0,
+    activePopover: null, // { kind: 'context'|'speed'|'quota'|'branch', anchorEl, convId, el }
     activeDropdown: null, // { triggerEl, menuEl, onClose }
+    activeGallery: null,
     dashboardOpen: false,
     activeTab: 'overview',
     range: 'weeklyQuota',

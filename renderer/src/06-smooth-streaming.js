@@ -31,12 +31,14 @@
   let observedSidebarEl = null;
   let observedSidebarScroller = null;
   let sidebarScrollCleanup = null;
+  let sidebarScrollSync = null;
 
   function mountSidebarScrollState() {
     if (!isPluginUiActive()) {
       if (sidebarScrollCleanup) {
         sidebarScrollCleanup();
         sidebarScrollCleanup = null;
+        sidebarScrollSync = null;
         observedSidebarScroller = null;
       }
       return;
@@ -46,26 +48,180 @@
       if (sidebarScrollCleanup) {
         sidebarScrollCleanup();
         sidebarScrollCleanup = null;
+        sidebarScrollSync = null;
         observedSidebarScroller = null;
       }
       return;
     }
-    const sync = () => {
-      const next = scroller.scrollTop > 2 ? '1' : '0';
-      if (scroller.dataset.aglgScrolled !== next) {
-        scroller.dataset.aglgScrolled = next;
-      }
-    };
     if (scroller !== observedSidebarScroller) {
       sidebarScrollCleanup?.();
-      scroller.addEventListener('scroll', sync, { passive: true });
+      let heightCache = new WeakMap();
+      const sectionYByIndex = new Map();
+      const appliedRanges = new WeakMap();
+
+      const clearItemAnim = el => {
+        if (!el) return;
+        const hadClip = el.dataset.aglgClipAnim !== undefined;
+        const hadPush = el.dataset.aglgStickyPush !== undefined;
+        if (!hadClip && !hadPush && !appliedRanges.has(el)) return;
+        appliedRanges.delete(el);
+        if (hadClip) {
+          delete el.dataset.aglgClipAnim;
+          el.style.removeProperty('--aglg-clip-start');
+          el.style.removeProperty('--aglg-clip-end');
+        }
+        if (hadPush) {
+          delete el.dataset.aglgStickyPush;
+          el.style.removeProperty('--aglg-push-start');
+          el.style.removeProperty('--aglg-push-end');
+          el.style.removeProperty('--aglg-push-dist');
+        }
+      };
+
+      const parseTranslateY = el => {
+        if (el.style.position === 'sticky') return null;
+        const tf = el.style.transform;
+        if (!tf) return 0;
+        const idx = tf.indexOf('translateY(');
+        if (idx < 0) return 0;
+        const val = parseFloat(tf.slice(idx + 11));
+        return Number.isFinite(val) ? val : 0;
+      };
+
+      const isSectionHeaderItem = el => el.firstElementChild?.dataset?.testid === 'section-header';
+
+      const syncRanges = () => {
+        const listRoot = scroller.firstElementChild;
+        if (!listRoot) return;
+        const children = Array.from(listRoot.children);
+        const items = [];
+        const sections = [];
+
+        for (const el of children) {
+          if (el.dataset.index === undefined) continue;
+          const isSec = isSectionHeaderItem(el);
+          const isSticky = el.style.position === 'sticky';
+          let h = heightCache.get(el);
+          if (!h) {
+            h = el.offsetHeight;
+            if (h > 0) heightCache.set(el, h);
+          }
+          let y = isSticky ? null : parseTranslateY(el);
+          if (isSec) {
+            if (!isSticky && y !== null) {
+              sectionYByIndex.set(el.dataset.index, y);
+            } else if (isSticky) {
+              y = el.dataset.index === '0' ? 0 : (sectionYByIndex.get(el.dataset.index) ?? null);
+            }
+          }
+          const entry = { el, isSec, isSticky, y, h };
+          items.push(entry);
+          if (isSec && y !== null) sections.push(entry);
+        }
+
+        if (sections.length === 0) {
+          for (const item of items) clearItemAnim(item.el);
+          return;
+        }
+
+        sections.sort((a, b) => a.y - b.y);
+        const stickyH = sections[0].h || 23;
+        const firstSectionBottom = sections[0].y + stickyH;
+
+        for (let i = 0; i < sections.length; i++) {
+          const sec = sections[i];
+          const el = sec.el;
+          if (el.dataset.aglgClipAnim !== undefined) {
+            delete el.dataset.aglgClipAnim;
+            el.style.removeProperty('--aglg-clip-start');
+            el.style.removeProperty('--aglg-clip-end');
+          }
+          let nextSec = null;
+          for (let j = i + 1; j < sections.length; j++) {
+            if (sections[j].y > sec.y) {
+              nextSec = sections[j];
+              break;
+            }
+          }
+          if (nextSec) {
+            const secH = sec.h || stickyH;
+            const pushStart = Math.max(0, nextSec.y - secH);
+            const pushEnd = nextSec.y;
+            const pushDist = -secH;
+            const key = `push:${pushStart}:${pushEnd}:${pushDist}`;
+            if (appliedRanges.get(el) !== key) {
+              appliedRanges.set(el, key);
+              el.dataset.aglgStickyPush = '1';
+              el.style.setProperty('--aglg-push-start', `${pushStart}px`);
+              el.style.setProperty('--aglg-push-end', `${pushEnd}px`);
+              el.style.setProperty('--aglg-push-dist', `${pushDist}px`);
+            }
+          } else if (el.dataset.aglgStickyPush !== undefined || appliedRanges.has(el)) {
+            clearItemAnim(el);
+          }
+        }
+
+        for (const item of items) {
+          if (item.isSec) continue;
+          const { el, y, h } = item;
+          if (el.dataset.aglgStickyPush !== undefined) {
+            delete el.dataset.aglgStickyPush;
+            el.style.removeProperty('--aglg-push-start');
+            el.style.removeProperty('--aglg-push-end');
+            el.style.removeProperty('--aglg-push-dist');
+          }
+          if (y === null || y < firstSectionBottom - 0.5 || h <= 0) {
+            clearItemAnim(el);
+            continue;
+          }
+          const start = Math.max(0, y - stickyH);
+          const end = start + h;
+          const key = `clip:${start}:${end}`;
+          if (appliedRanges.get(el) !== key) {
+            appliedRanges.set(el, key);
+            el.dataset.aglgClipAnim = '1';
+            el.style.setProperty('--aglg-clip-start', `${start}px`);
+            el.style.setProperty('--aglg-clip-end', `${end}px`);
+          }
+        }
+      };
+
+      let syncRaf = 0;
+      const scheduleSync = () => {
+        if (!syncRaf) {
+          syncRaf = requestAnimationFrame(() => {
+            syncRaf = 0;
+            syncRanges();
+          });
+        }
+      };
+      const listRoot = scroller.firstElementChild;
+      const listMo = listRoot ? new MutationObserver(scheduleSync) : null;
+      listMo?.observe(listRoot, { childList: true, attributes: true, attributeFilter: ['style'] });
+      const listRo = (listRoot && typeof ResizeObserver === 'function')
+        ? new ResizeObserver(() => {
+            heightCache = new WeakMap();
+            scheduleSync();
+          })
+        : null;
+      listRo?.observe(listRoot);
+
       observedSidebarScroller = scroller;
+      sidebarScrollSync = syncRanges;
       sidebarScrollCleanup = () => {
-        scroller.removeEventListener('scroll', sync);
+        listMo?.disconnect();
+        listRo?.disconnect();
+        if (syncRaf) {
+          cancelAnimationFrame(syncRaf);
+          syncRaf = 0;
+        }
         delete scroller.dataset.aglgScrolled;
+        for (const node of scroller.querySelectorAll('[data-index]')) {
+          clearItemAnim(node);
+        }
       };
     }
-    sync();
+    sidebarScrollSync?.();
   }
 
   function isReducedMotion() {

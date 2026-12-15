@@ -697,7 +697,7 @@
     for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
       updateComposerGroup(group, group.dataset.convId || '');
     }
-    if (state.activePopover && (changed || force)) {
+    if (state.activePopover && state.activePopover.kind !== 'branch' && (changed || force)) {
       renderPopoverContent(state.activePopover.el, state.activePopover.kind, state.activePopover.convId);
     }
   }
