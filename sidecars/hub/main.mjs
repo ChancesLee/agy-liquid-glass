@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createAssetLoader } from '../../lib/assets.mjs';
 import {
   CdpClient,
   isAntigravityHubTarget,
@@ -12,7 +12,7 @@ import {
 } from '../../lib/cdp.mjs';
 import { getAppDataDir, getRunningProjects } from '../../lib/database.mjs';
 import {
-  configureLaunchers,
+  configureLaunchersAsync,
   isRemoteSshEnvironment,
   maybeAutoRelaunchMac,
   recordDebugPortReady
@@ -31,8 +31,7 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, '..', '..');
-const THEME_CSS_PATH = join(PLUGIN_ROOT, 'renderer', 'theme.css');
-const RENDERER_UI_PATH = join(PLUGIN_ROOT, 'renderer', 'ui.js');
+const getAssets = createAssetLoader(PLUGIN_ROOT);
 
 migrateLegacyDataDir();
 const dataDir = defaultDataDir();
@@ -45,10 +44,6 @@ const hubClients = new Map(); // targetId -> { client, scriptId }
 const swarmClients = new Map(); // targetId -> { client, scriptId }
 const embedClients = new Map(); // targetId -> { client, scriptId }
 
-let cachedThemeCss = '';
-let cachedThemeMtime = 0;
-let cachedUiJs = '';
-let cachedUiMtime = 0;
 let lastRunningProjectsJson = '';
 let polling = false;
 let stopping = false;
@@ -57,60 +52,21 @@ let missingPortPolls = 0;
 let launchersHealed = false;
 let coldStartRelaunchScheduled = false;
 
-function readAssetIfUpdated(filePath, prevText, prevMtime) {
-  if (!existsSync(filePath)) return { text: '', mtime: 0, changed: prevText !== '' };
-  const mtime = statSync(filePath).mtimeMs;
-  if (mtime === prevMtime && prevText) return { text: prevText, mtime, changed: false };
-  const text = readFileSync(filePath, 'utf8');
-  return { text, mtime, changed: true };
+function buildSwarmI18nExpression(i18nBundle, enabled) {
+  if (!i18nBundle) return '';
+  return `${i18nBundle}\nglobalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(enabled))});`;
 }
 
-function getAssets() {
-  const cssRes = readAssetIfUpdated(THEME_CSS_PATH, cachedThemeCss, cachedThemeMtime);
-  cachedThemeCss = cssRes.text;
-  cachedThemeMtime = cssRes.mtime;
-
-  const uiRes = readAssetIfUpdated(RENDERER_UI_PATH, cachedUiJs, cachedUiMtime);
-  cachedUiJs = uiRes.text;
-  cachedUiMtime = uiRes.mtime;
-
-  return {
-    css: cachedThemeCss,
-    cssChanged: cssRes.changed,
-    ui: cachedUiJs,
-    uiChanged: uiRes.changed
-  };
-}
-
-const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
-const I18N_START_MARKER = '/* === AGLG_I18N_START === */';
-const I18N_END_MARKER = '/* === AGLG_I18N_END === */';
-
-function sliceI18nModule(uiJs) {
-  const src = String(uiJs || '');
-  const start = src.indexOf(I18N_START_MARKER);
-  const end = src.indexOf(I18N_END_MARKER);
-  if (start < 0 || end <= start) return '';
-  return src.slice(start, end + I18N_END_MARKER.length);
-}
-
-function buildSwarmI18nExpression(uiJs, enabled) {
-  const block = sliceI18nModule(uiJs);
-  if (!block) return '';
-  return `${block}\nglobalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(enabled))});`;
-}
-
-function buildSwarmCssExpression(css, enabled, intensity) {
-  const splitIdx = String(css || '').indexOf(WIDGET_SPLIT_MARKER);
-  const hostCss = splitIdx >= 0 ? css.slice(0, splitIdx) : css;
+function buildSwarmCssExpression(hostCss, enabled, intensity) {
+  const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100));
   return `(() => {
     const id = 'agy-liquid-glass-style';
     let s = document.getElementById(id);
     if (!${JSON.stringify(Boolean(enabled))}) { s?.remove(); return; }
     if (!s) { s = document.createElement('style'); s.id = id; document.head?.append(s); }
-    const next = ${JSON.stringify(hostCss)};
+    const next = ${JSON.stringify(String(hostCss || ''))};
     if (s.textContent !== next) s.textContent = next;
-    document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100))))});
+    document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(scale))});
   })();`;
 }
 
@@ -242,45 +198,28 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   })();`;
 }
 
-async function handleRpcMethod(method, params = {}) {
-  const currentSettings = settingsStore.get();
-
-  if (method === 'telemetry.conversation') {
-    return getConversationTelemetry(appDataDir, params.conversationId || '', currentSettings);
+async function replaceOnNewDocumentScript(entry, source) {
+  if (entry.scriptId) {
+    await entry.client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry.scriptId }).catch(() => {});
+    entry.scriptId = null;
   }
+  const docRes = await entry.client.send('Page.addScriptToEvaluateOnNewDocument', { source }).catch(() => null);
+  if (docRes?.identifier) entry.scriptId = docRes.identifier;
+}
+
+function buildHubInitBundle(assets, s, runningPayload) {
+  return `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${JSON.stringify(runningPayload)});`;
+}
+
+function buildSwarmBundle(assets, s) {
+  const cssExpr = buildSwarmCssExpression(assets.hostCss, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
+  const i18nExpr = buildSwarmI18nExpression(assets.i18n, s.enabled && s.localizeHostUi);
+  return i18nExpr ? `${cssExpr}\n${i18nExpr}` : cssExpr;
+}
+
+async function handleRpcMethod(method, params = {}) {
   if (method === 'telemetry.runningProjects') {
     return getRunningProjects(appDataDir);
-  }
-  if (method === 'telemetry.dashboard') {
-    return getDashboardTelemetry(appDataDir, {
-      range: params.range || 'weeklyQuota',
-      settings: currentSettings,
-      weeklyStartMs: params.weeklyStartMs ?? null,
-      weeklyPoolStarts: params.weeklyPoolStarts ?? null,
-      livePricing: pricingCache.get()
-    });
-  }
-  if (method === 'settings.get') {
-    return currentSettings;
-  }
-  if (method === 'settings.set') {
-    const next = settingsStore.set(params);
-    void broadcastSettingsAndCss(next);
-    return next;
-  }
-  if (method === 'pricing.set') {
-    const modelKey = String(params.modelKey || '').trim();
-    if (!modelKey) throw new Error('Missing modelKey');
-    const customPricing = { ...(currentSettings.customPricing || {}) };
-    customPricing[modelKey] = {
-      inputPerM: Number(params.inputPerM) || 0,
-      cacheReadPerM: Number(params.cacheReadPerM) || 0,
-      outputPerM: Number(params.outputPerM) || 0
-    };
-    return settingsStore.set({ customPricing });
-  }
-  if (method === 'pricing.reset') {
-    return settingsStore.set({ customPricing: {} });
   }
   if (method === 'pricing.refresh') {
     return pricingCache.refresh();
@@ -303,22 +242,75 @@ async function handleRpcMethod(method, params = {}) {
   if (method === 'file.copy') {
     return copyLocalFileToClipboard(params.uri, params.mode || 'file');
   }
+
+  const currentSettings = settingsStore.get();
+  if (method === 'telemetry.conversation') {
+    return getConversationTelemetry(appDataDir, params.conversationId || '', currentSettings);
+  }
+  if (method === 'telemetry.dashboard') {
+    return getDashboardTelemetry(appDataDir, {
+      range: params.range || 'weeklyQuota',
+      settings: currentSettings,
+      weeklyStartMs: params.weeklyStartMs ?? null,
+      weeklyPoolStarts: params.weeklyPoolStarts ?? null,
+      livePricing: pricingCache.get()
+    });
+  }
+  if (method === 'settings.get') {
+    return currentSettings;
+  }
+  if (method === 'settings.set') {
+    const prevGlass = Boolean(currentSettings.enabled && currentSettings.glassThemeEnabled);
+    const next = settingsStore.set(params);
+    const nextGlass = Boolean(next.enabled && next.glassThemeEnabled);
+    const glassToggled = prevGlass !== nextGlass;
+    const themeVisualChanged = glassToggled
+      || prevGlass !== nextGlass
+      || currentSettings.themeMode !== next.themeMode
+      || currentSettings.backdropIntensity !== next.backdropIntensity
+      || currentSettings.localizeHostUi !== next.localizeHostUi
+      || currentSettings.enabled !== next.enabled;
+    void broadcastSettingsAndCss(next, { sendFullCss: glassToggled, updateTargets: themeVisualChanged });
+    return next;
+  }
+  if (method === 'pricing.set') {
+    const modelKey = String(params.modelKey || '').trim();
+    if (!modelKey) throw new Error('Missing modelKey');
+    const customPricing = { ...(currentSettings.customPricing || {}) };
+    customPricing[modelKey] = {
+      inputPerM: Number(params.inputPerM) || 0,
+      cacheReadPerM: Number(params.cacheReadPerM) || 0,
+      outputPerM: Number(params.outputPerM) || 0
+    };
+    return settingsStore.set({ customPricing });
+  }
+  if (method === 'pricing.reset') {
+    return settingsStore.set({ customPricing: {} });
+  }
   throw new Error(`Unknown RPC method: ${method}`);
 }
 
-async function broadcastSettingsAndCss(settingsObj) {
-  const { css } = getAssets();
-  const applyCssExpr = `globalThis.__aglgApplyCss?.(${JSON.stringify(css)}, ${JSON.stringify(settingsObj.enabled && settingsObj.glassThemeEnabled)}, ${JSON.stringify(settingsObj.backdropIntensity)});`;
+async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, updateTargets = true } = {}) {
+  const assets = sendFullCss || updateTargets ? getAssets() : null;
   const applySettingsExpr = `globalThis.__aglgApplySettings?.(${JSON.stringify(settingsObj)});`;
+  const hubExpr = sendFullCss
+    ? `globalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(settingsObj.enabled && settingsObj.glassThemeEnabled)}, ${JSON.stringify(settingsObj.backdropIntensity)});\n${applySettingsExpr}`
+    : applySettingsExpr;
 
   for (const entry of hubClients.values()) {
-    void entry.client.send('Runtime.evaluate', { expression: `${applyCssExpr}\n${applySettingsExpr}` }).catch(() => {});
+    void entry.client.send('Runtime.evaluate', { expression: hubExpr }).catch(() => {});
   }
-  const swarmCssExpr = buildSwarmCssExpression(css, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity);
+
+  if (!updateTargets && !sendFullCss) return;
+
+  const swarmCssExpr = sendFullCss
+    ? buildSwarmCssExpression(assets.hostCss, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity)
+    : `document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 100) / 100))))});`;
   const swarmI18nExpr = `globalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(settingsObj.enabled && settingsObj.localizeHostUi))});`;
   for (const entry of swarmClients.values()) {
     void entry.client.send('Runtime.evaluate', { expression: `${swarmCssExpr}\n${swarmI18nExpr}` }).catch(() => {});
   }
+
   const embedExpr = buildEmbedGlassExpression(
     settingsObj.enabled && settingsObj.glassThemeEnabled,
     settingsObj.themeMode,
@@ -368,10 +360,10 @@ async function attachHubTarget(target) {
     hubClients.delete(target.id);
   });
 
-  const { css, ui } = getAssets();
+  const assets = getAssets();
   const s = settingsStore.get();
   const running = getRunningProjects(appDataDir);
-  const initBundle = `${ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${JSON.stringify(running)});`;
+  const initBundle = buildHubInitBundle(assets, s, running);
 
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: initBundle }).catch(() => null);
   await client.send('Runtime.evaluate', { expression: initBundle });
@@ -388,11 +380,9 @@ async function attachSwarmTarget(target) {
     swarmClients.delete(target.id);
   });
 
-  const { css, ui } = getAssets();
+  const assets = getAssets();
   const s = settingsStore.get();
-  const cssExpr = buildSwarmCssExpression(css, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
-  const i18nExpr = buildSwarmI18nExpression(ui, s.enabled && s.localizeHostUi);
-  const expr = i18nExpr ? `${cssExpr}\n${i18nExpr}` : cssExpr;
+  const expr = buildSwarmBundle(assets, s);
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }).catch(() => null);
   await client.send('Runtime.evaluate', { expression: expr });
 
@@ -422,22 +412,28 @@ async function pollOnce() {
   try {
     const assets = getAssets();
     const s = settingsStore.get();
-    const runningPayload = getRunningProjects(appDataDir);
-    const runningJson = JSON.stringify(runningPayload);
-    if (assets.cssChanged || assets.uiChanged) {
+    if ((assets.cssChanged || assets.uiChanged) && (hubClients.size > 0 || swarmClients.size > 0)) {
       if (assets.uiChanged) {
-        const initBundle = `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${runningJson});`;
+        const runningPayload = getRunningProjects(appDataDir);
+        const initBundle = buildHubInitBundle(assets, s, runningPayload);
         for (const entry of hubClients.values()) {
+          void replaceOnNewDocumentScript(entry, initBundle);
           void entry.client.send('Runtime.evaluate', { expression: initBundle }).catch(() => {});
         }
-        const swarmCssExpr = buildSwarmCssExpression(assets.css, s.enabled && s.glassThemeEnabled, s.backdropIntensity);
-        const swarmI18nExpr = buildSwarmI18nExpression(assets.ui, s.enabled && s.localizeHostUi);
-        const swarmBundle = swarmI18nExpr ? `${swarmCssExpr}\n${swarmI18nExpr}` : swarmCssExpr;
+        const swarmBundle = buildSwarmBundle(assets, s);
         for (const entry of swarmClients.values()) {
+          void replaceOnNewDocumentScript(entry, swarmBundle);
           void entry.client.send('Runtime.evaluate', { expression: swarmBundle }).catch(() => {});
         }
       } else {
-        await broadcastSettingsAndCss(s);
+        const runningPayload = hubClients.size > 0 ? getRunningProjects(appDataDir) : null;
+        if (runningPayload) {
+          const initBundle = buildHubInitBundle(assets, s, runningPayload);
+          for (const entry of hubClients.values()) {
+            void replaceOnNewDocumentScript(entry, initBundle);
+          }
+        }
+        await broadcastSettingsAndCss(s, { sendFullCss: true, updateTargets: true });
       }
     }
 
@@ -448,7 +444,7 @@ async function pollOnce() {
         missingPortPolls += 1;
         if (!launchersHealed) {
           launchersHealed = true;
-          try { configureLaunchers({ dataDir }); } catch {}
+          void configureLaunchersAsync({ dataDir }).catch(() => {});
         }
         if (missingPortPolls >= 2 && !coldStartRelaunchScheduled && s.enabled !== false) {
           const res = maybeAutoRelaunchMac({
@@ -508,6 +504,8 @@ async function pollOnce() {
     }
 
     if (hubClients.size > 0) {
+      const runningPayload = getRunningProjects(appDataDir);
+      const runningJson = JSON.stringify(runningPayload);
       if (runningJson !== lastRunningProjectsJson) {
         lastRunningProjectsJson = runningJson;
         await broadcastRunningProjects(runningPayload);
