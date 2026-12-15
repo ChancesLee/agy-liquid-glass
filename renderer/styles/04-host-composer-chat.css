@@ -27,13 +27,8 @@ body[data-agy-theme] .surface-composer {
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  background: var(--studio-glass-light) var(--studio-bg-glass);
-  backdrop-filter: blur(calc(20px * var(--aglg-glass-scale))) saturate(180%) brightness(var(--studio-glass-brightness));
-  -webkit-backdrop-filter: blur(calc(20px * var(--aglg-glass-scale))) saturate(180%) brightness(var(--studio-glass-brightness));
+  background: var(--studio-glass-light) var(--studio-popover-bg);
   box-shadow: var(--studio-glass-edge);
-  transform: translateZ(0);
-  backface-visibility: hidden;
-  contain: strict;
 }
 
 .surface-composer-card > * {
@@ -97,9 +92,6 @@ html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) .surface-co
     border-radius: inherit;
     padding: 1px;
     opacity: 0.72;
-    transform: translateZ(0);
-    backface-visibility: hidden;
-    contain: strict;
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     mask-composite: exclude;

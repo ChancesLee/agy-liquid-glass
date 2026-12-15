@@ -8,6 +8,7 @@
   .surface-composer-card::before,
   [data-testid="model-selector-trigger"],
   [role="dialog"]:not(.aglg-panel):not(.aglg-popover),
+  [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover),
   body[data-agy-theme] .agy-dialog,
   [role="menu"]:not(.aglg-file-menu)::before,
   [role="listbox"]:not(.aglg-dropdown-menu)::before,
@@ -49,7 +50,7 @@
 
   .aglg-shell::before,
   .settings-modal-backdrop,
-  body[data-agy-theme] .fixed.inset-0:has(> .agy-dialog)::before {
+  body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
     background: var(--studio-backdrop-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;

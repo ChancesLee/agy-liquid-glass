@@ -90,16 +90,12 @@ html[data-aglg-layout="on"] div.bg-sidebar [data-testid="conversation-row-sideba
   width: 14px;
   height: 14px;
   flex: none;
-  background-color: var(--studio-badge-amber);
-  opacity: 0.82;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/%3E%3C/svg%3E");
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
+  opacity: 0.85;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23F5D29C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
+}
+
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]) div.bg-sidebar [data-testid="conversation-row-sidebar"][data-pinned="true"] > .grow.min-w-0 > div > div::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a35d12' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/%3E%3C/svg%3E");
 }
 
 html[data-aglg-layout="on"] div.bg-sidebar [data-testid="conversation-row-sidebar"][data-pinned="true"] > .grow.min-w-0 span.truncate {
@@ -151,27 +147,21 @@ html[data-aglg-layout="on"] button[data-testid="project-header"] [data-testid="p
   margin-left: 4px;
   flex: none;
   transform: rotate(0deg);
-  background-color: var(--studio-ink-muted);
-  opacity: 0.38;
+  opacity: 0.42;
   pointer-events: none;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FCFBF8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
   transition:
     transform var(--motion-short) var(--motion-ease),
-    opacity var(--motion-short) var(--motion-ease),
-    background-color var(--motion-short) var(--motion-ease);
+    opacity var(--motion-short) var(--motion-ease);
+}
+
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]) button[data-testid="project-header"] [data-testid="project-header-label"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232d2b28' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");
 }
 
 html[data-aglg-layout="on"] button[data-testid="project-header"][aria-expanded="true"] [data-testid="project-header-label"]::after {
   transform: rotate(90deg);
-  opacity: 0.68;
-  background-color: var(--studio-ink);
+  opacity: 0.72;
 }
 
 html[data-aglg-layout="on"] [data-testid="project-header-icon"] > span:has(> [data-testid="sidecar-workspace-overlay"]) {
@@ -200,13 +190,12 @@ html[data-aglg-layout="on"] [data-testid="project-header-icon"] [data-testid="si
 
 html[data-aglg-layout="on"] [data-testid="project-header-container"]:hover [data-testid="sidecar-workspace-overlay"],
 html[data-aglg-layout="on"] [data-testid="project-header-container"]:focus-within [data-testid="sidecar-workspace-overlay"],
-html[data-aglg-layout="on"] [data-testid="project-header-container"][data-aglg-project-running] [data-testid="sidecar-workspace-overlay"],
-html[data-aglg-layout="on"] [data-testid="project-header-container"]:has([data-testid="project-header-actions"] :is([aria-expanded="true"], [data-state="open"], [data-popup-open])) [data-testid="sidecar-workspace-overlay"] {
+html[data-aglg-layout="on"] [data-testid="project-header-container"][data-aglg-project-running] [data-testid="sidecar-workspace-overlay"] {
   opacity: 0 !important;
   visibility: hidden !important;
 }
 
-html[data-aglg-layout="on"] [data-testid="project-header-container"]:not([data-aglg-project-running]):not(:hover):not(:focus-within):not(:has([data-testid="project-header-actions"] :is([aria-expanded="true"], [data-state="open"], [data-popup-open]))):has([data-testid="sidecar-workspace-overlay"]) button[data-testid="project-header"] {
+html[data-aglg-layout="on"] [data-testid="project-header-container"]:not([data-aglg-project-running]):not(:hover):not(:focus-within) button[data-testid="project-header"]:has([data-testid="sidecar-workspace-overlay"]) {
   padding-right: 28px !important;
 }
 
@@ -256,12 +245,6 @@ html[data-aglg-layout="on"] div.bg-sidebar .agy-sidebar-row > .relative.flex.ite
   margin-left: 10px !important;
 }
 
-html[data-aglg-layout="on"] div.bg-sidebar .agy-sidebar-row > .grow.min-w-0 span.truncate {
-  text-overflow: clip !important;
-  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
-}
-
 html[data-aglg-layout="on"] div.bg-sidebar .agy-sidebar-row .agy-row-status span[data-screenshot-volatile="true"] {
   font-size: 11px !important;
   font-weight: 400 !important;
@@ -298,16 +281,12 @@ html[data-aglg-layout="on"] div.bg-sidebar .pl-5 > .w-full.group > button[type="
   width: 11px;
   height: 11px;
   flex: none;
-  background-color: currentColor;
   opacity: 0.85;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23DBD7CE' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+}
+
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]) div.bg-sidebar .pl-5 > .w-full.group > button[type="button"]:not([data-testid])::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2365625c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
 }
 
 html[data-aglg-layout="on"] div.bg-sidebar .pl-5 > .w-full.group > button[type="button"]:not([data-testid])::after {

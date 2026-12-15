@@ -77,18 +77,22 @@ html:not([data-agy-custom-font]) body[data-agy-theme] :is([data-testid="agent-re
   --shell-canvas: transparent !important;
 }
 
-/* Main workspace card gets a subtle dark scrim so the radial studio light glows visibly behind glass */
+/* Main workspace card gets a light-edge translucent layer (avoid full-pane backdrop-filter or drop-shadow to keep 120fps scrolling) */
 [data-main-content-body="true"],
 [data-side-panel-body="true"] {
-  background: linear-gradient(180deg, rgb(255 255 255 / 5%) 0%, transparent 16%), var(--studio-main-tint) !important;
+  background: linear-gradient(180deg, rgb(255 255 255 / 10%) 0%, rgb(255 255 255 / 2%) 24%, transparent 60%), var(--studio-main-tint) !important;
   border-radius: 16px !important;
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 15%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 30%) !important;
 }
 
 html[data-aglg-color-mode="dark"] :is([data-main-content-body="true"], [data-side-panel-body="true"]),
 html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-main-content-body="true"],
 html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-side-panel-body="true"] {
-  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 10%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 252 245 / 14%),
+    inset 0 1px 0 rgb(255 252 245 / 18%) !important;
 }
 
 /* Remove opaque bottom gradient overlay above Composer */
@@ -97,8 +101,14 @@ html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-side-
   background-image: none !important;
 }
 
-/* Frosted Liquid Glass sidebar & aux panes (keep backdrop-filter off div.bg-sidebar so fixed context menus stay aligned) */
-div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar),
+/* Frosted Liquid Glass sidebar & aux panes (keep backdrop-filter off div.bg-sidebar for crisp scrolling and aligned menus) */
+div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 11%) 0%, rgb(255 255 255 / 3%) 30%, transparent 100%), var(--studio-sidebar-glass) !important;
+  box-shadow: inset -0.5px 0 0 rgb(255 255 255 / 18%), inset 0 0.5px 0 rgb(255 255 255 / 26%) !important;
+  border-color: var(--studio-line) !important;
+  color: var(--studio-ink-body) !important;
+}
+
 [data-sidebar="sidebar"],
 [data-testid="overview-panel-host-sibling"] {
   background: linear-gradient(180deg, rgb(255 255 255 / 6%), transparent 28%), var(--studio-sidebar-glass) !important;

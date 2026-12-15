@@ -22,6 +22,12 @@
   pointer-events: none;
   line-height: 0;
   vertical-align: middle;
+  contain: layout paint style;
+}
+
+.aglg-orb-slot canvas {
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 .aglg-orb-chat {

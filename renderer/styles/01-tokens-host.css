@@ -3,12 +3,14 @@
    100% ported from Kollektiva ui/src/theme.css, style.css & studio-interactions.css
    ========================================================================== */
 
+:root {
+  --aglg-glass-scale: 1;
+}
+
 :root,
 body,
 body[data-agy-theme],
 body.theme-light {
-  --aglg-glass-scale: 1;
-
   /* Clear Antigravity outer white shell canvas & restore high-contrast warm inks */
   --shell: transparent !important;
   --shell-canvas: transparent !important;
@@ -156,11 +158,13 @@ body.theme-light {
   --studio-token-decision: #b8dfca;
   --studio-badge-amber: #f5d29c;
 
-  /* Warm stone overhead light stage: shift highlight to top edge to avoid right-side overexposure */
+  /* Depth studio stage: organic soft light pockets for glass refraction */
   --studio-stage-bg:
-    linear-gradient(90deg, rgb(28 25 22 / 46%), rgb(28 25 22 / 10%) 52%, rgb(28 25 22 / 18%) 100%),
-    linear-gradient(0deg, rgb(26 23 20 / 56%), transparent 34% 78%, rgb(37 31 25 / 10%)),
-    radial-gradient(ellipse 66% 44% at 56% -8%, #e6dfd2 0%, #bfb7aa 42%, #928a7e 86%);
+    radial-gradient(ellipse 46% 36% at 14% 18%, rgb(245 214 166 / 44%) 0%, rgb(245 214 166 / 10%) 50%, transparent 80%),
+    radial-gradient(ellipse 54% 40% at 84% 10%, rgb(255 246 230 / 48%) 0%, rgb(228 216 196 / 14%) 52%, transparent 82%),
+    radial-gradient(ellipse 44% 38% at 34% 84%, rgb(184 223 202 / 22%) 0%, transparent 74%),
+    radial-gradient(ellipse 50% 42% at 88% 86%, rgb(247 198 163 / 28%) 0%, transparent 74%),
+    linear-gradient(125deg, #524c44 0%, #7d7569 38%, #5d564d 68%, #3e3933 100%);
 
 }
 
@@ -297,10 +301,12 @@ html:not([data-aglg-color-mode="light"]) body.theme-dark {
   --studio-token-decision: #abc5b5;
   --studio-badge-amber: #e4bf93;
 
-  /* Exact Kollektiva Dark Radial Light Stage */
+  /* Depth Dark Radial Light Stage */
   --studio-stage-bg:
-    linear-gradient(90deg, rgb(15 18 18 / 67%), transparent 62%),
-    linear-gradient(0deg, rgb(13 15 15 / 72%), transparent 34% 80%, rgb(15 18 18 / 28%)),
-    radial-gradient(ellipse at 65% 24%, #807e76 0%, #494a43 47%, #292b29 88%);
+    radial-gradient(ellipse 46% 36% at 14% 20%, rgb(245 210 156 / 20%) 0%, rgb(245 210 156 / 4%) 52%, transparent 80%),
+    radial-gradient(ellipse 52% 40% at 84% 12%, rgb(154 209 245 / 15%) 0%, rgb(154 209 245 / 3%) 54%, transparent 82%),
+    radial-gradient(ellipse 44% 38% at 36% 84%, rgb(184 223 202 / 12%) 0%, transparent 76%),
+    radial-gradient(ellipse 48% 40% at 88% 86%, rgb(243 179 170 / 13%) 0%, transparent 76%),
+    linear-gradient(130deg, #131210 0%, #26231f 42%, #1a1917 72%, #0e0d0c 100%);
 }
 
