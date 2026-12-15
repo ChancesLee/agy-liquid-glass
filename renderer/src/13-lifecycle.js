@@ -1,0 +1,713 @@
+  function runMount() {
+    state.mountTimer = null;
+    if (state.disposed) return;
+    mountComposerCapsules();
+    mountSidebarEntry();
+    mountSidebarScrollState();
+    mountSmoothScroller();
+    refreshActiveResponseExitSnapshots();
+    scanVisibleQueueCards();
+    refreshTrackedQueuedItemRects();
+    mountThinkingOrbs();
+    mountSmoothCarets();
+    mountSettingsEnhancements();
+    mountAttachmentClickability();
+    mountSidePanelFilePreviews();
+
+    const activeGroup = document.querySelector('[data-aglg-root="composer"]');
+    const convId = activeGroup?.dataset?.convId || '';
+    const curPath = location.pathname;
+    if (convId !== state.lastObservedConvId || curPath !== state.lastTrackedConvUrl) {
+      state.convSettledAt = performance.now();
+      state.lastTrackedConvUrl = curPath;
+      state.trackedQueuedItems = [];
+      state.lastInteractedQueueCard = null;
+    }
+    const mainBody = document.querySelector('[data-main-content-body="true"]');
+    const stepCount = mainBody
+      ? mainBody.childElementCount + mainBody.querySelectorAll('[data-testid="agent-response"], [data-testid="user-message-bubble"]').length
+      : -1;
+    if (convId !== state.lastObservedConvId || stepCount !== state.lastObservedStepCount) {
+      state.lastObservedConvId = convId;
+      state.lastObservedStepCount = stepCount;
+      scheduleTelemetryRefresh(1100);
+    }
+  }
+
+  function scheduleMount() {
+    if (state.disposed || state.mountTimer !== null) return;
+    state.mountTimer = setTimeout(runMount, 250);
+  }
+
+  function captureSendActionFromEventTarget(target, { isPointerDown = false } = {}) {
+    if (!target || !state.settings.enabled || isReducedMotion()) return;
+    const targetEl = target.nodeType === 1 ? target : target.parentElement;
+    if (!targetEl || targetEl.closest?.('[data-aglg-root]')) return;
+
+    const btn = targetEl.closest?.('button, [role="button"]');
+    if (btn && !btn.closest?.('[role="menu"], [role="listbox"], .surface-composer-card')) {
+      const queueCard = findQueueCardForButton(btn);
+      if (queueCard) {
+        const snap = snapshotQueueCard(queueCard);
+        if (snap) state.lastInteractedQueueCard = snap;
+        state.lastQueueActionTs = performance.now();
+        if (classifySendTrigger(btn) === 'immediate' || !isQueueDestructiveOrEditButton(btn)) {
+          capturePendingFromQueueCard(queueCard, 'immediate', snap);
+        }
+        return;
+      }
+    }
+
+    if (isPointerDown) return;
+
+    const menuBtn = targetEl.closest?.('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"], [data-testid*="menu"] button');
+    if (menuBtn) {
+      const mode = classifySendTrigger(menuBtn, { inMenu: true });
+      if (mode === 'immediate') {
+        const prevLen = state.pendingSends.length;
+        capturePendingSend(resolveActiveComposer(), 'immediate');
+        if (state.pendingSends.length === prevLen) {
+          const now = performance.now();
+          const fallbackItem = (state.lastInteractedQueueCard && (now - state.lastInteractedQueueCard.ts) < 10_000)
+            ? state.lastInteractedQueueCard
+            : state.trackedQueuedItems[0];
+          if (fallbackItem) {
+            capturePendingFromQueueCard(fallbackItem.el?.isConnected ? fallbackItem.el : null, 'immediate', fallbackItem);
+          }
+        }
+      } else if (mode) {
+        capturePendingSend(resolveActiveComposer(), mode);
+      }
+      return;
+    }
+
+    const composerBtn = targetEl.closest?.('.surface-composer button, .surface-composer [role="button"]');
+    if (composerBtn) {
+      const mode = classifySendTrigger(composerBtn, { inComposer: true });
+      if (mode) {
+        capturePendingSend(composerBtn.closest('.surface-composer'), mode);
+      }
+      return;
+    }
+
+    if (btn && classifySendTrigger(btn) === 'immediate') {
+      capturePendingSend(resolveActiveComposer(), 'immediate');
+    }
+  }
+
+  const onDocPointerDown = e => {
+    if (e.button === 0) {
+      captureSendActionFromEventTarget(e.target, { isPointerDown: true });
+    }
+  };
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  cleanupFns.push(() => document.removeEventListener('pointerdown', onDocPointerDown, true));
+
+  const onDocClick = e => {
+    if (state.activeFileMenu && !state.activeFileMenu.el.contains(e.target)) {
+      const sinceOpen = performance.now() - (state.activeFileMenu.openedAt || 0);
+      if (sinceOpen > 180 && !e.ctrlKey) {
+        closeFileMenu();
+      }
+    }
+    if (state.activePopover && !state.activePopover.el.contains(e.target) && !state.activePopover.anchorEl.contains(e.target)) {
+      closePopover();
+    }
+    if (state.activeDropdown && !state.activeDropdown.menuEl.contains(e.target) && !state.activeDropdown.triggerEl.contains(e.target)) {
+      closeDropdown();
+    }
+    if (state.dashboardOpen) {
+      const navClick = e.target?.closest?.('div.bg-sidebar a, div.bg-sidebar button, [data-sidebar="sidebar"] a, [data-sidebar="sidebar"] button');
+      if (navClick && !navClick.closest?.('[data-aglg-root="sidebar-nav"]')) {
+        closeDashboard();
+      }
+    }
+    if (
+      state.settings.enabled
+      && e.button === 0
+      && !e.metaKey
+      && !e.ctrlKey
+      && !e.shiftKey
+      && !e.altKey
+      && !e.target?.closest?.('[data-aglg-root="file-menu"], [data-aglg-root="office-preview"], [data-aglg-root="fallback-drawer"]')
+    ) {
+      const fileTarget = resolveFileTarget(e.target);
+      if (fileTarget && fileTarget.uri) {
+        state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
+        const isHostInteractive = fileTarget.el.matches?.('[role="button"], button, [role="treeitem"], [data-tab-id], [data-testid="user-message-document-chip"]');
+        if (isHostInteractive) {
+          closeFallbackDrawer();
+        } else {
+          e.preventDefault();
+          e.stopPropagation();
+          openFileInRightPanel(fileTarget, { openSearch: false });
+        }
+      }
+    }
+    captureSendActionFromEventTarget(e.target, { isPointerDown: false });
+    if (e.target?.closest?.('button[data-testid="project-header"]')) {
+      setTimeout(() => {
+        if (!state.disposed) {
+          mountThinkingOrbs();
+          void refreshRunningProjects();
+        }
+      }, 80);
+    }
+  };
+  document.addEventListener('click', onDocClick, true);
+  cleanupFns.push(() => document.removeEventListener('click', onDocClick, true));
+
+  const onFocusIn = e => {
+    const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
+    if (editable) {
+      state.lastFocusedComposer = editable.closest('.surface-composer');
+    }
+  };
+  document.addEventListener('focusin', onFocusIn, true);
+  cleanupFns.push(() => document.removeEventListener('focusin', onFocusIn, true));
+
+  const onDocContextMenu = e => {
+    if (!state.settings.enabled) return;
+    const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (targetEl?.closest?.('[data-aglg-root="file-menu"]')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const fileTarget = resolveFileTarget(targetEl);
+    if (!fileTarget) {
+      closeFileMenu();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    openFileContextMenu(fileTarget, e.clientX, e.clientY);
+  };
+  document.addEventListener('contextmenu', onDocContextMenu, true);
+  cleanupFns.push(() => document.removeEventListener('contextmenu', onDocContextMenu, true));
+
+  const onKeyDown = e => {
+    if (e.key === 'Escape') {
+      if (state.activeFileMenu) closeFileMenu();
+      else if (state.activeDropdown) closeDropdown();
+      else if (state.activePopover) closePopover();
+      else if (state.activeFallbackDrawer) closeFallbackDrawer();
+      else if (state.dashboardOpen) closeDashboard();
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
+      if (editable) {
+        const composerEl = editable.closest('.surface-composer');
+        state.lastFocusedComposer = composerEl;
+        capturePendingSend(composerEl, (e.metaKey || e.ctrlKey || e.altKey) ? 'immediate' : 'send');
+      }
+    } else if ((e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('button[data-testid="project-header"]')) {
+      setTimeout(() => {
+        if (!state.disposed) {
+          mountThinkingOrbs();
+          void refreshRunningProjects();
+        }
+      }, 80);
+    }
+  };
+  document.addEventListener('keydown', onKeyDown, true);
+  cleanupFns.push(() => document.removeEventListener('keydown', onKeyDown, true));
+
+  let resizeRaf = 0;
+  const runResize = () => {
+    resizeRaf = 0;
+    if (state.disposed) return;
+    closeFileMenu(true);
+    closeDropdown(true);
+    if (state.activePopover) positionPopover(state.activePopover.el, state.activePopover.anchorEl);
+    if (state.dashboardOpen) syncSidebarOffset();
+    refreshTrackedQueuedItemRects();
+    const active = document.activeElement;
+    if (active && caretEntries.has(active)) scheduleSmoothCaret(active);
+  };
+  const onResize = () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(runResize);
+  };
+  window.addEventListener('resize', onResize);
+  cleanupFns.push(() => {
+    window.removeEventListener('resize', onResize);
+    if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+  });
+
+  function clearStaleFlyingAttrs() {
+    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
+      delete node.dataset.aglgFlying;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-flying-step]')) {
+      delete node.dataset.aglgFlyingStep;
+    }
+  }
+
+  function matchPendingForBubble(bubble, isLastBubble) {
+    const list = state.pendingSends;
+    if (!list.length || !bubble) return null;
+    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
+    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const snippet = p.textSnippet || '';
+      if (snippet && bubbleSnippet) {
+        if (snippet.length === 1) {
+          if (bubbleSnippet === snippet) {
+            list.splice(i, 1);
+            return p;
+          }
+        } else {
+          const prefix = snippet.slice(0, Math.min(28, snippet.length));
+          const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+          if (bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix)) {
+            list.splice(i, 1);
+            return p;
+          }
+        }
+      }
+    }
+
+    if (!bubbleSnippet && bubbleHasAtt) {
+      const idx = list.findIndex(p => !p.textSnippet && p.hasAttachment);
+      if (idx >= 0) return list.splice(idx, 1)[0];
+    }
+
+    if (isLastBubble && list.length === 1) {
+      const only = list[0];
+      if (!only.textSnippet || !bubbleSnippet || bubbleSnippet.includes(only.textSnippet.slice(0, 12))) {
+        list.shift();
+        return only;
+      }
+    }
+    return null;
+  }
+
+  function matchTrackedQueueItemForBubble(bubble) {
+    const items = state.trackedQueuedItems;
+    if (!items.length || !bubble) return null;
+    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
+    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const snippet = item?.textSnippet || '';
+      let matched = false;
+      if (snippet && bubbleSnippet) {
+        if (snippet.length === 1) {
+          matched = bubbleSnippet === snippet;
+        } else {
+          const prefix = snippet.slice(0, Math.min(28, snippet.length));
+          const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+          matched = bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix);
+        }
+      } else if (!bubbleSnippet && bubbleHasAtt && !snippet && item.hasAttachment) {
+        matched = true;
+      }
+      if (!matched) continue;
+      items.splice(i, 1);
+      const liveRect = item.el?.isConnected ? item.el.getBoundingClientRect() : null;
+      const cardRect = (liveRect && liveRect.width > 0 && liveRect.height > 0) ? liveRect : item.lastRect;
+      if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return null;
+      const textRect = item.el?.isConnected ? measureCardTextRect(item.el) : (item.lastTextRect || cardRect);
+      const now = performance.now();
+      return {
+        ts: now,
+        expiresAt: now + 15000,
+        mode: 'dequeue',
+        sourceKind: 'queue-card',
+        sourceCardEl: item.el || null,
+        composerRect: cardRect,
+        inputRect: cardRect,
+        textRect,
+        fontStyle: item.fontStyle || null,
+        textSnippet: snippet,
+        hasAttachment: Boolean(item.hasAttachment)
+      };
+    }
+    return null;
+  }
+
+  function matchInteractedQueueCardForBubble(bubble) {
+    const item = state.lastInteractedQueueCard;
+    if (!item || !bubble) return null;
+    if ((performance.now() - item.ts) > 15_000) {
+      state.lastInteractedQueueCard = null;
+      return null;
+    }
+    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
+    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    const snippet = item.textSnippet || '';
+    let matched = false;
+    if (snippet && bubbleSnippet) {
+      if (snippet.length === 1) matched = bubbleSnippet === snippet;
+      else {
+        const prefix = snippet.slice(0, Math.min(28, snippet.length));
+        const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
+        matched = bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix);
+      }
+    } else if (!bubbleSnippet && bubbleHasAtt && !snippet && item.hasAttachment) {
+      matched = true;
+    }
+    if (!matched) return null;
+    state.lastInteractedQueueCard = null;
+    const cardRect = item.lastRect;
+    if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return null;
+    return {
+      ts: performance.now(),
+      expiresAt: performance.now() + 15000,
+      mode: 'immediate',
+      sourceKind: 'queue-card',
+      sourceCardEl: item.el || null,
+      composerRect: cardRect,
+      inputRect: cardRect,
+      textRect: item.lastTextRect || cardRect,
+      fontStyle: item.fontStyle || null,
+      textSnippet: snippet,
+      hasAttachment: Boolean(item.hasAttachment)
+    };
+  }
+
+  let lastCancelCheckPerf = 0;
+  let hadFlyingState = false;
+  const ORB_WATCH_SELECTOR = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
+
+  const observer = new MutationObserver(records => {
+    if (state.disposed) return;
+    let needDialogSync = false;
+    let needOrbsSync = false;
+    let needScheduleMount = false;
+    const nowPerf = performance.now();
+    if (nowPerf - lastCancelCheckPerf >= 120) {
+      lastCancelCheckPerf = nowPerf;
+      if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
+        smoothStream.lastGeneratingTs = nowPerf;
+      }
+    }
+    if (state.pendingSends.length) {
+      state.pendingSends = state.pendingSends.filter(p => p && nowPerf < p.expiresAt);
+    }
+    const hasFlyingNow = state.pendingSends.length > 0 || Boolean(state.activeSendFlight);
+    if (hasFlyingNow) {
+      hadFlyingState = true;
+    } else if (hadFlyingState) {
+      hadFlyingState = false;
+      clearStaleFlyingAttrs();
+    }
+    const checkComposerPending = state.pendingSends.some(p => p.sourceKind === 'composer');
+    const addedUserBubbles = [];
+    const addedNonBubbleNodes = [];
+    let hasRemovedNodes = false;
+    let hasAddedElements = false;
+    let needFilePreviewSync = false;
+    const responseMarkdownRecords = [];
+    const agentResponseRecords = [];
+    const isNonPluginNode = n => n?.nodeType === 1 && !n.hasAttribute?.('data-aglg-root') && !n.closest?.('[data-aglg-root]');
+    for (const rec of records) {
+      if (rec.type === 'attributes') {
+        if (rec.attributeName === 'class' && isInsideResponseMarkdown(rec.target)) continue;
+        if (rec.attributeName === 'data-status') {
+          needOrbsSync = true;
+        } else if (rec.attributeName === 'class') {
+          const target = rec.target;
+          if (target?.nodeType === 1
+            && !target.closest?.('[data-aglg-root], .aglg-shell')
+            && (target.classList?.contains('animate-shimmer-text') || target.previousElementSibling?.dataset?.aglgRoot === 'orb-chat')) {
+            needOrbsSync = true;
+          }
+        }
+        continue;
+      }
+      if (rec.type === 'childList' && isInsideResponseMarkdown(rec.target)) {
+        responseMarkdownRecords.push(rec);
+        continue;
+      }
+      if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-aglg-root]')) {
+        continue;
+      }
+
+      if (rec.removedNodes?.length) hasRemovedNodes = true;
+      if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-side-panel-body="true"]')) {
+        needFilePreviewSync = true;
+      }
+
+      const targetInsideAgent = isInsideAgentResponse(rec.target);
+      let recordTouchesAgent = targetInsideAgent;
+      let hasHostAddedInRec = false;
+      let hasHostRemovedInRec = false;
+      if (recordTouchesAgent && rec.removedNodes?.length) {
+        for (const rn of rec.removedNodes) {
+          if (isNonPluginNode(rn)) { hasHostRemovedInRec = true; break; }
+        }
+      }
+
+      let pushedRecordForMarkdown = false;
+      for (const node of rec.addedNodes || []) {
+        if (node.nodeType !== 1 || node.hasAttribute?.('data-aglg-root') || node.closest?.('[data-aglg-root]')) continue;
+        hasAddedElements = true;
+        hasHostAddedInRec = true;
+        needScheduleMount = true;
+
+        if (!recordTouchesAgent && (node.matches?.(AGENT_RESPONSE_SELECTOR) || node.querySelector?.(AGENT_RESPONSE_SELECTOR))) {
+          recordTouchesAgent = true;
+        }
+        if (!pushedRecordForMarkdown && (node.matches?.(RESPONSE_MD_SELECTOR) || node.querySelector?.(RESPONSE_MD_SELECTOR))) {
+          responseMarkdownRecords.push(rec);
+          pushedRecordForMarkdown = true;
+        }
+        if (!needDialogSync && (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]'))) {
+          needDialogSync = true;
+        }
+        if (!needOrbsSync && (node.matches?.(ORB_WATCH_SELECTOR) || node.querySelector?.(ORB_WATCH_SELECTOR))) {
+          needOrbsSync = true;
+        }
+        if (!needFilePreviewSync && (node.matches?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]') || node.querySelector?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]'))) {
+          needFilePreviewSync = true;
+        }
+        let matchedBubble = false;
+        if (node.matches?.('[data-testid="user-message-bubble"]')) {
+          addedUserBubbles.push(node);
+          matchedBubble = true;
+        } else if (node.querySelectorAll) {
+          const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
+          if (innerBubbles.length) {
+            for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
+            matchedBubble = true;
+          }
+        }
+        if (!matchedBubble && checkComposerPending) {
+          addedNonBubbleNodes.push(node);
+        }
+      }
+
+      if (recordTouchesAgent && (hasHostAddedInRec || hasHostRemovedInRec)) {
+        agentResponseRecords.push(rec);
+      }
+      if (!hasAddedElements && hasRemovedNodes && !targetInsideAgent) {
+        needScheduleMount = true;
+      }
+    }
+
+    if (hasAddedElements && state.activeSendFlight?.syncExternalFooters) {
+      state.activeSendFlight.syncExternalFooters();
+    }
+
+    if ((hasRemovedNodes || addedUserBubbles.length > 0) && state.trackedQueuedItems.length > 0) {
+      refreshTrackedQueuedItemRects();
+    }
+
+    if (addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
+      const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
+      const lastGlobalBubble = allBubbles[allBubbles.length - 1];
+      for (const candidate of addedUserBubbles) {
+        let pending = matchPendingForBubble(candidate, candidate === lastGlobalBubble)
+          || matchTrackedQueueItemForBubble(candidate)
+          || matchInteractedQueueCardForBubble(candidate);
+        if (
+          !pending
+          && addedUserBubbles.length === 1
+          && candidate === lastGlobalBubble
+          && state.settings.enabled
+          && !isReducedMotion()
+          && (nowPerf - state.convSettledAt) > 1200
+          && location.pathname === state.lastTrackedConvUrl
+          && ((nowPerf - smoothStream.lastGeneratingTs) < 12_000 || (nowPerf - state.lastQueueActionTs) < 12_000)
+        ) {
+          pending = buildSyntheticQueueOriginPending(candidate);
+        }
+        if (pending) {
+          state.activeSendFlight?.finish?.(false);
+          state.activeSendFlight = null;
+          clearStaleFlyingAttrs();
+          animateSentMessageBubble(candidate, pending);
+        }
+      }
+    }
+
+    if (addedNonBubbleNodes.length > 0 && state.pendingSends.some(p => p.sourceKind === 'composer')) {
+      for (let i = 0; i < state.pendingSends.length; i++) {
+        const pending = state.pendingSends[i];
+        if (pending.sourceKind !== 'composer') continue;
+        const cardEl = findQueuedCardCandidate(addedNonBubbleNodes, pending);
+        if (!cardEl) continue;
+        state.pendingSends.splice(i, 1);
+        i -= 1;
+        const cardRect = cardEl.getBoundingClientRect();
+        state.trackedQueuedItems.push({
+          el: cardEl,
+          textSnippet: pending.textSnippet || extractCardMessageText(cardEl),
+          hasAttachment: pending.hasAttachment,
+          fontStyle: pending.fontStyle,
+          lastRect: cardRect,
+          lastTextRect: measureCardTextRect(cardEl),
+          ts: nowPerf
+        });
+        while (state.trackedQueuedItems.length > 12) state.trackedQueuedItems.shift();
+        state.activeSendFlight?.finish?.(false);
+        state.activeSendFlight = null;
+        clearStaleFlyingAttrs();
+        animateMessageFlight(cardEl, pending, { isBubble: false });
+        requestAnimationFrame(() => {
+          if (!state.disposed) refreshTrackedQueuedItemRects();
+        });
+        setTimeout(() => {
+          if (!state.disposed) refreshTrackedQueuedItemRects();
+        }, 220);
+      }
+    }
+    if (responseMarkdownRecords.length > 0) handleResponseMarkdownMutations(responseMarkdownRecords);
+    if (agentResponseRecords.length > 0) handleAgentResponseMutations(agentResponseRecords);
+    if (needDialogSync) mountSettingsEnhancements();
+    if (needOrbsSync) mountThinkingOrbs();
+    if (needFilePreviewSync) mountSidePanelFilePreviews();
+    if (needScheduleMount) scheduleMount();
+  });
+  if (document.body) {
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-status', 'class']
+    });
+  }
+  cleanupFns.push(() => observer.disconnect());
+
+  const classObserver = new MutationObserver(() => {
+    if (state.settings.themeMode === 'auto') {
+      document.documentElement.dataset.aglgColorMode = resolveColorMode();
+      syncThemeQuickButton();
+      refreshAllOrbThemes();
+    }
+  });
+  classObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  if (document.body) classObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  cleanupFns.push(() => classObserver.disconnect());
+
+  const pollTimer = setInterval(() => {
+    if (state.disposed || document.hidden) return;
+    scanVisibleQueueCards();
+    if (state.trackedQueuedItems.length > 0) refreshTrackedQueuedItemRects();
+    const activeGroup = document.querySelector('[data-aglg-root="composer"]');
+    const convId = activeGroup?.dataset?.convId || '';
+    const liveExec = readLiveExecutionStatus(convId);
+    const key = liveExec?.convId || convId || '__latest__';
+    const prevRunning = Boolean(state.lastRunningByConv.get(key));
+    const isRunning = Boolean(liveExec?.running);
+    if (isRunning !== prevRunning) {
+      setBoundedMapEntry(state.lastRunningByConv, key, isRunning, 64);
+    }
+    const turnJustFinished = prevRunning && !isRunning;
+    const now = Date.now();
+    if (turnJustFinished) {
+      void refreshActiveTelemetry(true);
+    } else if (now - state.lastTelemetryFetchMs >= (isRunning ? 2000 : 6000)) {
+      void refreshActiveTelemetry(false);
+    }
+    if (!state.receivedRunningProjectsPush || now - state.lastRunningProjectsFetchMs >= 30_000) {
+      void refreshRunningProjects();
+    }
+  }, 2000);
+  cleanupFns.push(() => clearInterval(pollTimer));
+
+  globalThis.__aglgDispose = () => {
+    state.disposed = true;
+    if (state.mountTimer !== null) {
+      clearTimeout(state.mountTimer);
+      state.mountTimer = null;
+    }
+    if (state.telemetryTimer !== null) {
+      clearTimeout(state.telemetryTimer);
+      state.telemetryTimer = null;
+    }
+    if (exitSnapshotRaf) {
+      cancelAnimationFrame(exitSnapshotRaf);
+      exitSnapshotRaf = 0;
+    }
+    if (orbRaf) {
+      cancelAnimationFrame(orbRaf);
+      orbRaf = 0;
+    }
+    orbScratchPool.clear();
+    orbIo?.disconnect?.();
+    orbInstances.clear();
+    for (const entry of caretEntries.values()) {
+      entry.cleanup?.();
+    }
+    caretEntries.clear();
+    for (const host of document.querySelectorAll('[data-aglg-orb-replaced]')) {
+      delete host.dataset.aglgOrbReplaced;
+    }
+    for (const host of document.querySelectorAll('[data-aglg-orb-hidden]')) {
+      delete host.dataset.aglgOrbHidden;
+    }
+    for (const host of document.querySelectorAll('[data-aglg-step-orb]')) {
+      delete host.dataset.aglgStepOrb;
+    }
+    for (const host of document.querySelectorAll('[data-aglg-project-running]')) {
+      delete host.dataset.aglgProjectRunning;
+    }
+    sidebarResizeObserver?.disconnect();
+    sidebarResizeObserver = null;
+    observedSidebarEl = null;
+    sidebarScrollCleanup?.();
+    sidebarScrollCleanup = null;
+    observedSidebarScroller = null;
+    disposeSmoothStreaming();
+    for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
+      delete scroller.dataset.aglgScrolled;
+    }
+    state.pendingSends = [];
+    state.trackedQueuedItems = [];
+    state.lastInteractedQueueCard = null;
+    state.lastQueueActionTs = 0;
+    state.lastFocusedComposer = null;
+    state.activeSendFlight?.finish?.(false);
+    state.activeSendFlight = null;
+    clearStaleFlyingAttrs();
+    closeFileMenu(true);
+    closeFallbackDrawer(true);
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    state.toastEl?.remove();
+    state.toastEl = null;
+    for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) {
+      delete node.dataset.aglgPreviewReplaced;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) {
+      delete node.dataset.aglgFileClickable;
+    }
+    closePopover(true);
+    closeDashboard(true);
+    cleanupSettingsEnhancements();
+    globalThis.__aglgI18n?.dispose?.();
+    for (const node of document.querySelectorAll('[data-aglg-bound-click]')) {
+      delete node.dataset.aglgBoundClick;
+    }
+    for (const fn of cleanupFns) {
+      try { fn(); } catch {}
+    }
+    for (const entry of state.pendingRpc.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error('Disposed'));
+    }
+    state.pendingRpc.clear();
+    document.getElementById(STYLE_ID)?.remove();
+    document.getElementById(WIDGET_STYLE_ID)?.remove();
+    delete document.documentElement.dataset.aglgGlass;
+    delete document.documentElement.dataset.aglgLayout;
+    delete document.documentElement.dataset.aglgSmoothStream;
+    delete document.documentElement.dataset.aglgColorMode;
+    delete document.documentElement.dataset.aglgDashboard;
+    delete document.documentElement.dataset.aglgOrbsChat;
+    delete document.documentElement.dataset.aglgOrbsSidebar;
+    document.documentElement.style.removeProperty('--aglg-glass-scale');
+    for (const node of document.querySelectorAll('[data-aglg-root]')) node.remove();
+    delete globalThis.__aglgApplyCss;
+    delete globalThis.__aglgApplySettings;
+    delete globalThis.__aglgApplyRunningProjects;
+    delete globalThis.__aglgResolve;
+    delete globalThis.__aglgDispose;
+  };
+

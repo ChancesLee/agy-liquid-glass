@@ -1,0 +1,279 @@
+  // ---------------------------------------------------------------------------
+  // Lifecycle, Observers & Event Listeners
+  // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Smooth Glowing Caret for Composer Input
+  // ---------------------------------------------------------------------------
+  const caretEntries = new Map(); // inputEl -> entry
+  const COMPOSER_INPUT_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"]';
+
+  function measureCaret(input, entry) {
+    if (
+      state.disposed
+      || !state.settings.enabled
+      || !state.settings.glassThemeEnabled
+      || orbReduced
+      || document.activeElement !== input
+    ) {
+      return null;
+    }
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    if (!entry.composing && !sel.isCollapsed) return null;
+    const anchor = sel.anchorNode;
+    if (!anchor || !input.contains(anchor)) return null;
+
+    const inputRect = input.getBoundingClientRect();
+    if (!(inputRect.width > 0 && inputRect.height > 0)) return null;
+
+    let rect = null;
+    try {
+      const range = sel.getRangeAt(0).cloneRange();
+      if (entry.composing && !range.collapsed) {
+        range.collapse(false);
+      }
+      const rects = range.getClientRects();
+      for (const r of rects) {
+        if (r && r.height > 0) {
+          rect = { left: r.left, top: r.top, height: r.height };
+          break;
+        }
+      }
+
+      if (!rect) {
+        const sc = range.startContainer;
+        const so = range.startOffset;
+        if (sc.nodeType === 3 && so > 0) {
+          const prevRange = document.createRange();
+          prevRange.setStart(sc, so - 1);
+          prevRange.setEnd(sc, so);
+          const prevRects = prevRange.getClientRects();
+          const last = prevRects[prevRects.length - 1] || prevRange.getBoundingClientRect();
+          if (last && last.height > 0) {
+            rect = { left: last.right, top: last.top, height: last.height };
+          }
+        } else if (sc.nodeType === 1) {
+          const targetChild = sc.childNodes[so] || sc.childNodes[so - 1] || sc;
+          if (targetChild && targetChild.nodeType === 1) {
+            const cr = targetChild.getBoundingClientRect();
+            const isEmptyBlock = targetChild.tagName === 'P' && (!targetChild.textContent || targetChild.textContent === '\n');
+            if (cr && cr.height > 0) {
+              if (targetChild.tagName === 'BR' || isEmptyBlock || so === 0) {
+                const padL = parseFloat(getComputedStyle(targetChild).paddingLeft) || 0;
+                rect = { left: cr.left + padL, top: cr.top, height: cr.height };
+              } else {
+                rect = { left: cr.right, top: cr.top, height: cr.height };
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+
+    const cs = getComputedStyle(input);
+    const padLeft = parseFloat(cs.paddingLeft) || 8;
+    const padTop = parseFloat(cs.paddingTop) || 8;
+    const lineH = parseFloat(cs.lineHeight) || 24;
+
+    if (!rect || !(rect.height > 0)) {
+      rect = {
+        left: inputRect.left + padLeft,
+        top: inputRect.top + padTop,
+        height: lineH
+      };
+    }
+
+    const midY = rect.top + rect.height / 2;
+    if (midY < inputRect.top + 2 || midY > inputRect.bottom - 2) {
+      return null;
+    }
+
+    const hostRect = entry.hostEl.getBoundingClientRect();
+    const caretHeight = Math.max(16, Math.min(22, Math.round(rect.height * 0.86 || lineH * 0.82)));
+    const x = Math.round((rect.left - hostRect.left) * 10) / 10;
+    const y = Math.round((rect.top - hostRect.top + Math.max(0, (rect.height - caretHeight) / 2)) * 10) / 10;
+    return { x, y, height: caretHeight };
+  }
+
+  function hideSmoothCaret(input, entry) {
+    if (entry.idleTimer) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = null;
+    }
+    if (entry.visible) {
+      entry.visible = false;
+      entry.caretEl.dataset.visible = '0';
+      delete entry.caretEl.dataset.idle;
+      delete entry.caretEl.dataset.moving;
+      delete entry.caretEl.dataset.snap;
+    }
+    delete input.dataset.aglgCaretActive;
+  }
+
+  function updateSmoothCaret(input) {
+    const entry = caretEntries.get(input);
+    if (!entry) return;
+    if (!input.isConnected) {
+      entry.cleanup?.();
+      caretEntries.delete(input);
+      return;
+    }
+
+    const pos = measureCaret(input, entry);
+    if (!pos) {
+      hideSmoothCaret(input, entry);
+      return;
+    }
+
+    input.dataset.aglgCaretActive = '1';
+    const { caretEl } = entry;
+    const moved = !entry.visible || Math.abs(pos.x - entry.lastX) > 0.4 || Math.abs(pos.y - entry.lastY) > 0.4;
+
+    if (!entry.visible) {
+      caretEl.dataset.snap = '1';
+      caretEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+      caretEl.style.height = `${pos.height}px`;
+      caretEl.dataset.visible = '1';
+      void caretEl.offsetWidth;
+      delete caretEl.dataset.snap;
+    } else if (moved) {
+      caretEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+      caretEl.style.height = `${pos.height}px`;
+    }
+
+    entry.visible = true;
+    entry.lastX = pos.x;
+    entry.lastY = pos.y;
+
+    if (moved) {
+      caretEl.dataset.moving = '1';
+      delete caretEl.dataset.idle;
+      if (entry.idleTimer) clearTimeout(entry.idleTimer);
+      entry.idleTimer = setTimeout(() => {
+        entry.idleTimer = null;
+        if (!state.disposed && entry.visible) {
+          delete caretEl.dataset.moving;
+          caretEl.dataset.idle = '1';
+        }
+      }, 460);
+    } else if (!caretEl.dataset.idle && !caretEl.dataset.moving) {
+      caretEl.dataset.idle = '1';
+    }
+  }
+
+  function scheduleSmoothCaret(input) {
+    const entry = caretEntries.get(input);
+    if (!entry || entry.rafId) return;
+    entry.rafId = requestAnimationFrame(() => {
+      entry.rafId = 0;
+      if (!state.disposed) updateSmoothCaret(input);
+    });
+  }
+
+  function mountSmoothCarets() {
+    for (const [input, entry] of [...caretEntries.entries()]) {
+      if (!input.isConnected) {
+        entry.cleanup?.();
+        caretEntries.delete(input);
+      }
+    }
+
+    if (!state.settings.enabled || !state.settings.glassThemeEnabled || orbReduced) {
+      for (const [input, entry] of caretEntries.entries()) hideSmoothCaret(input, entry);
+      return;
+    }
+
+    for (const input of document.querySelectorAll(COMPOSER_INPUT_SELECTOR)) {
+      if (caretEntries.has(input)) continue;
+      const hostEl = input.parentElement;
+      if (!hostEl) continue;
+      if (getComputedStyle(hostEl).position === 'static') {
+        hostEl.style.position = 'relative';
+      }
+
+      const caretEl = el('div', {
+        className: 'aglg-smooth-caret',
+        'data-aglg-root': 'caret',
+        'aria-hidden': 'true',
+        'data-visible': '0'
+      });
+      hostEl.append(caretEl);
+
+      const entry = {
+        caretEl,
+        hostEl,
+        composing: false,
+        visible: false,
+        lastX: 0,
+        lastY: 0,
+        idleTimer: null,
+        rafId: 0,
+        cleanup: null
+      };
+
+      const onRefresh = () => scheduleSmoothCaret(input);
+      const onBlur = () => hideSmoothCaret(input, entry);
+      const onCompStart = () => {
+        entry.composing = true;
+        scheduleSmoothCaret(input);
+      };
+      const onCompUpdate = () => {
+        entry.composing = true;
+        scheduleSmoothCaret(input);
+      };
+      const onCompEnd = () => {
+        entry.composing = false;
+        scheduleSmoothCaret(input);
+      };
+
+      input.addEventListener('focus', onRefresh);
+      input.addEventListener('blur', onBlur);
+      input.addEventListener('beforeinput', onRefresh);
+      input.addEventListener('input', onRefresh);
+      input.addEventListener('keydown', onRefresh);
+      input.addEventListener('keyup', onRefresh);
+      input.addEventListener('mouseup', onRefresh);
+      input.addEventListener('scroll', onRefresh, { passive: true });
+      input.addEventListener('compositionstart', onCompStart);
+      input.addEventListener('compositionupdate', onCompUpdate);
+      input.addEventListener('compositionend', onCompEnd);
+
+      entry.cleanup = () => {
+        if (entry.idleTimer) {
+          clearTimeout(entry.idleTimer);
+          entry.idleTimer = null;
+        }
+        if (entry.rafId) {
+          cancelAnimationFrame(entry.rafId);
+          entry.rafId = 0;
+        }
+        input.removeEventListener('focus', onRefresh);
+        input.removeEventListener('blur', onBlur);
+        input.removeEventListener('beforeinput', onRefresh);
+        input.removeEventListener('input', onRefresh);
+        input.removeEventListener('keydown', onRefresh);
+        input.removeEventListener('keyup', onRefresh);
+        input.removeEventListener('mouseup', onRefresh);
+        input.removeEventListener('scroll', onRefresh);
+        input.removeEventListener('compositionstart', onCompStart);
+        input.removeEventListener('compositionupdate', onCompUpdate);
+        input.removeEventListener('compositionend', onCompEnd);
+        delete input.dataset.aglgCaretActive;
+        caretEl.remove();
+      };
+
+      caretEntries.set(input, entry);
+      if (document.activeElement === input) scheduleSmoothCaret(input);
+    }
+  }
+
+  const onCaretSelectionChange = () => {
+    const active = document.activeElement;
+    if (active && caretEntries.has(active)) {
+      scheduleSmoothCaret(active);
+    }
+  };
+  document.addEventListener('selectionchange', onCaretSelectionChange);
+  cleanupFns.push(() => document.removeEventListener('selectionchange', onCaretSelectionChange));
+

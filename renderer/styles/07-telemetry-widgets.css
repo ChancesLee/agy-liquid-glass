@@ -1,0 +1,196 @@
+/* --------------------------------------------------------------------------
+   4. Figure 1: Composer Telemetry Capsules (Context Ring + tok/s)
+   -------------------------------------------------------------------------- */
+.aglg-composer-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.aglg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--studio-surface-1);
+  box-shadow: var(--studio-card-edge);
+  color: var(--studio-ink-body);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease),
+    transform var(--motion-press) var(--motion-ease);
+}
+
+.aglg-pill:hover,
+.aglg-pill[aria-expanded="true"] {
+  background: var(--studio-stage-glass);
+  box-shadow: var(--studio-stage-shadow);
+  color: var(--studio-ink);
+  outline: none;
+}
+
+.aglg-pill:focus-visible {
+  background: var(--studio-stage-glass);
+  box-shadow: var(--studio-stage-shadow), 0 0 0 2px var(--studio-focus-ring);
+  color: var(--studio-ink);
+  outline: none;
+}
+
+.aglg-pill:active {
+  transform: scale(0.96);
+}
+
+.aglg-pill-speed {
+  color: var(--studio-token-decision);
+}
+
+.aglg-pill[data-tone="warn"] {
+  color: var(--studio-badge-amber);
+}
+
+.aglg-pill[data-tone="danger"] {
+  color: var(--studio-danger-ink);
+}
+
+.aglg-ring-svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+.aglg-ring-track {
+  fill: none;
+  stroke: var(--studio-line);
+  stroke-width: 2.4;
+}
+
+.aglg-ring-fill {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 220ms var(--motion-ease);
+}
+
+.aglg-speed-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Telemetry Popover Card */
+.aglg-popover {
+  position: fixed;
+  z-index: 9990;
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--studio-glass-light) var(--studio-popover-bg);
+  backdrop-filter: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  border: 0;
+  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 14px 36px rgb(24 21 18 / 22%), var(--studio-glass-hairline);
+  color: var(--studio-ink-body);
+  font-size: 12.5px;
+  line-height: 1.45;
+  transform-origin: bottom left;
+  animation: aglg-popover-in 190ms var(--motion-spring) both;
+}
+
+.aglg-popover[data-aglg-closing="1"] {
+  animation: aglg-popover-out 130ms var(--motion-ease-exit) forwards;
+  pointer-events: none;
+}
+
+.aglg-popover > * {
+  position: relative;
+  z-index: 1;
+}
+
+.aglg-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--studio-line-faint);
+}
+
+.aglg-pop-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--studio-ink);
+}
+
+.aglg-pop-sub {
+  font-size: 11.5px;
+  color: var(--studio-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aglg-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.aglg-pop-label {
+  color: var(--studio-ink-muted);
+}
+
+.aglg-pop-val {
+  color: var(--studio-ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.aglg-ctx-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--studio-surface-2);
+  overflow: hidden;
+  margin: 6px 0 10px;
+}
+
+.aglg-ctx-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--studio-accent-bg);
+  transition: width 220ms var(--motion-ease);
+}
+
+.aglg-sparkline {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 30px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--studio-line-faint);
+}
+
+.aglg-sparkline > span {
+  flex: 1;
+  min-width: 4px;
+  border-radius: 3px 3px 1px 1px;
+  background: var(--studio-token-decision);
+  opacity: 0.78;
+}
+

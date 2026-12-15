@@ -1,0 +1,1030 @@
+  // ---------------------------------------------------------------------------
+  // Figure 2: Sidebar Nav Entry + 6-Tab Vantage Dashboard
+  // ---------------------------------------------------------------------------
+  const TABS = [
+    { id: 'overview', label: '概览' },
+    { id: 'requests', label: '请求事件' },
+    { id: 'errors', label: '错误事件' },
+    { id: 'quota', label: '额度' },
+    { id: 'pricing', label: '价格' },
+    { id: 'settings', label: '设置' }
+  ];
+
+  const RANGES = [
+    { id: 'weeklyQuota', label: '本轮周限额' },
+    { id: 'today', label: '今日' },
+    { id: '24h', label: '近 24 小时' },
+    { id: '7d', label: '近 7 天' },
+    { id: '30d', label: '近 30 天' },
+    { id: 'all', label: '全部历史' }
+  ];
+
+  function buildBrandSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 24 24', width: '18', height: '18', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z' }),
+      svgEl('path', { d: 'M12 12l8-4.5M12 12v9M12 12L4 7.5' })
+    );
+  }
+
+  let sidebarResizeObserver = null;
+  let observedSidebarEl = null;
+  let observedSidebarScroller = null;
+  let sidebarScrollCleanup = null;
+
+  function mountSidebarScrollState() {
+    const scroller = document.querySelector('div.bg-sidebar [data-sidebar-scroll-container="true"]');
+    if (!scroller) {
+      if (sidebarScrollCleanup) {
+        sidebarScrollCleanup();
+        sidebarScrollCleanup = null;
+        observedSidebarScroller = null;
+      }
+      return;
+    }
+    const sync = () => {
+      const next = scroller.scrollTop > 2 ? '1' : '0';
+      if (scroller.dataset.aglgScrolled !== next) {
+        scroller.dataset.aglgScrolled = next;
+      }
+    };
+    if (scroller !== observedSidebarScroller) {
+      sidebarScrollCleanup?.();
+      scroller.addEventListener('scroll', sync, { passive: true });
+      observedSidebarScroller = scroller;
+      sidebarScrollCleanup = () => {
+        scroller.removeEventListener('scroll', sync);
+        delete scroller.dataset.aglgScrolled;
+      };
+    }
+    sync();
+  }
+
+  function isReducedMotion() {
+    return orbReduced;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Smooth Streaming Controller (damped auto-follow + paced token/block reveal)
+  // ---------------------------------------------------------------------------
+  const RESPONSE_MD_SELECTOR = '[data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]';
+  const AGENT_RESPONSE_SELECTOR = '[data-testid="agent-response"]';
+  const STREAM_STEP_EXIT_SELECTOR = [
+    '[data-testid="ephemeral-tool-status"]',
+    '[data-testid="agent-loading"]',
+    '[data-testid="step-plan"]',
+    '[data-testid="step-plan-item"]',
+    '[data-testid="agent-response"] [data-step-rows] > div:not(.sr-only):not([data-aglg-root])'
+  ].join(', ');
+  const STREAM_SKIP_MUTATION_SELECTOR = '[data-aglg-root], [data-testid="tool-group-elapsed"], .shimmer-text-content, [data-slot], svg';
+  const STREAM_STEP_BLOCK_TAGS = new Set(['DIV', 'LI', 'SECTION', 'ARTICLE', 'OL', 'UL']);
+  const STREAM_FADE_TAGS = new Set([
+    'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    'BLOCKQUOTE', 'PRE', 'TR', 'HR', 'DT', 'DD', 'TABLE', 'FIGCAPTION'
+  ]);
+  const smoothStream = {
+    scroller: null,
+    cleanupScroller: null,
+    resizeObserver: null,
+    rafId: 0,
+    lastFrameTs: 0,
+    internalWrite: false,
+    followLocked: false,
+    targetScrollTop: 0,
+    userScrollUntil: 0,
+    pointerDown: false,
+    bootstrappedAt: performance.now(),
+    lastGeneratingTs: 0,
+    lastStreamMutationTs: 0,
+    lastConvId: '',
+    convSwitchedAt: 0,
+    wordHorizon: 0,
+    blockHorizon: 0,
+    stepHorizon: 0,
+    pacedSpans: new WeakSet(),
+    seenMarkdownRoots: new WeakSet(),
+    seenAgentNodes: new WeakSet(),
+    exitSnapshots: new WeakMap(),
+    exitGhosts: new Set(),
+    lastExitSnapshotTs: 0,
+    fadeTimers: new Set(),
+    nativeGet: null,
+    nativeSet: null
+  };
+
+  function isInsideResponseMarkdown(node) {
+    const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+    return Boolean(elNode?.closest?.(RESPONSE_MD_SELECTOR));
+  }
+
+  function isInsideAgentResponse(node) {
+    const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+    return Boolean(elNode?.closest?.(AGENT_RESPONSE_SELECTOR));
+  }
+
+  function isSmoothStreamingActive() {
+    return Boolean(
+      !state.disposed
+      && state.settings.enabled
+      && state.settings.smoothStreamingEnabled
+      && !isReducedMotion()
+    );
+  }
+
+  function isHostGeneratingNow() {
+    const now = performance.now();
+    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
+      smoothStream.lastGeneratingTs = now;
+      return true;
+    }
+    return (now - smoothStream.lastGeneratingTs) < 2600;
+  }
+
+  function getActiveMainScroller() {
+    return document.querySelector('[data-main-content-body="true"] .overflow-y-auto.md-table-bleed')
+      || document.querySelector('[data-main-content-body="true"] .overflow-y-auto');
+  }
+
+  function getCurrentScrollerTop(scroller) {
+    if (!scroller) return 0;
+    if (smoothStream.nativeGet) {
+      return Number(smoothStream.nativeGet.call(scroller)) || 0;
+    }
+    return Number(scroller.scrollTop) || 0;
+  }
+
+  function setRawScrollerTop(scroller, value) {
+    if (!scroller) return;
+    smoothStream.internalWrite = true;
+    try {
+      if (smoothStream.nativeSet) smoothStream.nativeSet.call(scroller, value);
+      else scroller.scrollTop = value;
+    } finally {
+      smoothStream.internalWrite = false;
+    }
+  }
+
+  function stopSmoothScrollRaf(clearFollow = true) {
+    if (smoothStream.rafId) {
+      cancelAnimationFrame(smoothStream.rafId);
+      smoothStream.rafId = 0;
+    }
+    smoothStream.lastFrameTs = 0;
+    if (clearFollow) {
+      smoothStream.followLocked = false;
+      if (smoothStream.scroller?.dataset?.aglgStreamFollow) {
+        delete smoothStream.scroller.dataset.aglgStreamFollow;
+      }
+    }
+  }
+
+  function tickSmoothScroll(now) {
+    smoothStream.rafId = 0;
+    const scroller = smoothStream.scroller;
+    if (
+      !scroller
+      || !scroller.isConnected
+      || !isSmoothStreamingActive()
+      || smoothStream.pointerDown
+      || now <= smoothStream.userScrollUntil
+    ) {
+      stopSmoothScrollRaf(true);
+      return;
+    }
+    const dt = smoothStream.lastFrameTs ? Math.min(48, Math.max(4, now - smoothStream.lastFrameTs)) : 16;
+    smoothStream.lastFrameTs = now;
+
+    const cur = getCurrentScrollerTop(scroller);
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    if (smoothStream.followLocked) {
+      smoothStream.targetScrollTop = maxScroll;
+    }
+    const remaining = smoothStream.targetScrollTop - cur;
+    if (remaining <= 0.6) {
+      if (remaining > 0.05) {
+        setRawScrollerTop(scroller, smoothStream.targetScrollTop);
+      }
+      smoothStream.lastFrameTs = 0;
+      if (!isHostGeneratingNow()) {
+        smoothStream.followLocked = false;
+        delete scroller.dataset.aglgStreamFollow;
+      }
+      return;
+    }
+
+    const tau = remaining > 420 ? 34 : remaining > 140 ? 44 : 62;
+    const step = remaining * (1 - Math.exp(-dt / tau));
+    setRawScrollerTop(scroller, cur + step);
+    smoothStream.rafId = requestAnimationFrame(tickSmoothScroll);
+  }
+
+  function startSmoothScrollRaf() {
+    if (smoothStream.rafId || !smoothStream.scroller) return;
+    smoothStream.lastFrameTs = 0;
+    smoothStream.rafId = requestAnimationFrame(tickSmoothScroll);
+  }
+
+  function shouldSmoothFollowTarget(scroller, rawTarget) {
+    const target = Number(rawTarget);
+    if (!Number.isFinite(target) || !isSmoothStreamingActive()) return false;
+    const now = performance.now();
+    if (smoothStream.pointerDown || now <= smoothStream.userScrollUntil) return false;
+    if ((now - smoothStream.convSwitchedAt) <= 600) return false;
+    if (!isHostGeneratingNow()) return false;
+
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const clampedTarget = Math.max(0, Math.min(maxScroll, target));
+    const currentTop = getCurrentScrollerTop(scroller);
+    const delta = clampedTarget - currentTop;
+    const nearBottomBefore = (maxScroll - currentTop) <= Math.max(240, scroller.clientHeight * 0.45);
+    const targetNearBottom = (maxScroll - clampedTarget) <= 48;
+
+    return (nearBottomBefore || smoothStream.followLocked)
+      && targetNearBottom
+      && (delta > 1.5 || (smoothStream.followLocked && delta >= 0));
+  }
+
+  function detachSmoothScroller() {
+    stopSmoothScrollRaf(true);
+    smoothStream.resizeObserver?.disconnect();
+    smoothStream.resizeObserver = null;
+    if (smoothStream.cleanupScroller) {
+      try { smoothStream.cleanupScroller(); } catch {}
+      smoothStream.cleanupScroller = null;
+    }
+    smoothStream.scroller = null;
+    smoothStream.pointerDown = false;
+    smoothStream.userScrollUntil = 0;
+  }
+
+  function attachSmoothScroller(scroller) {
+    const protoDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+      || Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop');
+    if (!protoDesc || typeof protoDesc.get !== 'function' || typeof protoDesc.set !== 'function') {
+      return;
+    }
+
+    const nativeGet = protoDesc.get;
+    const nativeSet = protoDesc.set;
+    smoothStream.nativeGet = nativeGet;
+    smoothStream.nativeSet = nativeSet;
+    smoothStream.scroller = scroller;
+
+    const hadOwnScrollTop = Object.prototype.hasOwnProperty.call(scroller, 'scrollTop');
+    const prevOwnScrollTopDesc = hadOwnScrollTop ? Object.getOwnPropertyDescriptor(scroller, 'scrollTop') : null;
+    const hadOwnScrollTo = Object.prototype.hasOwnProperty.call(scroller, 'scrollTo');
+    const prevOwnScrollToDesc = hadOwnScrollTo ? Object.getOwnPropertyDescriptor(scroller, 'scrollTo') : null;
+    const origScrollTo = scroller.scrollTo;
+
+    const engageFollow = targetVal => {
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const clamped = Math.max(0, Math.min(maxScroll, Number(targetVal) || 0));
+      smoothStream.targetScrollTop = smoothStream.followLocked
+        ? Math.max(smoothStream.targetScrollTop, clamped)
+        : clamped;
+      smoothStream.followLocked = true;
+      scroller.dataset.aglgStreamFollow = '1';
+      startSmoothScrollRaf();
+    };
+
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      enumerable: protoDesc.enumerable ?? false,
+      get() {
+        return nativeGet.call(this);
+      },
+      set(val) {
+        if (smoothStream.internalWrite) {
+          nativeSet.call(this, val);
+          return;
+        }
+        if (shouldSmoothFollowTarget(scroller, val)) {
+          engageFollow(val);
+          return;
+        }
+        stopSmoothScrollRaf(true);
+        setRawScrollerTop(scroller, val);
+      }
+    });
+
+    scroller.scrollTo = function patchedScrollTo(xOrOpts, y) {
+      if (typeof xOrOpts === 'object' && xOrOpts !== null) {
+        const leftOk = xOrOpts.left === undefined || xOrOpts.left === scroller.scrollLeft;
+        if (xOrOpts.behavior !== 'instant' && xOrOpts.top !== undefined && leftOk && shouldSmoothFollowTarget(scroller, xOrOpts.top)) {
+          engageFollow(xOrOpts.top);
+          return;
+        }
+        stopSmoothScrollRaf(true);
+        return origScrollTo.apply(this, arguments);
+      }
+      if (typeof y === 'number' && (xOrOpts === scroller.scrollLeft || xOrOpts === 0) && shouldSmoothFollowTarget(scroller, y)) {
+        engageFollow(y);
+        return;
+      }
+      stopSmoothScrollRaf(true);
+      return origScrollTo.apply(this, arguments);
+    };
+
+    const syncFollowReleaseAtBottom = () => {
+      if (smoothStream.pointerDown) return;
+      const dist = scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight;
+      if (dist <= 36) {
+        smoothStream.userScrollUntil = 0;
+      }
+    };
+
+    const onWheel = e => {
+      if (e.deltaY < 0) {
+        smoothStream.userScrollUntil = performance.now() + 400;
+        stopSmoothScrollRaf(true);
+      } else if (e.deltaY > 0) {
+        syncFollowReleaseAtBottom();
+      }
+    };
+
+    const onTouchStart = () => {
+      smoothStream.pointerDown = true;
+      smoothStream.userScrollUntil = performance.now() + 400;
+      stopSmoothScrollRaf(true);
+    };
+
+    const onTouchMove = () => {
+      smoothStream.userScrollUntil = performance.now() + 400;
+      stopSmoothScrollRaf(true);
+    };
+
+    const onPointerDown = e => {
+      smoothStream.pointerDown = true;
+      if (e.offsetX >= scroller.clientWidth - 18) {
+        smoothStream.userScrollUntil = performance.now() + 400;
+        stopSmoothScrollRaf(true);
+      }
+    };
+
+    const onPointerUp = () => {
+      smoothStream.pointerDown = false;
+      syncFollowReleaseAtBottom();
+    };
+
+    const onKeyDown = e => {
+      if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) return;
+      const target = e.target;
+      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
+      if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+        smoothStream.userScrollUntil = performance.now() + 400;
+        stopSmoothScrollRaf(true);
+      }
+    };
+
+    const onDocClickScrollBtn = e => {
+      const btn = e.target?.closest?.('.agy-scroll-bottom, [data-main-content-body="true"] button.agy-button-custom.rounded-full');
+      if (!btn) return;
+      smoothStream.userScrollUntil = 0;
+      smoothStream.pointerDown = false;
+      stopSmoothScrollRaf(true);
+    };
+
+    scroller.addEventListener('wheel', onWheel, { passive: true });
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: true });
+    scroller.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerUp, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('click', onDocClickScrollBtn, true);
+
+    if (typeof ResizeObserver === 'function') {
+      const observeTarget = scroller.firstElementChild || scroller;
+      const ro = new ResizeObserver(() => {
+        if (
+          !smoothStream.followLocked
+          || !isSmoothStreamingActive()
+          || !isHostGeneratingNow()
+          || smoothStream.pointerDown
+          || performance.now() <= smoothStream.userScrollUntil
+        ) {
+          return;
+        }
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (maxScroll > getCurrentScrollerTop(scroller) + 1) {
+          smoothStream.targetScrollTop = maxScroll;
+          scroller.dataset.aglgStreamFollow = '1';
+          startSmoothScrollRaf();
+        }
+      });
+      ro.observe(observeTarget);
+      smoothStream.resizeObserver = ro;
+    }
+
+    smoothStream.cleanupScroller = () => {
+      scroller.removeEventListener('wheel', onWheel);
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('click', onDocClickScrollBtn, true);
+      delete scroller.dataset.aglgStreamFollow;
+      if (hadOwnScrollTop && prevOwnScrollTopDesc) {
+        Object.defineProperty(scroller, 'scrollTop', prevOwnScrollTopDesc);
+      } else {
+        delete scroller.scrollTop;
+      }
+      if (hadOwnScrollTo && prevOwnScrollToDesc) {
+        Object.defineProperty(scroller, 'scrollTo', prevOwnScrollToDesc);
+      } else {
+        delete scroller.scrollTo;
+      }
+    };
+  }
+
+  function clearStreamExitGhosts() {
+    for (const ghost of smoothStream.exitGhosts) {
+      ghost.remove();
+    }
+    smoothStream.exitGhosts.clear();
+    for (const orphan of document.querySelectorAll('[data-aglg-root="stream-fade-out"]')) {
+      orphan.remove();
+    }
+  }
+
+  function snapshotExistingResponseNodes() {
+    for (const resp of document.querySelectorAll(AGENT_RESPONSE_SELECTOR)) {
+      smoothStream.seenAgentNodes.add(resp);
+      for (const elNode of resp.querySelectorAll('[data-step-rows] > *, [data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]')) {
+        smoothStream.seenAgentNodes.add(elNode);
+      }
+    }
+    clearStreamExitGhosts();
+    smoothStream.stepHorizon = 0;
+  }
+
+  function snapshotExistingMarkdownRoots() {
+    for (const root of document.querySelectorAll(RESPONSE_MD_SELECTOR)) {
+      smoothStream.seenMarkdownRoots.add(root);
+    }
+    snapshotExistingResponseNodes();
+  }
+
+  function mountSmoothScroller() {
+    if (!isSmoothStreamingActive()) {
+      detachSmoothScroller();
+      return;
+    }
+    const activeConvId = document.querySelector('[data-aglg-root="composer"]')?.dataset?.convId || '';
+    const scroller = getActiveMainScroller();
+    const convChanged = activeConvId !== smoothStream.lastConvId;
+    if (convChanged || scroller !== smoothStream.scroller) {
+      smoothStream.lastConvId = activeConvId;
+      smoothStream.convSwitchedAt = performance.now();
+      smoothStream.wordHorizon = 0;
+      smoothStream.blockHorizon = 0;
+      snapshotExistingMarkdownRoots();
+      stopSmoothScrollRaf(true);
+    }
+    if (!scroller) {
+      if (smoothStream.scroller) detachSmoothScroller();
+      return;
+    }
+    if (scroller === smoothStream.scroller) return;
+    detachSmoothScroller();
+    attachSmoothScroller(scroller);
+  }
+
+  function syncSmoothStreamingState() {
+    if (!isSmoothStreamingActive()) {
+      disposeSmoothStreaming();
+      return;
+    }
+    mountSmoothScroller();
+  }
+
+  function disposeSmoothStreaming() {
+    detachSmoothScroller();
+    clearStreamExitGhosts();
+    for (const timer of smoothStream.fadeTimers) {
+      clearTimeout(timer);
+    }
+    smoothStream.fadeTimers.clear();
+    for (const elNode of document.querySelectorAll('.aglg-stream-in, .aglg-stream-block-in, .aglg-stream-step-in')) {
+      elNode.classList.remove('aglg-stream-in', 'aglg-stream-block-in', 'aglg-stream-step-in');
+      elNode.style.removeProperty('--aglg-stream-delay');
+    }
+  }
+
+  function refreshActiveResponseExitSnapshots(force = false) {
+    const scroller = smoothStream.scroller;
+    if (!isSmoothStreamingActive() || !scroller?.isConnected || !isHostGeneratingNow()) return;
+    const now = performance.now();
+    if (!force && (now - smoothStream.lastExitSnapshotTs) < 120) return;
+    smoothStream.lastExitSnapshotTs = now;
+
+    const responses = document.querySelectorAll(AGENT_RESPONSE_SELECTOR);
+    if (!responses.length) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const scrollTop = getCurrentScrollerTop(scroller);
+    const scrollLeft = scroller.scrollLeft || 0;
+
+    const candidates = [];
+    for (let i = Math.max(0, responses.length - 2); i < responses.length; i++) {
+      const resp = responses[i];
+      for (const elNode of resp.querySelectorAll(STREAM_STEP_EXIT_SELECTOR)) {
+        candidates.push(elNode);
+      }
+    }
+    const start = Math.max(0, candidates.length - 40);
+    for (let i = start; i < candidates.length; i++) {
+      const elNode = candidates[i];
+      if (elNode.closest?.('[data-aglg-root]') || elNode.classList?.contains('sr-only')) continue;
+      if (elNode.matches?.(RESPONSE_MD_SELECTOR) || elNode.querySelector?.(RESPONSE_MD_SELECTOR)) continue;
+      const rect = elNode.getBoundingClientRect();
+      if (rect.width <= 4 || rect.height <= 4) continue;
+      if (rect.bottom < scrollerRect.top - 120 || rect.top > scrollerRect.bottom + 120) continue;
+      const cs = getComputedStyle(elNode);
+      smoothStream.exitSnapshots.set(elNode, {
+        contentLeft: rect.left - scrollerRect.left + scrollLeft,
+        contentTop: rect.top - scrollerRect.top + scrollTop,
+        width: rect.width,
+        height: rect.height,
+        color: cs.color,
+        font: cs.font,
+        lineHeight: cs.lineHeight
+      });
+    }
+  }
+
+  function spawnStreamFadeOutGhost(removedNode) {
+    const now = performance.now();
+    const scroller = smoothStream.scroller;
+    if (
+      !removedNode
+      || removedNode.nodeType !== 1
+      || !isSmoothStreamingActive()
+      || !isHostGeneratingNow()
+      || (now - smoothStream.convSwitchedAt) <= 700
+      || (now - smoothStream.bootstrappedAt) <= 1000
+      || !scroller?.isConnected
+    ) {
+      return;
+    }
+    if (
+      removedNode.hasAttribute?.('data-aglg-root')
+      || removedNode.classList?.contains('sr-only')
+      || removedNode.matches?.(AGENT_RESPONSE_SELECTOR)
+      || removedNode.querySelector?.(AGENT_RESPONSE_SELECTOR)
+    ) {
+      return;
+    }
+
+    let target = null;
+    let snap = smoothStream.exitSnapshots.get(removedNode);
+    if (snap) {
+      target = removedNode;
+    } else if (removedNode.querySelectorAll) {
+      for (const candidate of removedNode.querySelectorAll(STREAM_STEP_EXIT_SELECTOR)) {
+        const candidateSnap = smoothStream.exitSnapshots.get(candidate);
+        if (candidateSnap) {
+          target = candidate;
+          snap = candidateSnap;
+          break;
+        }
+      }
+    }
+    if (!target || !snap) return;
+    if (!target.textContent?.trim() && !target.querySelector?.('svg, canvas')) return;
+
+    const scrollerRect = scroller.getBoundingClientRect();
+    const left = scrollerRect.left + snap.contentLeft - (scroller.scrollLeft || 0);
+    const top = scrollerRect.top + snap.contentTop - getCurrentScrollerTop(scroller);
+    if (top + snap.height < scrollerRect.top || top > scrollerRect.bottom) return;
+
+    while (smoothStream.exitGhosts.size >= 6) {
+      const oldest = smoothStream.exitGhosts.values().next().value;
+      if (!oldest) break;
+      smoothStream.exitGhosts.delete(oldest);
+      oldest.remove();
+    }
+
+    const ghost = document.createElement('div');
+    ghost.dataset.aglgRoot = 'stream-fade-out';
+    ghost.className = 'aglg-stream-fade-out-ghost';
+    ghost.style.left = `${left}px`;
+    ghost.style.top = `${top}px`;
+    ghost.style.width = `${snap.width}px`;
+    ghost.style.height = `${snap.height}px`;
+    if (snap.color) ghost.style.color = snap.color;
+    if (snap.font) ghost.style.font = snap.font;
+    if (snap.lineHeight) ghost.style.lineHeight = snap.lineHeight;
+
+    const topClip = Math.max(0, scrollerRect.top - top);
+    const bottomClip = Math.max(0, (top + snap.height) - scrollerRect.bottom);
+    if (topClip > 0 || bottomClip > 0) {
+      ghost.style.clipPath = `inset(${topClip}px 0 ${bottomClip}px 0)`;
+    }
+
+    const clone = target.cloneNode(true);
+    clone.style.margin = '0';
+    clone.style.width = '100%';
+    clone.classList?.remove('aglg-stream-in', 'aglg-stream-block-in', 'aglg-stream-step-in');
+    if (clone.id) clone.removeAttribute('id');
+    for (const idEl of clone.querySelectorAll?.('[id]') || []) {
+      idEl.removeAttribute('id');
+    }
+
+    const srcCanvases = target.tagName === 'CANVAS' ? [target] : Array.from(target.querySelectorAll?.('canvas') || []);
+    const dstCanvases = clone.tagName === 'CANVAS' ? [clone] : Array.from(clone.querySelectorAll?.('canvas') || []);
+    for (let i = 0; i < srcCanvases.length && i < dstCanvases.length; i++) {
+      const srcC = srcCanvases[i];
+      const dstC = dstCanvases[i];
+      if (srcC.width > 0 && srcC.height > 0) {
+        dstC.width = srcC.width;
+        dstC.height = srcC.height;
+        try {
+          dstC.getContext('2d')?.drawImage(srcC, 0, 0);
+        } catch {}
+      }
+    }
+
+    ghost.appendChild(clone);
+    document.body.appendChild(ghost);
+    smoothStream.exitGhosts.add(ghost);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(timer);
+      smoothStream.fadeTimers.delete(timer);
+      smoothStream.exitGhosts.delete(ghost);
+      ghost.removeEventListener('animationend', cleanup);
+      ghost.remove();
+    };
+    const timer = setTimeout(cleanup, 240);
+    smoothStream.fadeTimers.add(timer);
+    ghost.addEventListener('animationend', cleanup, { once: true });
+  }
+
+  function handleAgentResponseMutations(records) {
+    const now = performance.now();
+    smoothStream.lastStreamMutationTs = now;
+
+    if (
+      smoothStream.followLocked
+      && smoothStream.scroller
+      && isSmoothStreamingActive()
+      && !smoothStream.pointerDown
+      && now > smoothStream.userScrollUntil
+    ) {
+      const maxScroll = Math.max(0, smoothStream.scroller.scrollHeight - smoothStream.scroller.clientHeight);
+      if (maxScroll > getCurrentScrollerTop(smoothStream.scroller) + 1) {
+        smoothStream.targetScrollTop = maxScroll;
+        smoothStream.scroller.dataset.aglgStreamFollow = '1';
+        startSmoothScrollRaf();
+      }
+    }
+
+    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
+      for (const rec of records) {
+        for (const node of rec.addedNodes || []) {
+          if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+          smoothStream.seenAgentNodes.add(node);
+          for (const desc of node.querySelectorAll?.('[data-step-rows] > *, [data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]') || []) {
+            smoothStream.seenAgentNodes.add(desc);
+          }
+        }
+      }
+      return;
+    }
+
+    const generatingNow = isHostGeneratingNow();
+    const scroller = smoothStream.scroller;
+    const nearBottom = !scroller
+      || (scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight) <= Math.max(360, scroller.clientHeight * 1.4);
+    if (!generatingNow && !nearBottom) {
+      return;
+    }
+
+    if (generatingNow) {
+      for (const rec of records) {
+        if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
+        for (const removed of rec.removedNodes || []) {
+          if (removed.nodeType !== 1 || removed.hasAttribute?.('data-aglg-root')) continue;
+          spawnStreamFadeOutGhost(removed);
+        }
+      }
+    }
+
+    const rawCandidates = [];
+    const collectStepPlanWithItems = planEl => {
+      if (!planEl || planEl.closest?.('[data-aglg-root]')) return;
+      if (!smoothStream.seenAgentNodes.has(planEl)) rawCandidates.push(planEl);
+      for (const item of planEl.querySelectorAll?.('[data-testid="step-plan-item"]') || []) {
+        if (!smoothStream.seenAgentNodes.has(item)) rawCandidates.push(item);
+      }
+    };
+
+    for (const rec of records) {
+      if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
+      for (const node of rec.addedNodes || []) {
+        if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]') || node.classList?.contains('sr-only')) continue;
+        if (node.matches?.(RESPONSE_MD_SELECTOR) || node.matches?.(STREAM_SKIP_MUTATION_SELECTOR)) continue;
+        if (smoothStream.seenAgentNodes.has(node)) continue;
+
+        if (node.matches?.(AGENT_RESPONSE_SELECTOR) || node.hasAttribute?.('data-step-rows')) {
+          const rows = node.matches?.('[data-step-rows]')
+            ? [node]
+            : Array.from(node.querySelectorAll?.('[data-step-rows]') || []);
+          for (const row of rows) {
+            for (const child of row.children) {
+              if (
+                child.classList?.contains('sr-only')
+                || child.hasAttribute?.('data-aglg-root')
+                || child.matches?.(RESPONSE_MD_SELECTOR)
+                || smoothStream.seenAgentNodes.has(child)
+              ) {
+                continue;
+              }
+              if (child.matches?.('[data-testid="step-plan"]')) {
+                collectStepPlanWithItems(child);
+              } else {
+                const nestedPlans = child.querySelectorAll?.('[data-testid="step-plan"]');
+                if (nestedPlans?.length) {
+                  for (const planEl of nestedPlans) collectStepPlanWithItems(planEl);
+                } else if (!child.querySelector?.(RESPONSE_MD_SELECTOR)) {
+                  rawCandidates.push(child);
+                }
+              }
+            }
+          }
+          if (rows.length === 0) {
+            for (const item of node.querySelectorAll?.('[data-testid="step-plan"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]') || []) {
+              if (item.matches?.('[data-testid="step-plan"]')) collectStepPlanWithItems(item);
+              else if (!smoothStream.seenAgentNodes.has(item)) rawCandidates.push(item);
+            }
+          }
+          continue;
+        }
+
+        if (node.matches?.('[data-testid="step-plan"]')) {
+          collectStepPlanWithItems(node);
+          continue;
+        }
+
+        const nestedPlans = node.querySelectorAll?.('[data-testid="step-plan"]');
+        if (nestedPlans?.length) {
+          for (const planEl of nestedPlans) collectStepPlanWithItems(planEl);
+          continue;
+        }
+
+        if (
+          node.matches?.('[data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]')
+          || (rec.target?.hasAttribute?.('data-step-rows') && !node.querySelector?.(RESPONSE_MD_SELECTOR))
+        ) {
+          rawCandidates.push(node);
+          continue;
+        }
+
+        if (
+          STREAM_STEP_BLOCK_TAGS.has(node.tagName)
+          && !node.classList?.contains('contents')
+          && !node.querySelector?.(RESPONSE_MD_SELECTOR)
+          && rec.target?.closest?.('[data-step-rows], .bleed-contain')
+        ) {
+          rawCandidates.push(node);
+        }
+      }
+    }
+
+    const uniqueCandidates = [];
+    const seenInBatch = new Set();
+    for (const c of rawCandidates) {
+      smoothStream.seenAgentNodes.add(c);
+      if (!seenInBatch.has(c)) {
+        seenInBatch.add(c);
+        uniqueCandidates.push(c);
+      }
+    }
+
+    const candidateSet = new Set(uniqueCandidates);
+    const targets = [];
+    for (const node of uniqueCandidates) {
+      if (!node.isConnected) continue;
+      if (node.classList.contains('aglg-stream-step-in') || node.classList.contains('aglg-stream-block-in') || node.classList.contains('aglg-stream-in')) continue;
+      if (node.parentElement?.closest?.('.aglg-stream-step-in, .aglg-stream-block-in, .aglg-stream-in')) continue;
+      let covered = false;
+      if (!node.matches?.('[data-testid="step-plan-item"]')) {
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          if (candidateSet.has(p)) { covered = true; break; }
+        }
+      }
+      if (!covered) {
+        const r = node.getBoundingClientRect?.();
+        if (r && r.height > 0 && r.bottom >= 0) targets.push(node);
+      }
+    }
+
+    if (targets.length > 0) {
+      const batch = targets.slice(0, 16);
+      smoothStream.stepHorizon = Math.max(now, smoothStream.stepHorizon);
+      const perItem = Math.max(28, Math.min(48, 420 / batch.length));
+      for (let i = 0; i < batch.length; i++) {
+        const target = batch[i];
+        const delayMs = Math.max(0, Math.round((smoothStream.stepHorizon + i * perItem) - now));
+        target.style.setProperty('--aglg-stream-delay', `${delayMs}ms`);
+        target.classList.add('aglg-stream-step-in');
+        let cleaned = false;
+        const clean = () => {
+          if (cleaned) return;
+          cleaned = true;
+          clearTimeout(timer);
+          smoothStream.fadeTimers.delete(timer);
+          target.removeEventListener('animationend', clean);
+          target.classList.remove('aglg-stream-step-in');
+          target.style.removeProperty('--aglg-stream-delay');
+        };
+        const timer = setTimeout(clean, delayMs + 340);
+        smoothStream.fadeTimers.add(timer);
+        target.addEventListener('animationend', clean, { once: true });
+      }
+      smoothStream.stepHorizon = Math.min(now + 480, smoothStream.stepHorizon + batch.length * perItem);
+    }
+
+    scheduleExitSnapshotRefresh(targets.length > 0);
+  }
+
+  let exitSnapshotRaf = 0;
+  let exitSnapshotPendingForce = false;
+  function scheduleExitSnapshotRefresh(force = false) {
+    if (force) exitSnapshotPendingForce = true;
+    if (exitSnapshotRaf) return;
+    exitSnapshotRaf = requestAnimationFrame(() => {
+      exitSnapshotRaf = 0;
+      const f = exitSnapshotPendingForce;
+      exitSnapshotPendingForce = false;
+      if (!state.disposed) refreshActiveResponseExitSnapshots(f);
+    });
+  }
+
+  function handleResponseMarkdownMutations(records) {
+    const now = performance.now();
+    smoothStream.lastStreamMutationTs = now;
+
+    if (
+      smoothStream.followLocked
+      && smoothStream.scroller
+      && isSmoothStreamingActive()
+      && !smoothStream.pointerDown
+      && now > smoothStream.userScrollUntil
+    ) {
+      const maxScroll = Math.max(0, smoothStream.scroller.scrollHeight - smoothStream.scroller.clientHeight);
+      if (maxScroll > getCurrentScrollerTop(smoothStream.scroller) + 1) {
+        smoothStream.targetScrollTop = maxScroll;
+        smoothStream.scroller.dataset.aglgStreamFollow = '1';
+        startSmoothScrollRaf();
+      }
+    }
+
+    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
+      return;
+    }
+
+    const generatingNow = isHostGeneratingNow();
+    const scroller = smoothStream.scroller;
+    const nearBottom = !scroller
+      || (scroller.scrollHeight - getCurrentScrollerTop(scroller) - scroller.clientHeight) <= Math.max(360, scroller.clientHeight * 1.4);
+    if (!generatingNow && !nearBottom) {
+      return;
+    }
+
+    const newSpans = [];
+    const spanSeen = new Set();
+    const considerSpan = span => {
+      if (!span || span.nodeType !== 1 || span.tagName !== 'SPAN' || span.childElementCount > 0) return;
+      if (spanSeen.has(span) || smoothStream.pacedSpans.has(span) || span.closest?.('[data-aglg-root]')) return;
+      const anim = span.style?.animation || '';
+      const animName = span.style?.animationName || '';
+      if (!anim.includes('fade-in') && animName !== 'fade-in') return;
+      if (!span.closest?.(RESPONSE_MD_SELECTOR)) return;
+      spanSeen.add(span);
+      newSpans.push(span);
+    };
+
+    const rawCandidates = [];
+    const collectRootBlocks = mdRoot => {
+      if (!mdRoot || smoothStream.seenMarkdownRoots.has(mdRoot)) return;
+      smoothStream.seenMarkdownRoots.add(mdRoot);
+      const rect = mdRoot.getBoundingClientRect?.();
+      if (rect && rect.bottom < 0) return;
+      const blocks = mdRoot.querySelectorAll?.('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table, hr, .md-code-surface');
+      if (blocks?.length) {
+        for (const blk of blocks) {
+          if (!blk.closest?.('[data-aglg-root]')) rawCandidates.push(blk);
+        }
+      } else if (mdRoot.children.length > 0) {
+        for (const child of mdRoot.children) rawCandidates.push(child);
+      }
+    };
+
+    // Single pass: collect both Path A spans and Path B block candidates before mutating any inline styles
+    for (const rec of records) {
+      const targetMd = rec.target?.nodeType === 1
+        ? rec.target.closest?.(RESPONSE_MD_SELECTOR)
+        : rec.target?.parentElement?.closest?.(RESPONSE_MD_SELECTOR);
+      if (targetMd) smoothStream.seenMarkdownRoots.add(targetMd);
+
+      for (const node of rec.addedNodes || []) {
+        if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
+        if (node.tagName === 'SPAN') considerSpan(node);
+        if (node.querySelectorAll) {
+          for (const sp of node.querySelectorAll('span')) considerSpan(sp);
+        }
+        if (node.matches?.(RESPONSE_MD_SELECTOR)) {
+          collectRootBlocks(node);
+          continue;
+        }
+        const nestedRoots = node.querySelectorAll?.(RESPONSE_MD_SELECTOR);
+        if (nestedRoots?.length) {
+          for (const r of nestedRoots) collectRootBlocks(r);
+          continue;
+        }
+        if (STREAM_FADE_TAGS.has(node.tagName) || node.classList?.contains('md-code-surface')) {
+          rawCandidates.push(node);
+        } else if (node.children.length > 0 && node.children.length <= 24) {
+          for (const child of node.children) {
+            if (STREAM_FADE_TAGS.has(child.tagName) || child.classList?.contains('md-code-surface')) {
+              rawCandidates.push(child);
+            }
+          }
+        }
+      }
+    }
+
+    const pacedBlockParents = new Set();
+    if (newSpans.length > 0) {
+      for (const sp of newSpans) {
+        const blk = sp.closest?.('p, li, h1, h2, h3, h4, h5, h6, blockquote');
+        if (blk) pacedBlockParents.add(blk);
+      }
+    }
+
+    // Read all block rects BEFORE writing Path A or Path B animation styles (eliminates read-after-write thrashing)
+    const targets = [];
+    if (rawCandidates.length > 0) {
+      const candidateSet = new Set(rawCandidates);
+      for (const node of rawCandidates) {
+        if (!node.isConnected || pacedBlockParents.has(node)) continue;
+        if (node.classList.contains('aglg-stream-in') || node.classList.contains('aglg-stream-block-in')) continue;
+        if (node.parentElement?.closest?.('.aglg-stream-in, .aglg-stream-block-in')) continue;
+        let covered = false;
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          if (candidateSet.has(p)) { covered = true; break; }
+        }
+        if (!covered) {
+          const r = node.getBoundingClientRect?.();
+          if (!r || r.bottom >= 0) targets.push(node);
+        }
+      }
+    }
+
+    if (newSpans.length > 0) {
+      smoothStream.wordHorizon = Math.max(now, smoothStream.wordHorizon);
+      const backlog = smoothStream.wordHorizon - now;
+      const stepMs = Math.max(7, Math.min(24, (420 - Math.min(260, backlog)) / Math.max(1, newSpans.length)));
+      for (let i = 0; i < newSpans.length; i++) {
+        const sp = newSpans[i];
+        smoothStream.pacedSpans.add(sp);
+        const revealAt = smoothStream.wordHorizon + i * stepMs;
+        const delayMs = Math.max(0, Math.round(revealAt - now));
+        sp.style.animation = `aglg-stream-token 220ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both`;
+      }
+      smoothStream.wordHorizon = Math.min(now + 520, smoothStream.wordHorizon + newSpans.length * stepMs);
+    }
+
+    if (!targets.length) return;
+    const batch = targets.slice(0, 24);
+    smoothStream.blockHorizon = Math.max(now, smoothStream.blockHorizon);
+    const perBlock = Math.max(22, Math.min(55, 640 / batch.length));
+    for (let i = 0; i < batch.length; i++) {
+      const target = batch[i];
+      const delayMs = Math.max(0, Math.round((smoothStream.blockHorizon + i * perBlock) - now));
+      target.style.setProperty('--aglg-stream-delay', `${delayMs}ms`);
+      target.classList.add('aglg-stream-block-in');
+      let cleaned = false;
+      const clean = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearTimeout(timer);
+        smoothStream.fadeTimers.delete(timer);
+        target.removeEventListener('animationend', clean);
+        target.classList.remove('aglg-stream-block-in');
+        target.style.removeProperty('--aglg-stream-delay');
+      };
+      const timer = setTimeout(clean, delayMs + 360);
+      smoothStream.fadeTimers.add(timer);
+      target.addEventListener('animationend', clean, { once: true });
+    }
+    smoothStream.blockHorizon = Math.min(now + 720, smoothStream.blockHorizon + batch.length * perBlock);
+  }
+

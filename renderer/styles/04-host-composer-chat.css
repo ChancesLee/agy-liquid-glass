@@ -1,0 +1,452 @@
+/* --------------------------------------------------------------------------
+   3. Host Composer Card, Model Selector, Bubbles & Code Blocks
+   -------------------------------------------------------------------------- */
+body[data-agy-theme] .surface-composer {
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 24px !important;
+}
+
+.surface-composer-card {
+  position: relative !important;
+  isolation: isolate !important;
+  border-radius: 24px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 26%), 0 14px 34px rgb(24 21 18 / 22%), 0 3px 10px rgb(24 21 18 / 12%) !important;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease) !important;
+}
+
+.surface-composer-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--studio-glass-light) var(--studio-bg-glass);
+  backdrop-filter: blur(calc(30px * var(--aglg-glass-scale))) saturate(195%) brightness(var(--studio-glass-brightness));
+  -webkit-backdrop-filter: blur(calc(30px * var(--aglg-glass-scale))) saturate(195%) brightness(var(--studio-glass-brightness));
+  box-shadow: var(--studio-glass-edge);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: strict;
+}
+
+.surface-composer-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.surface-composer-card:focus-within {
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 28%),
+    0 18px 42px rgb(24 21 18 / 28%),
+    0 3px 10px rgb(24 21 18 / 16%) !important;
+}
+
+.surface-composer-card:focus-within::before {
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 34%),
+    inset 0 0.5px 0 rgb(255 255 255 / 50%),
+    inset 0 -0.5px 0 rgb(255 255 255 / 16%);
+}
+
+html[data-aglg-color-mode="dark"] .surface-composer-card:focus-within::before,
+html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) .surface-composer-card:focus-within::before {
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 252 245 / 24%),
+    inset 0 0.5px 0 rgb(255 252 245 / 34%),
+    inset 0 -0.5px 0 rgb(255 252 245 / 12%);
+}
+
+[data-testid="model-selector-trigger"] {
+  border-radius: 999px !important;
+  background: var(--studio-surface-1) !important;
+  border: 0 !important;
+  box-shadow: var(--studio-card-edge) !important;
+  color: var(--studio-ink) !important;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease),
+    transform var(--motion-press) var(--motion-ease) !important;
+}
+
+[data-testid="model-selector-trigger"]:hover,
+[data-testid="model-selector-trigger"]:focus-visible {
+  background: var(--studio-stage-glass) !important;
+  box-shadow: var(--studio-stage-shadow) !important;
+}
+
+[data-testid="model-selector-trigger"]:active {
+  transform: scale(0.97);
+}
+
+
+/* 1px diagonal specular rim on composer glass */
+@supports (mask-composite: exclude) {
+  .surface-composer-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1px;
+    opacity: 0.72;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    contain: strict;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    -webkit-mask-composite: xor;
+    background: var(--studio-glass-rim);
+    transition: opacity var(--motion-short) var(--motion-ease);
+  }
+
+  .surface-composer-card:focus-within::after {
+    opacity: 0.94;
+  }
+}
+
+[data-testid="agent-response"] a {
+  color: var(--link) !important;
+}
+
+[data-testid="agent-response"] :not(pre) > code {
+  background: var(--studio-code-inline-bg) !important;
+  color: #FAF6EE !important;
+  border-radius: 6px !important;
+  padding: 1px 6px !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 14%) !important;
+}
+
+/* Diff colors & floating glass overlays/controls */
+body[data-agy-theme] :is(.text-green-500, .text-green-600, .text-emerald-500, .text-emerald-600) {
+  color: var(--studio-token-decision) !important;
+}
+
+body[data-agy-theme] :is(.text-red-500, .text-red-600, .text-rose-500, .text-rose-600) {
+  color: var(--studio-danger-ink) !important;
+}
+
+body[data-agy-theme] .surface-glass:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
+body[data-agy-theme] .agy-overlay:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
+body[data-agy-theme] .agy-fastpick.surface-glass,
+body[data-agy-theme] .quick-input-widget.surface-glass,
+body[data-agy-theme] .agy-selection-pill,
+body[data-agy-theme] .compact-tooltip,
+body[data-agy-theme] .agy-takeover-card {
+  background: var(--studio-glass-light) var(--studio-popover-bg) !important;
+  backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
+  -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
+  border: 0 !important;
+  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 14px 36px rgb(24 21 18 / 22%), var(--studio-glass-hairline) !important;
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] .agy-fastpick.surface-glass,
+body[data-agy-theme] .quick-input-widget.surface-glass,
+body[data-agy-theme] .agy-takeover-card {
+  animation: aglg-glass-modal-in 190ms var(--motion-spring) both;
+}
+
+body[data-agy-theme] .agy-selection-pill,
+body[data-agy-theme] .compact-tooltip {
+  animation: aglg-popover-in 150ms var(--motion-spring) both;
+}
+
+body[data-agy-theme] .agy-selection-pill :is(button, a) {
+  color: var(--studio-ink) !important;
+  background: transparent !important;
+  border-color: var(--studio-line-faint) !important;
+}
+
+body[data-agy-theme] .agy-selection-pill :is(button, a):hover {
+  background: var(--studio-surface-2) !important;
+}
+
+body[data-agy-theme] .agy-sidebar-raised {
+  background: var(--studio-surface-2) !important;
+  box-shadow: var(--studio-card-edge) !important;
+  border: 0 !important;
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] .agy-sidebar-raised:hover {
+  background: var(--studio-surface-3) !important;
+}
+
+body[data-agy-theme] [data-testid="send-button"],
+body[data-agy-theme] .agy-send-button {
+  --color-background: var(--studio-accent-ink) !important;
+  background: linear-gradient(180deg, #fff, transparent 72%) var(--studio-accent-bg) !important;
+  color: var(--studio-accent-ink) !important;
+  border: 0 !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 72%), 0 4px 12px rgb(0 0 0 / 18%) !important;
+}
+
+body[data-agy-theme] [data-testid="send-button"]:hover,
+body[data-agy-theme] .agy-send-button:hover {
+  background: var(--studio-accent-hover) !important;
+}
+
+body[data-agy-theme] [data-testid="send-button"] svg,
+body[data-agy-theme] .agy-send-button svg {
+  color: var(--studio-accent-ink) !important;
+  fill: currentColor !important;
+}
+
+body[data-agy-theme] .text-background {
+  color: var(--studio-accent-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="voice-live-pill"] {
+  --color-background: var(--studio-ink) !important;
+  background: var(--studio-surface-2) !important;
+  color: var(--studio-ink) !important;
+  border: 0 !important;
+  box-shadow: var(--studio-card-edge) !important;
+}
+
+body[data-agy-theme] [data-testid="voice-live-pill"]:hover {
+  background: var(--studio-surface-3) !important;
+  opacity: 1 !important;
+}
+
+body[data-agy-theme] [data-testid="voice-live-pill"] svg {
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="voice-start-button"] {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="input-cancel-button"],
+body[data-agy-theme] .agy-stop-button {
+  background: var(--studio-surface-2) !important;
+  border: 0 !important;
+  box-shadow: var(--studio-card-edge) !important;
+  color: var(--studio-danger-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="input-cancel-button"]:hover,
+body[data-agy-theme] .agy-stop-button:hover {
+  background: rgb(243 179 170 / 26%) !important;
+  box-shadow: inset 0 0 0 0.5px var(--studio-danger-border) !important;
+}
+
+body[data-agy-theme] [data-testid="input-cancel-button"] > span,
+body[data-agy-theme] .agy-stop-button > span {
+  background: var(--studio-danger-bg) !important;
+  border-radius: 2.5px !important;
+}
+
+body[data-agy-theme] .agy-sidebar-row.bg-background,
+body[data-agy-theme] .agy-sidebar-row[aria-current="page"],
+body[data-agy-theme] .agy-sidebar-row[data-selected="true"] {
+  background: var(--studio-segment-bg) !important;
+  border: 0 !important;
+  background-clip: border-box !important;
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 28%), 0 1px 4px rgb(20 18 16 / 16%) !important;
+  color: var(--studio-segment-ink) !important;
+}
+
+html[data-aglg-color-mode="dark"] .agy-sidebar-row.bg-background,
+html[data-aglg-color-mode="dark"] .agy-sidebar-row[aria-current="page"],
+html[data-aglg-color-mode="dark"] .agy-sidebar-row[data-selected="true"],
+html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) :is(.agy-sidebar-row.bg-background, .agy-sidebar-row[aria-current="page"], .agy-sidebar-row[data-selected="true"]) {
+  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 16%), 0 1px 4px rgb(0 0 0 / 26%) !important;
+}
+
+body[data-agy-theme] .agy-user-bubble-frame {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+body[data-agy-theme] .files-changed-header {
+  background: var(--studio-surface-1) !important;
+  border: 0 !important;
+  box-shadow: var(--studio-card-edge) !important;
+}
+
+body[data-agy-theme] .files-changed-header button {
+  background: var(--studio-surface-2) !important;
+  border: 0 !important;
+  box-shadow: var(--studio-card-edge) !important;
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] .agy-scroll-bottom,
+[data-main-content-body="true"] button.agy-button-custom.rounded-full {
+  background: var(--studio-stage-glass) !important;
+  backdrop-filter: blur(calc(20px * var(--aglg-glass-scale))) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(calc(20px * var(--aglg-glass-scale))) saturate(190%) !important;
+  box-shadow: var(--studio-stage-shadow) !important;
+  border: 0 !important;
+  color: var(--studio-ink) !important;
+}
+
+[role="tooltip"] {
+  border-radius: 12px !important;
+  background: var(--studio-glass-light) var(--studio-tooltip-bg) !important;
+  backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
+  -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
+  border: 0 !important;
+  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 6px 18px rgb(0 0 0 / 24%), var(--studio-glass-hairline) !important;
+  color: var(--studio-ink) !important;
+  animation: aglg-popover-in 150ms var(--motion-spring) both;
+}
+
+[data-testid="user-input-step"] [data-testid="user-message-bubble"] {
+  position: relative !important;
+  isolation: auto !important;
+  overflow: hidden !important;
+  border-radius: 20px !important;
+  padding: 10px 15px !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 20%),
+    0 8px 24px rgb(20 18 16 / 18%),
+    0 2px 6px rgb(20 18 16 / 10%) !important;
+  color: var(--studio-ink) !important;
+  transition: box-shadow var(--motion-short) var(--motion-ease) !important;
+}
+
+[data-testid="user-input-step"] [data-testid="user-message-bubble"]::before {
+  content: '' !important;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(165deg, rgb(255 255 255 / 24%) 0%, rgb(255 255 255 / 10%) 48%, rgb(255 255 255 / 5%) 100%),
+    rgb(124 119 112 / 36%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 34%),
+    inset 0 1px 1.5px rgb(255 255 255 / 46%),
+    inset 0 -1px 1.5px rgb(255 255 255 / 18%);
+}
+
+[data-testid="user-input-step"] [data-testid="user-message-bubble"] > * {
+  position: relative;
+  z-index: 1;
+}
+
+[data-testid="user-input-step"] [data-testid="user-message-bubble"] [data-testid="user-message-content"] {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+html[data-aglg-color-mode="dark"] [data-testid="user-input-step"] [data-testid="user-message-bubble"],
+html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-testid="user-input-step"] [data-testid="user-message-bubble"] {
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 42%),
+    0 10px 28px rgb(0 0 0 / 34%),
+    0 2px 6px rgb(0 0 0 / 20%) !important;
+}
+
+html[data-aglg-color-mode="dark"] [data-testid="user-input-step"] [data-testid="user-message-bubble"]::before,
+html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-testid="user-input-step"] [data-testid="user-message-bubble"]::before {
+  background:
+    linear-gradient(165deg, rgb(255 252 245 / 14%) 0%, rgb(255 252 245 / 6%) 48%, rgb(255 252 245 / 2%) 100%),
+    rgb(38 36 33 / 56%);
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 252 245 / 20%),
+    inset 0 1px 1.5px rgb(255 252 245 / 26%),
+    inset 0 -1px 1.5px rgb(255 252 245 / 10%);
+}
+
+@supports (mask-composite: exclude) {
+  [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
+  .aglg-send-flight-bg::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1px;
+    opacity: 0.72;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    -webkit-mask-composite: xor;
+    background: var(--studio-glass-rim);
+    transition: opacity var(--motion-short) var(--motion-ease);
+  }
+
+  [data-testid="user-input-step"] [data-testid="user-message-bubble"]:hover::after {
+    opacity: 0.92;
+  }
+}
+
+[data-testid="agent-response"],
+[data-testid="user-input-step"] {
+  contain: layout style;
+}
+
+[data-testid="agent-response"] pre:has(> .md-code-surface) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+[data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
+.md-code-surface {
+  border-radius: 14px !important;
+  background: var(--studio-canvas-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--studio-card-edge) !important;
+  overflow: hidden;
+  contain: layout style;
+}
+
+.md-code-surface > div:first-child.border-b {
+  background: rgb(255 255 255 / 4%) !important;
+  border-bottom: 1px solid var(--studio-line-faint) !important;
+  padding: 4px 12px !important;
+  min-height: 32px !important;
+}
+
+.md-code-surface > div:first-child.border-b .font-sans {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: var(--studio-ink-muted) !important;
+}
+
+/* Subtle warm translucent scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--studio-line);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--studio-line-strong);
+}
+

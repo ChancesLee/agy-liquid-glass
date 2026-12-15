@@ -1,0 +1,90 @@
+/* --------------------------------------------------------------------------
+   6. Accessibility Fallbacks (Reduced Transparency / Forced Colors / Motion)
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-transparency: reduce) {
+  div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar),
+  [data-sidebar="sidebar"],
+  [data-testid="overview-panel-host-sibling"],
+  .surface-composer-card::before,
+  [data-testid="model-selector-trigger"],
+  [role="dialog"]:not(.aglg-panel):not(.aglg-popover),
+  body[data-agy-theme] .agy-dialog,
+  [role="menu"]:not(.aglg-file-menu)::before,
+  [role="listbox"]:not(.aglg-dropdown-menu)::before,
+  [role="tooltip"],
+  .surface-glass,
+  .agy-selection-pill,
+  .agy-overlay,
+  .compact-tooltip,
+  .agy-takeover-card,
+  .agy-scroll-bottom,
+  [data-main-content-body="true"] button.agy-button-custom.rounded-full,
+  [data-testid="user-input-step"] [data-testid="user-message-bubble"]::before,
+  [data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
+  .md-code-surface,
+  .aglg-pill,
+  .aglg-popover,
+  .aglg-dropdown-menu,
+  .aglg-panel,
+  .aglg-card,
+  .aglg-settings-topbar,
+  .aglg-settings-scope,
+  .aglg-settings-jump-bar,
+  .aglg-file-menu,
+  .aglg-office-preview,
+  .aglg-fallback-drawer,
+  .aglg-toast {
+    background: var(--studio-bg-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid var(--studio-ink-muted) !important;
+    box-shadow: none !important;
+  }
+
+  .surface-composer-card::after,
+  [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
+  .aglg-send-flight-bg::after {
+    content: none !important;
+  }
+
+  .aglg-shell::before,
+  .settings-modal-backdrop,
+  body[data-agy-theme] .fixed.inset-0:has(> .agy-dialog)::before {
+    background: var(--studio-backdrop-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .aglg-panel,
+  .aglg-popover,
+  .aglg-dropdown-menu,
+  .aglg-card,
+  .aglg-pill,
+  .aglg-file-menu,
+  .aglg-office-preview,
+  .aglg-fallback-drawer,
+  .aglg-toast {
+    background: Canvas !important;
+    color: CanvasText !important;
+    border: 1px solid Highlight !important;
+    box-shadow: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .aglg-stream-in,
+  .aglg-stream-block-in,
+  .aglg-stream-step-in,
+  .aglg-stream-fade-out-ghost {
+    will-change: auto;
+  }
+}

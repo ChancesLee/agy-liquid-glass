@@ -1,0 +1,195 @@
+  if (typeof globalThis.__aglgDispose === 'function') {
+    try { globalThis.__aglgDispose(); } catch {}
+  }
+
+  const STYLE_ID = 'agy-liquid-glass-style';
+  const WIDGET_STYLE_ID = 'agy-liquid-glass-widgets-style';
+  const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
+  const THEME_STORAGE_KEY = 'aglg.themeMode';
+  const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
+  const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
+  const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
+  const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
+  const USD_TO_CNY = 6.7;
+  const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const VALID_ORB_STATES = new Set([
+    'working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping',
+    'swarming', 'executing', 'awaiting', 'imagining'
+  ]);
+  const INTERNAL_ORB_STATES = new Set([...VALID_ORB_STATES, 'step_done', 'step_pending']);
+
+  function readStoredThemeMode() {
+    try {
+      const v = localStorage.getItem(THEME_STORAGE_KEY);
+      if (v === 'auto' || v === 'light' || v === 'dark') return v;
+    } catch {}
+    return 'auto';
+  }
+
+  function readStoredOrbsSettings() {
+    const fallback = { orbsEnabled: true, orbsChatEnabled: true, orbsSidebarEnabled: true, orbsMode: 'auto' };
+    try {
+      const raw = JSON.parse(localStorage.getItem(ORBS_STORAGE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return fallback;
+      return {
+        orbsEnabled: raw.orbsEnabled !== false,
+        orbsChatEnabled: raw.orbsChatEnabled !== false,
+        orbsSidebarEnabled: raw.orbsSidebarEnabled !== false,
+        orbsMode: raw.orbsMode === 'auto' || VALID_ORB_STATES.has(raw.orbsMode) ? raw.orbsMode : 'auto'
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeStoredOrbsSettings(s) {
+    try {
+      localStorage.setItem(ORBS_STORAGE_KEY, JSON.stringify({
+        orbsEnabled: Boolean(s.orbsEnabled),
+        orbsChatEnabled: Boolean(s.orbsChatEnabled),
+        orbsSidebarEnabled: Boolean(s.orbsSidebarEnabled),
+        orbsMode: s.orbsMode || 'auto'
+      }));
+    } catch {}
+  }
+
+  function readStoredLayoutRefinement() {
+    try {
+      const v = localStorage.getItem(LAYOUT_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredLayoutRefinement(enabled) {
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
+  function readStoredSmoothStreaming() {
+    try {
+      const v = localStorage.getItem(SMOOTH_STREAMING_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredSmoothStreaming(enabled) {
+    try {
+      localStorage.setItem(SMOOTH_STREAMING_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
+  function readStoredLocalizeHostUi() {
+    try {
+      const v = localStorage.getItem(I18N_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredLocalizeHostUi(enabled) {
+    try {
+      localStorage.setItem(I18N_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
+  const storedOrbs = readStoredOrbsSettings();
+
+  const state = {
+    disposed: false,
+    lastRawCss: '',
+    settings: {
+      enabled: true,
+      glassThemeEnabled: true,
+      layoutRefinementEnabled: readStoredLayoutRefinement(),
+      smoothStreamingEnabled: readStoredSmoothStreaming(),
+      localizeHostUi: readStoredLocalizeHostUi(),
+      macAutoRelaunch: true,
+      themeMode: readStoredThemeMode(),
+      backdropIntensity: 100,
+      showContextRing: true,
+      showSpeedStats: true,
+      orbsEnabled: storedOrbs.orbsEnabled,
+      orbsChatEnabled: storedOrbs.orbsChatEnabled,
+      orbsSidebarEnabled: storedOrbs.orbsSidebarEnabled,
+      orbsMode: storedOrbs.orbsMode,
+      weeklyResetDay: 1,
+      weeklyResetHour: 9,
+      weeklyBudgetUsd: 50,
+      fiveHourBudgetUsd: 8,
+      currency: 'USD',
+      customPricing: {},
+      accountLabel: ''
+    },
+    convCache: new Map(),
+    activePopover: null, // { kind: 'context'|'speed', anchorEl, convId, el }
+    activeDropdown: null, // { triggerEl, menuEl, onClose }
+    dashboardOpen: false,
+    activeTab: 'overview',
+    range: 'weeklyQuota',
+    dashboardData: null,
+    dashboardLoading: false,
+    dashboardError: '',
+    pricingRefreshing: false,
+    pricingError: '',
+    liveQuota: {
+      loading: false,
+      error: '',
+      fetchedAt: 0,
+      lastForceAt: 0,
+      notice: '',
+      groups: []
+    },
+    searchFilter: '',
+    reqModelFilter: 'all',
+    reqScopeFilter: 'all',
+    reqStatusFilter: 'all',
+    reqDayFilter: '',
+    reqLimit: 80,
+    errSearch: '',
+    errModelFilter: 'all',
+    errKindFilter: 'all',
+    errMessageFilter: '',
+    errLimit: 80,
+    copiedErrorId: '',
+    orbPreviewState: storedOrbs.orbsMode === 'auto' ? 'working' : storedOrbs.orbsMode,
+    shellEl: null,
+    navBtnEl: null,
+    dashboardTabsRo: null,
+    pendingRpc: new Map(),
+    rpcSeq: 0,
+    mountTimer: null,
+    telemetryTimer: null,
+    lastTelemetryFetchMs: 0,
+    lastObservedConvId: '',
+    lastObservedStepCount: -1,
+    lastRunningByConv: new Map(),
+    lastKnownAccount: '',
+    runningProjects: {},
+    runningProjectsJson: '{}',
+    lastRunningProjectsFetchMs: 0,
+    receivedRunningProjectsPush: false,
+    runningProjectsRpcUnsupported: false,
+    pendingSends: [],
+    trackedQueuedItems: [],
+    lastInteractedQueueCard: null,
+    lastQueueActionTs: 0,
+    convSettledAt: performance.now(),
+    lastTrackedConvUrl: '',
+    lastFocusedComposer: null,
+    activeSendFlight: null,
+    activeFileMenu: null,
+    activeFallbackDrawer: null,
+    lastClickedFile: null,
+    pendingSearchForUri: null,
+    toastEl: null,
+    toastTimer: null
+  };
+
+  const cleanupFns = [];
+
