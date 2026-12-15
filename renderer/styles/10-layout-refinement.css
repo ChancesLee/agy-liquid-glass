@@ -2,21 +2,14 @@
    5.5. Host Layout Refinement (Main Workspace & Native Settings Modal)
    -------------------------------------------------------------------------- */
 
-/* 5.5.1 Main Workspace: Symmetric Inset Card */
-html[data-aglg-layout="on"] .agy-sheet[data-sheet-inset] [data-main-content-body="true"] {
-  --card-gap-left: 8px !important;
-  margin: 0 var(--card-gap-right, 8px) var(--card-gap, 8px) 8px !important;
-}
-
+/* 5.5.1 Main Workspace: Full-Bleed Seamless Split (Codex Style) */
+html[data-aglg-layout="on"] .agy-sheet[data-sheet-inset] [data-main-content-body="true"],
 html[data-aglg-layout="on"] .agy-sheet:is([data-side-panel-docked], [data-side-panel-maximized]) [data-main-content-body="true"] {
+  --card-gap-left: 0px !important;
   --card-gap-right: 0px !important;
-  margin-right: 0 !important;
-  border-top-right-radius: 0 !important;
-  border-bottom-right-radius: 0 !important;
-}
-
-html[data-aglg-glass="on"][data-aglg-layout="on"]:not([data-aglg-glass-style="refract"]) div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar) {
-  box-shadow: inset -0.5px 0 0 var(--studio-line-faint) !important;
+  --card-gap: 0px !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
 }
 
 /* 5.5.2 Sidebar Visual Hierarchy: Primary Action, Bold Projects & Tree Guide Lines */

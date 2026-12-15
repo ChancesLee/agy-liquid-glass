@@ -2,10 +2,125 @@
    3. Host Composer Card, Model Selector, Bubbles & Code Blocks
    -------------------------------------------------------------------------- */
 body[data-agy-theme] .surface-composer {
+  position: relative;
+  z-index: 1;
   background: transparent !important;
   box-shadow: none !important;
   padding: 0 !important;
   border-radius: 24px !important;
+}
+
+/* Queued Messages Attached Tray (Scheme A: Nested above Composer Card) */
+body[data-agy-theme] [data-testid="agent-input-box"] > div:has(> [data-testid="queued-messages-card"]) {
+  position: relative !important;
+  z-index: 0 !important;
+  margin-bottom: -1px !important;
+  padding: 0 14px !important;
+  gap: 6px !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] {
+  border: 0 !important;
+  border-radius: 16px !important;
+  padding: 8px 12px 9px 13px !important;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 12%), rgb(255 255 255 / 2%) 48%, transparent 100%),
+    rgb(102 96 88 / 54%) !important;
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(180%) brightness(var(--studio-glass-brightness, 1.02)) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(180%) brightness(var(--studio-glass-brightness, 1.02)) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 38%),
+    inset 0.5px 0 0 rgb(255 255 255 / 22%),
+    inset -0.5px 0 0 rgb(255 255 255 / 22%),
+    0 8px 22px rgb(24 21 18 / 16%) !important;
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"]:last-child {
+  border-radius: 16px 16px 0 0 !important;
+}
+
+html[data-aglg-color-mode="dark"] body[data-agy-theme] [data-testid="queued-messages-card"],
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-testid="queued-messages-card"] {
+  background:
+    linear-gradient(180deg, rgb(255 248 237 / 5%), transparent 46%),
+    rgb(26 25 23 / 70%) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(255 252 245 / 20%),
+    inset 0.5px 0 0 rgb(255 252 245 / 12%),
+    inset -0.5px 0 0 rgb(255 252 245 / 12%),
+    0 10px 26px rgb(0 0 0 / 32%) !important;
+}
+
+html[data-aglg-color-mode="white"] body[data-agy-theme] [data-testid="queued-messages-card"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 62%), rgb(248 250 252 / 78%)) !important;
+  backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01)) !important;
+  -webkit-backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01)) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(92 118 156 / 20%),
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    inset 0.5px 0 0 rgb(255 255 255 / 68%),
+    inset -0.5px 0 0 rgb(255 255 255 / 68%),
+    0 8px 22px rgb(30 52 86 / 10%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] [data-testid="queued-messages-card"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 72%), rgb(255 255 255 / 50%)) !important;
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-composer) saturate(122%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-composer) saturate(122%) brightness(1.04) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 10%),
+    inset 0 1px 0 #FFFFFF,
+    inset 0.5px 0 0 rgb(255 255 255 / 80%),
+    inset -0.5px 0 0 rgb(255 255 255 / 80%),
+    0 10px 26px -6px rgb(15 23 42 / 10%) !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] .text-secondary-foreground {
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] .bg-secondary {
+  background: var(--studio-surface-2) !important;
+  color: var(--studio-ink) !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-status"] {
+  color: var(--studio-ink-muted) !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] [data-queued-msg-id] {
+  color: var(--studio-ink) !important;
+  border-radius: 8px !important;
+  transition: background-color var(--motion-short) var(--motion-ease);
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] [data-queued-msg-id]:hover {
+  background: var(--studio-surface-1) !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] :is(button, [role="button"], [data-queued-msg-id]):is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] button {
+  color: var(--studio-ink-muted) !important;
+  border-radius: 7px !important;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    color var(--motion-short) var(--motion-ease);
+}
+
+body[data-agy-theme] [data-testid="queued-messages-card"] button:hover {
+  background: var(--studio-surface-2) !important;
+  color: var(--studio-ink) !important;
 }
 
 .surface-composer-card {

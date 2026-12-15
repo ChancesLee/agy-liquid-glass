@@ -7,6 +7,7 @@
   [data-sidebar="sidebar"],
   [data-testid="overview-panel-host-sibling"],
   .surface-composer-card::before,
+  body[data-agy-theme] [data-testid="queued-messages-card"],
   [data-testid="model-selector-trigger"],
   [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
   [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
@@ -104,7 +105,8 @@
   .aglg-stream-in,
   .aglg-stream-block-in,
   .aglg-stream-step-in,
-  .aglg-stream-fade-out-ghost {
+  .aglg-stream-fade-out-ghost,
+  .aglg-slot-track {
     will-change: auto;
   }
 }
