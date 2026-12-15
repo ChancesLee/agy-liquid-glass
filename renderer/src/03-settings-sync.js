@@ -3,6 +3,7 @@
   // ---------------------------------------------------------------------------
   function resolveColorMode() {
     const mode = state.settings.themeMode;
+    if (mode === 'white' || mode === 'glass') return 'white';
     if (mode === 'light' || mode === 'dark') return mode;
     const isHostDark = document.documentElement.classList.contains('dark')
       || document.body?.classList?.contains('dark')
@@ -27,25 +28,162 @@
     return true;
   }
 
-  function syncThemeQuickButton() {
-    const btn = state.shellEl?.querySelector?.('[data-aglg-theme-quick]');
-    if (!btn) return;
-    const resolved = resolveColorMode();
-    const isDark = resolved === 'dark';
-    btn.replaceChildren(
-      svgEl(
-        'svg',
-        { viewBox: '0 0 16 16', width: '14', height: '14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'aria-hidden': 'true' },
-        ...(isDark
-          ? [svgEl('path', { d: 'M11.8 9.8A4.6 4.6 0 0 1 6.2 4.2a4.6 4.6 0 1 0 5.6 5.6z' })]
-          : [
-              svgEl('circle', { cx: '8', cy: '8', r: '2.8' }),
-              svgEl('path', { d: 'M8 2.2v1.2M8 12.6v1.2M2.2 8h1.2M12.6 8h1.2M3.9 3.9l.85.85M11.25 11.25l.85.85M12.1 3.9l-.85.85M4.75 11.25l-.85.85' })
-            ])
-      ),
-      el('span', null, isDark ? '夜间深炭' : '日间暖石')
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const SVG_LENS_ID = 'aglg-svg-lens-defs';
+  const SVG_LENS_VERSION = '2';
+  const glassLensMapCache = new Map();
+  const GLASS_LENS_SPECS = [
+    { id: 'aglg-lens-composer', w: 480, h: 112, radius: 22, bezel: 22, refDim: 520 },
+    { id: 'aglg-lens-popover', w: 280, h: 240, radius: 18, bezel: 20, refDim: 300 },
+    { id: 'aglg-lens-dialog', w: 520, h: 380, radius: 24, bezel: 24, refDim: 860 },
+    { id: 'aglg-lens-pill', w: 180, h: 40, radius: 20, bezel: 13, refDim: 160 }
+  ];
+
+  function createSvgNode(tag, attrs, ...children) {
+    const node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+      }
+    }
+    for (const child of children) {
+      if (child) node.append(child);
+    }
+    return node;
+  }
+
+  function buildGlassDisplacementMap(w, h, radius, bezel) {
+    const key = `v2:${w}x${h}:${radius}:${bezel}`;
+    if (glassLensMapCache.has(key)) return glassLensMapCache.get(key);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const r = Math.min(radius, hw - 1, hh - 1);
+    const bx = hw - r;
+    const by = hh - r;
+    for (let y = 0; y < h; y++) {
+      const py = y + 0.5 - hh;
+      const ay = Math.abs(py) - by;
+      const sy = py >= 0 ? 1 : -1;
+      for (let x = 0; x < w; x++) {
+        const px = x + 0.5 - hw;
+        const ax = Math.abs(px) - bx;
+        const sx = px >= 0 ? 1 : -1;
+        const qx = Math.max(ax, 0);
+        const qy = Math.max(ay, 0);
+        const len = Math.hypot(qx, qy);
+        const sd = len + Math.min(Math.max(ax, ay), 0) - r;
+        const d = -sd;
+        let nx = 0;
+        let ny = 0;
+        if (d >= 0 && d < bezel) {
+          if (len > 1e-4) {
+            nx = (qx * sx) / len;
+            ny = (qy * sy) / len;
+          } else if (ax >= ay) {
+            nx = sx;
+          } else {
+            ny = sy;
+          }
+          const edgeIn = Math.min(1, d / 3);
+          const smoothIn = edgeIn * edgeIn * (3 - 2 * edgeIn);
+          const t = d / bezel;
+          const mag = smoothIn * Math.pow(1 - t, 2.0);
+          nx *= mag;
+          ny *= mag;
+        }
+        const idx = (y * w + x) * 4;
+        data[idx] = Math.max(0, Math.min(255, Math.round(128 - nx * 127)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(128 - ny * 127)));
+        data[idx + 2] = 128;
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const url = canvas.toDataURL('image/png');
+    glassLensMapCache.set(key, url);
+    return url;
+  }
+
+  function buildLensFilterElement(spec, scale, dispRatio) {
+    const mapUrl = buildGlassDisplacementMap(spec.w, spec.h, spec.radius, spec.bezel);
+    const refDim = spec.refDim || 500;
+    const norm = scale / refDim;
+    const sR = (norm * (1 + dispRatio)).toFixed(5);
+    const sG = norm.toFixed(5);
+    const sB = Math.max(0, norm * (1 - dispRatio)).toFixed(5);
+    return createSvgNode('filter', {
+      id: spec.id,
+      'color-interpolation-filters': 'sRGB',
+      filterUnits: 'objectBoundingBox',
+      primitiveUnits: 'objectBoundingBox',
+      x: '0%',
+      y: '0%',
+      width: '100%',
+      height: '100%'
+    },
+      createSvgNode('feFlood', { 'flood-color': 'rgb(128,128,128)', 'flood-opacity': '1', x: '0', y: '0', width: '1', height: '1', result: 'neutral' }),
+      createSvgNode('feImage', { href: mapUrl, x: '0', y: '0', width: '1', height: '1', preserveAspectRatio: 'none', result: 'dispRaw' }),
+      createSvgNode('feComposite', { in: 'dispRaw', in2: 'neutral', operator: 'over', result: 'dispMap' }),
+      createSvgNode('feDisplacementMap', { in: 'SourceGraphic', in2: 'dispMap', scale: sR, xChannelSelector: 'R', yChannelSelector: 'G', result: 'dR', 'data-aglg-ch': 'r', 'data-aglg-ref': String(refDim) }),
+      createSvgNode('feColorMatrix', { in: 'dR', type: 'matrix', values: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'cR' }),
+      createSvgNode('feDisplacementMap', { in: 'SourceGraphic', in2: 'dispMap', scale: sG, xChannelSelector: 'R', yChannelSelector: 'G', result: 'dG', 'data-aglg-ch': 'g', 'data-aglg-ref': String(refDim) }),
+      createSvgNode('feColorMatrix', { in: 'dG', type: 'matrix', values: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'cG' }),
+      createSvgNode('feDisplacementMap', { in: 'SourceGraphic', in2: 'dispMap', scale: sB, xChannelSelector: 'R', yChannelSelector: 'G', result: 'dB', 'data-aglg-ch': 'b', 'data-aglg-ref': String(refDim) }),
+      createSvgNode('feColorMatrix', { in: 'dB', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', result: 'cB' }),
+      createSvgNode('feComposite', { in: 'cR', in2: 'cG', operator: 'arithmetic', k1: '0', k2: '1', k3: '1', k4: '0', result: 'rg' }),
+      createSvgNode('feComposite', { in: 'rg', in2: 'cB', operator: 'arithmetic', k1: '0', k2: '1', k3: '1', k4: '0', result: 'rgbOut' })
     );
-    btn.title = isDark ? '点击切换为日间暖石玻璃' : '点击切换为夜间深炭玻璃';
+  }
+
+  function syncSvgLensDefs(enabled) {
+    let svg = document.getElementById(SVG_LENS_ID);
+    if (!enabled || state.disposed) {
+      svg?.remove();
+      document.documentElement.style.removeProperty('--aglg-refract-blur');
+      return;
+    }
+    const opt = sanitizeGlassOptics(state.settings);
+    const scale = opt.glassRefraction;
+    const dispRatio = opt.glassDispersion / 100;
+    document.documentElement.style.setProperty('--aglg-refract-blur', `${opt.glassBlur}px`);
+
+    if (svg && svg.dataset.aglgLensVer !== SVG_LENS_VERSION) {
+      svg.remove();
+      svg = null;
+    }
+
+    if (!svg) {
+      const host = document.body || document.documentElement;
+      if (!host) return;
+      const defs = createSvgNode('defs', null, ...GLASS_LENS_SPECS.map(spec => buildLensFilterElement(spec, scale, dispRatio)));
+      svg = createSvgNode('svg', {
+        id: SVG_LENS_ID,
+        'data-aglg-lens-ver': SVG_LENS_VERSION,
+        width: '0',
+        height: '0',
+        'aria-hidden': 'true',
+        style: 'position:fixed;left:-9999px;top:-9999px;pointer-events:none;'
+      }, defs);
+      host.append(svg);
+      return;
+    }
+
+    for (const dispEl of svg.querySelectorAll('[data-aglg-ch]')) {
+      const ch = dispEl.getAttribute('data-aglg-ch');
+      const refDim = Number(dispEl.getAttribute('data-aglg-ref')) || 500;
+      const norm = scale / refDim;
+      const nextScale = (ch === 'r'
+        ? norm * (1 + dispRatio)
+        : (ch === 'b' ? Math.max(0, norm * (1 - dispRatio)) : norm)).toFixed(5);
+      if (dispEl.getAttribute('scale') !== nextScale) dispEl.setAttribute('scale', nextScale);
+    }
   }
 
   function hasActiveWidgetStyles() {
@@ -134,14 +272,17 @@
     delete document.documentElement.dataset.aglgLayout;
     delete document.documentElement.dataset.aglgSmoothStream;
     delete document.documentElement.dataset.aglgColorMode;
+    delete document.documentElement.dataset.aglgGlassStyle;
+    delete document.documentElement.dataset.aglgSpecular;
     delete document.documentElement.dataset.aglgDashboard;
     delete document.documentElement.dataset.aglgOrbsChat;
     delete document.documentElement.dataset.aglgOrbsSidebar;
     document.documentElement.style.removeProperty('--aglg-glass-scale');
+    document.documentElement.style.removeProperty('--aglg-refract-blur');
+    document.getElementById(SVG_LENS_ID)?.remove();
   }
 
   function syncSettingsUiAfterChange() {
-    syncThemeQuickButton();
     if (state.dashboardOpen && state.activeTab === 'settings') {
       if (typeof syncSettingsTabControls === 'function' && syncSettingsTabControls()) return;
       renderDashboardViewportOnly();
@@ -186,7 +327,7 @@
 
     const pluginEnabled = Boolean(state.settings.enabled);
     const active = Boolean(pluginEnabled && hasWidgetsCss);
-    const glassOn = Boolean(active && state.settings.glassThemeEnabled && hostCss.trim());
+    const glassOn = Boolean(active && hostCss.trim());
     const layoutOn = Boolean(active && state.settings.layoutRefinementEnabled);
     const smoothStreamOn = Boolean(active && state.settings.smoothStreamingEnabled);
 
@@ -198,14 +339,25 @@
       return;
     }
 
+    const colorMode = resolveColorMode();
+    const glassStyle = state.settings.themeMode === 'glass'
+      ? 'refract'
+      : (colorMode === 'white' ? 'frosted' : '');
+
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
-    document.documentElement.dataset.aglgColorMode = resolveColorMode();
+    document.documentElement.dataset.aglgColorMode = colorMode;
+    if (glassStyle) {
+      document.documentElement.dataset.aglgGlassStyle = glassStyle;
+    } else {
+      delete document.documentElement.dataset.aglgGlassStyle;
+    }
+    document.documentElement.dataset.aglgSpecular = state.settings.glassSpecular !== false ? 'on' : 'off';
+    syncSvgLensDefs(Boolean(glassOn && glassStyle === 'refract'));
 
     const scale = Math.max(0.5, Math.min(1.3, (Number(state.settings.backdropIntensity) || 100) / 100));
     document.documentElement.style.setProperty('--aglg-glass-scale', String(scale));
-    syncThemeQuickButton();
     if (typeof refreshAllOrbThemes === 'function') refreshAllOrbThemes();
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
     syncI18nState();
@@ -213,12 +365,58 @@
   }
 
   function setThemeMode(mode) {
-    const clean = mode === 'light' || mode === 'dark' ? mode : 'auto';
+    const clean = (mode === 'white' || mode === 'glass' || mode === 'light' || mode === 'dark') ? mode : 'auto';
+    if (clean === 'white' || clean === 'glass') {
+      state.awaitingThemePersist = clean;
+    } else {
+      state.awaitingThemePersist = '';
+      state.staleSidecarThemeFallback = '';
+    }
     state.settings.themeMode = clean;
     try { localStorage.setItem(THEME_STORAGE_KEY, clean); } catch {}
     syncStyleTags();
     syncSettingsUiAfterChange();
-    return persistSettingsPatch({ themeMode: clean });
+    return persistSettingsPatch({ themeMode: clean }, {
+      onSettled: next => {
+        if (clean !== 'white' && clean !== 'glass') return;
+        state.awaitingThemePersist = '';
+        if (next && next.themeMode === clean) {
+          state.staleSidecarThemeFallback = '';
+          return;
+        }
+        if (next && next.themeMode !== clean) {
+          state.staleSidecarThemeFallback = clean;
+          state.settings.themeMode = clean;
+          try { localStorage.setItem(THEME_STORAGE_KEY, clean); } catch {}
+          syncStyleTags();
+          syncSettingsUiAfterChange();
+          if (typeof showToast === 'function') {
+            showToast(`已临时应用${clean === 'glass' ? '玻璃' : '冰白'}主题（后台服务尚未重启，重启 Antigravity 后可持久保存）`);
+          }
+        }
+      }
+    });
+  }
+
+  function setGlassOptics(patch = {}, { commit = true } = {}) {
+    const cleanPatch = {};
+    const sanitized = sanitizeGlassOptics({ ...state.settings, ...patch });
+    if ('glassRefraction' in patch) cleanPatch.glassRefraction = sanitized.glassRefraction;
+    if ('glassDispersion' in patch) cleanPatch.glassDispersion = sanitized.glassDispersion;
+    if ('glassBlur' in patch) cleanPatch.glassBlur = sanitized.glassBlur;
+    if ('glassSpecular' in patch) cleanPatch.glassSpecular = sanitized.glassSpecular;
+    if (Object.keys(cleanPatch).length === 0) return null;
+
+    Object.assign(state.settings, cleanPatch);
+    writeStoredGlassOptics(state.settings);
+    document.documentElement.dataset.aglgSpecular = state.settings.glassSpecular !== false ? 'on' : 'off';
+    syncSvgLensDefs(Boolean(
+      document.documentElement.dataset.aglgGlass === 'on'
+      && document.documentElement.dataset.aglgGlassStyle === 'refract'
+    ));
+    if (!commit) return null;
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch(cleanPatch);
   }
 
   function setOrbsSettings(patch) {
@@ -370,6 +568,7 @@
       orbsSidebarEnabled: prevSettings.orbsSidebarEnabled,
       orbsMode: prevSettings.orbsMode
     };
+    const prevGlassOptics = sanitizeGlassOptics(prevSettings);
     const merged = { ...prevSettings, ...nextSettings };
     if (!nextSettings.themeMode) {
       merged.themeMode = prevThemeMode || readStoredThemeMode();
@@ -390,6 +589,10 @@
     if (nextSettings.orbsChatEnabled === undefined) merged.orbsChatEnabled = prevOrbs.orbsChatEnabled;
     if (nextSettings.orbsSidebarEnabled === undefined) merged.orbsSidebarEnabled = prevOrbs.orbsSidebarEnabled;
     if (!nextSettings.orbsMode) merged.orbsMode = prevOrbs.orbsMode;
+    if (nextSettings.glassRefraction === undefined) merged.glassRefraction = prevGlassOptics.glassRefraction;
+    if (nextSettings.glassDispersion === undefined) merged.glassDispersion = prevGlassOptics.glassDispersion;
+    if (nextSettings.glassBlur === undefined) merged.glassBlur = prevGlassOptics.glassBlur;
+    if (nextSettings.glassSpecular === undefined) merged.glassSpecular = prevGlassOptics.glassSpecular;
 
     for (const k of state.pendingSettingKeys.keys()) {
       merged[k] = prevSettings[k];
@@ -397,11 +600,30 @@
 
     const firstApply = !state.settingsAppliedOnce;
     state.settingsAppliedOnce = true;
+
+    if (nextSettings.themeMode === 'white' || nextSettings.themeMode === 'glass') {
+      state.staleSidecarThemeFallback = '';
+    } else if (nextSettings.themeMode === 'auto') {
+      const storedTheme = firstApply ? readStoredThemeMode() : '';
+      const candidate = (state.awaitingThemePersist && (prevThemeMode === 'white' || prevThemeMode === 'glass'))
+        ? state.awaitingThemePersist
+        : (state.staleSidecarThemeFallback && (prevThemeMode === 'white' || prevThemeMode === 'glass'))
+          ? state.staleSidecarThemeFallback
+          : ((storedTheme === 'white' || storedTheme === 'glass') ? storedTheme : '');
+      if (candidate) {
+        merged.themeMode = candidate;
+        state.staleSidecarThemeFallback = candidate;
+      }
+    }
+
     if (!firstApply && areSettingsEqual(prevSettings, merged)) return;
     state.settings = merged;
 
     if (!state.pendingSettingKeys.has('themeMode')) {
       try { localStorage.setItem(THEME_STORAGE_KEY, merged.themeMode); } catch {}
+    }
+    if (!['glassRefraction', 'glassDispersion', 'glassBlur', 'glassSpecular'].some(k => state.pendingSettingKeys.has(k))) {
+      writeStoredGlassOptics(merged);
     }
     if (!state.pendingSettingKeys.has('layoutRefinementEnabled')) {
       writeStoredLayoutRefinement(merged.layoutRefinementEnabled);
@@ -426,7 +648,7 @@
     if (typeof scheduleMount === 'function') scheduleMount();
     if (state.dashboardOpen) {
       if (state.activeTab === 'settings' && typeof syncSettingsTabControls === 'function' && syncSettingsTabControls()) {
-        syncThemeQuickButton();
+        // Settings tab controls already synced in place.
       } else {
         renderDashboard();
       }

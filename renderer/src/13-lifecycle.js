@@ -589,7 +589,6 @@
   const classObserver = new MutationObserver(() => {
     if (state.settings.themeMode === 'auto') {
       document.documentElement.dataset.aglgColorMode = resolveColorMode();
-      syncThemeQuickButton();
       refreshAllOrbThemes();
     }
   });
@@ -619,6 +618,18 @@
   };
   document.addEventListener('visibilitychange', onVisibilityHeartbeat);
   cleanupFns.push(() => document.removeEventListener('visibilitychange', onVisibilityHeartbeat));
+
+  const SPECULAR_GLASS_SELECTOR = '.surface-composer-card, [role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), .aglg-popover, [data-testid="user-message-bubble"]';
+  const onWhiteGlassPointerMove = e => {
+    if (state.disposed || document.documentElement.dataset.aglgColorMode !== 'white' || document.documentElement.dataset.aglgSpecular !== 'on') return;
+    const surf = e.target?.closest?.(SPECULAR_GLASS_SELECTOR);
+    if (!surf) return;
+    const rect = surf.getBoundingClientRect();
+    surf.style.setProperty('--aglg-mx', `${Math.round(e.clientX - rect.left)}px`);
+    surf.style.setProperty('--aglg-my', `${Math.round(e.clientY - rect.top)}px`);
+  };
+  document.addEventListener('pointermove', onWhiteGlassPointerMove, { passive: true });
+  cleanupFns.push(() => document.removeEventListener('pointermove', onWhiteGlassPointerMove));
 
   const pollTimer = setInterval(() => {
     if (state.disposed || document.hidden) return;
@@ -658,8 +669,19 @@
     const turnJustFinished = prevRunning && !isRunning;
     if (turnJustFinished) {
       void refreshActiveTelemetry(true);
+      if (!state.liveQuota.loading && now - (state.liveQuota.fetchedAt || 0) >= 15_000 && typeof fetchLiveQuota === 'function') {
+        void fetchLiveQuota(false);
+      }
     } else if (now - state.lastTelemetryFetchMs >= (isRunning ? 2000 : 6000)) {
       void refreshActiveTelemetry(false);
+    }
+    if (
+      activeGroup
+      && !state.liveQuota.loading
+      && (!state.liveQuota.fetchedAt || now - state.liveQuota.fetchedAt >= 60_000)
+      && typeof fetchLiveQuota === 'function'
+    ) {
+      void fetchLiveQuota(false);
     }
     if (!state.receivedRunningProjectsPush || now - state.lastRunningProjectsFetchMs >= 30_000) {
       void refreshRunningProjects();

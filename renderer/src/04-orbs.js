@@ -905,6 +905,9 @@
     const glassOn = glassOnOverride !== null ? glassOnOverride : document.documentElement.dataset.aglgGlass === 'on';
     const colorMode = colorModeOverride || document.documentElement.dataset.aglgColorMode || resolveColorMode();
     if (glassOn) {
+      if (colorMode === 'white') {
+        return { dark: false, tint: { r: 17, g: 24, b: 39 } };
+      }
       return {
         dark: true,
         tint: colorMode === 'dark' ? { r: 244, g: 242, b: 237 } : { r: 252, g: 251, b: 248 }

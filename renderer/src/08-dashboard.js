@@ -1,3 +1,151 @@
+  function buildRefreshSvg(spinning = false) {
+    return svgEl(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: '14',
+        height: '14',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.6',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        className: spinning ? 'aglg-spin' : undefined,
+        'aria-hidden': 'true'
+      },
+      svgEl('path', { d: 'M13.5 8a5.5 5.5 0 1 1-1.45-3.72' }),
+      svgEl('path', { d: 'M13.5 3.1v2.9h-2.9' })
+    );
+  }
+
+  function buildCopySvg() {
+    return svgEl(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: '13',
+        height: '13',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.5',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true'
+      },
+      svgEl('rect', { x: '5.5', y: '5.5', width: '7.5', height: '7.5', rx: '1.8' }),
+      svgEl('path', { d: 'M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3' })
+    );
+  }
+
+  function buildCheckSvg() {
+    return svgEl(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: '13',
+        height: '13',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.8',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true'
+      },
+      svgEl('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.5' })
+    );
+  }
+
+  function buildChevronSvg() {
+    return svgEl(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: '12',
+        height: '12',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.7',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true'
+      },
+      svgEl('path', { d: 'M4.5 6 8 9.5 11.5 6' })
+    );
+  }
+
+  function buildDataContextBar(data, summaryNode) {
+    const rw = data?.rangeWindow;
+    let rangeTitle = '切换统计周期';
+    if (rw && rw.startMs > 0) {
+      const prefix = rw.source === 'live-quota' ? '本轮周期 · ' : '';
+      rangeTitle = `统计周期（${prefix}${fmtTime(rw.startMs)} 起）`;
+    } else if (state.range === 'all') {
+      rangeTitle = '统计周期（全量历史）';
+    }
+
+    const rangeSelect = createGlassSelect({
+      value: state.range,
+      options: RANGES.map(r => ({ value: r.id, label: r.label })),
+      ariaLabel: '统计周期',
+      minMenuWidth: 148,
+      onChange: val => {
+        state.range = val;
+        void loadDashboardData();
+      }
+    });
+    rangeSelect.title = rangeTitle;
+
+    const refreshBtn = el('button', {
+      type: 'button',
+      className: 'aglg-btn aglg-btn-icon',
+      disabled: state.dashboardLoading,
+      title: '刷新本地统计数据',
+      'aria-label': '刷新数据',
+      onClick: () => void loadDashboardData()
+    }, buildRefreshSvg(state.dashboardLoading));
+
+    return el('div', { className: 'aglg-view-bar' },
+      el('div', { className: 'aglg-view-meta' }, summaryNode),
+      el('div', { className: 'aglg-view-actions' }, rangeSelect, refreshBtn)
+    );
+  }
+
+  function parseErrorDisplay(rawMsg) {
+    const raw = String(rawMsg || '').trim();
+    const urlMatch = raw.match(/"(https?:\/\/[^"]+)"/);
+    let endpoint = '';
+    if (urlMatch) {
+      const cleanUrl = urlMatch[1].split('?')[0];
+      const colonIdx = cleanUrl.lastIndexOf(':');
+      const slashIdx = cleanUrl.lastIndexOf('/');
+      const cutIdx = Math.max(colonIdx, slashIdx);
+      if (cutIdx >= 0 && cutIdx < cleanUrl.length - 1) {
+        endpoint = cleanUrl.slice(cutIdx + 1);
+      }
+    }
+    const detail = raw
+      .replace(/^request failed:\s*/i, '')
+      .replace(/^(?:Get|Post|Put|Delete|Patch)\s+"https?:\/\/[^"]+":\s*/i, '')
+      .trim() || raw;
+
+    let headline = detail;
+    if (/context canceled|cancel(?:ed|led)/i.test(detail)) {
+      headline = '用户主动取消请求';
+    } else if (/\bEOF\b|unexpected EOF/i.test(detail)) {
+      headline = '连接意外中断 (EOF)';
+    } else if (/timeout|deadline exceeded/i.test(detail)) {
+      headline = '请求响应超时';
+    } else if (/429|rate limit|quota|resource_exhausted/i.test(detail)) {
+      headline = '触发速率或配额限制';
+    } else if (/50[0-4]|internal|unavailable|overloaded/i.test(detail)) {
+      headline = '上游服务端暂时异常';
+    } else if (/connection refused|reset by peer|broken pipe|ECONN|ENOTFOUND/i.test(detail)) {
+      headline = '网络连接中断';
+    }
+
+    return { headline, detail, endpoint, raw };
+  }
+
   function findSidebarEl() {
     return document.querySelector('div.bg-sidebar')
       || document.querySelector('[data-testid="sidebar-split"] > :first-child')
@@ -188,6 +336,14 @@
       if (state.dashboardOpen && state.activeTab === 'quota') {
         renderDashboardViewportOnly();
       }
+      for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
+        if (typeof updateComposerGroup === 'function') {
+          updateComposerGroup(group, group.dataset.convId || '');
+        }
+      }
+      if (state.activePopover?.kind === 'quota' && typeof renderPopoverContent === 'function') {
+        renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
+      }
     }
   }
 
@@ -243,8 +399,6 @@
       }
       syncSlidingPill(tabsEl);
     }
-    const navTools = panel?.querySelector('.aglg-nav-tools');
-    if (navTools) navTools.hidden = !FILTER_TABS.has(tabId);
     renderDashboardViewportOnly();
   }
 
@@ -313,7 +467,13 @@
             : '点击排查错误明细')
       : '本周期无报错事件';
 
+    const rw = data.rangeWindow;
+    const windowSummary = rw && rw.startMs > 0
+      ? `统计窗口 · ${fmtTime(rw.startMs)} 起 · 覆盖 ${ov.conversationCount} 个会话`
+      : `全量历史 · 覆盖 ${ov.conversationCount} 个会话`;
+
     return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
+      buildDataContextBar(data, el('span', null, windowSummary)),
       el('div', { className: 'aglg-metric-grid' },
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-muted' }, '请求次数 / 会话数'),
@@ -441,6 +601,9 @@
     const headTitleEl = el('h3', { className: 'aglg-card-title' }, '请求事件');
     const chipsRowEl = el('div', { className: 'aglg-chips-row' });
     const bodyWrapEl = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+    const reqErrCount = allReqs.filter(r => r.error || r.retries > 0).length;
+    const reqOkCount = allReqs.length - reqErrCount;
+    const contextSummaryEl = el('span', null, `共 ${allReqs.length}${allReqs.length >= 1000 ? '+' : ''} 条请求 · 正常 ${reqOkCount} · 异常 ${reqErrCount}`);
 
     const refreshListOnly = () => {
       const q = state.searchFilter.trim().toLowerCase();
@@ -654,11 +817,14 @@
 
     refreshListOnly();
 
-    return el('section', { className: 'aglg-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-      el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } }, headTitleEl),
-      el('div', { className: 'aglg-toolbar-row' }, searchInput, modelSelect, scopeSelect, statusSelect),
-      chipsRowEl,
-      bodyWrapEl
+    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      buildDataContextBar(data, contextSummaryEl),
+      el('section', { className: 'aglg-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } }, headTitleEl),
+        el('div', { className: 'aglg-toolbar-row' }, searchInput, modelSelect, scopeSelect, statusSelect),
+        chipsRowEl,
+        bodyWrapEl
+      )
     );
   }
 
@@ -670,53 +836,129 @@
       modelOpts.unshift(state.errModelFilter);
     }
 
-    const summaryBodyEl = el('div');
-    const detailWrapEl = el('div');
+    const realTotal = errs.realTotal ?? allErrEvents.filter(ev => ev.errorKind !== 'canceled').length;
+    const stallTotal = allErrEvents.filter(ev => ev.errorKind === 'stall').length;
+    const canceledTotal = errs.canceledTotal ?? allErrEvents.filter(ev => ev.errorKind === 'canceled').length;
+    const expandedIds = new Set();
 
-    const renderSummaryTable = () => {
-      if (!errs.summary.length) {
-        summaryBodyEl.replaceChildren(el('div', { className: 'aglg-muted' }, '本周期所有本地请求均正常完成，未捕获报错或重试异常。'));
-        return;
-      }
-      summaryBodyEl.replaceChildren(
-        el('div', { className: 'aglg-table-wrap' },
-          el('table', { className: 'aglg-table aglg-errors-summary-table' },
-            el('thead', null, el('tr', null, el('th', null, '错误摘要（点击筛选下方明细）'), el('th', { style: { textAlign: 'center' } }, '类型'), el('th', { style: { textAlign: 'right' } }, '次数'))),
-            el('tbody', null, ...errs.summary.map(s => {
-              const selected = state.errMessageFilter === s.message;
-              const kindBadge = s.kind === 'canceled'
-                ? el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, '已取消')
-                : s.kind === 'stall'
-                  ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, '断流/超时')
-                  : el('span', { className: 'aglg-badge', 'data-tone': 'err' }, '请求异常');
-              return el('tr', {
-                className: `aglg-row-clickable${selected ? ' is-selected' : ''}`,
-                tabIndex: 0,
-                onClick: () => {
-                  state.errMessageFilter = selected ? '' : s.message;
-                  state.errLimit = 80;
-                  renderSummaryTable();
-                  refreshErrorDetails();
-                },
-                onKeydown: e => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    state.errMessageFilter = selected ? '' : s.message;
-                    state.errLimit = 80;
-                    renderSummaryTable();
-                    refreshErrorDetails();
-                  }
-                }
-              },
-                el('td', null, s.message),
-                el('td', null, kindBadge),
-                el('td', null, String(s.count))
-              );
-            }))
-          )
+    const contextSummary = errs.total > 0
+      ? el('span', null, `共 ${errs.total} 条记录 · 真实异常 ${realTotal} · 已取消 ${canceledTotal}`)
+      : el('span', { className: 'aglg-view-meta-ok' },
+          el('span', { className: 'aglg-view-dot', 'aria-hidden': 'true' }),
+          el('span', null, '运行正常 · 本周期无异常')
+        );
+
+    const contextBar = buildDataContextBar(data, contextSummary);
+
+    if (!allErrEvents.length) {
+      return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        contextBar,
+        el('section', { className: 'aglg-card aglg-err-empty-card' },
+          el('div', { className: 'aglg-card-title' }, '本周期所有本地请求均正常完成'),
+          el('div', { className: 'aglg-muted', style: { marginTop: '4px' } }, '未捕获请求报错、断流超时或用户取消记录，可切换右上角统计周期查看历史。')
         )
       );
+    }
+
+    const statDefs = [
+      { kind: 'real', label: '真实异常', value: realTotal, tone: realTotal > 0 ? 'err' : 'ok', sub: '接口报错 / 断流' },
+      { kind: 'stall', label: '断流 / 超时', value: stallTotal, tone: stallTotal > 0 ? 'warn' : 'muted', sub: 'EOF / Timeout' },
+      { kind: 'canceled', label: '用户取消', value: canceledTotal, tone: 'muted', sub: '主动中止生成' }
+    ];
+
+    const statBtns = new Map();
+    const statsRowEl = el('div', { className: 'aglg-err-stats', role: 'group', 'aria-label': '异常类型筛选' },
+      ...statDefs.map(def => {
+        const btn = el('button', {
+          type: 'button',
+          className: `aglg-err-stat${state.errKindFilter === def.kind ? ' is-active' : ''}`,
+          'aria-pressed': state.errKindFilter === def.kind ? 'true' : 'false',
+          onClick: () => {
+            state.errKindFilter = state.errKindFilter === def.kind ? 'all' : def.kind;
+            state.errLimit = 80;
+            syncFilterControls();
+            refreshErrorDetails();
+          }
+        },
+          el('div', { className: 'aglg-err-stat-head' },
+            el('span', { className: 'aglg-err-stat-label' }, def.label),
+            el('span', { className: 'aglg-err-stat-sub' }, def.sub)
+          ),
+          el('div', { className: 'aglg-err-stat-val', 'data-tone': def.tone }, String(def.value))
+        );
+        statBtns.set(def.kind, btn);
+        return btn;
+      })
+    );
+
+    const patternsWrapEl = el('div', { className: 'aglg-err-patterns', hidden: !errs.summary.length });
+    const countBadgeEl = el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, `${allErrEvents.length} 条`);
+    const clearBtnEl = el('button', {
+      type: 'button',
+      className: 'aglg-btn aglg-err-clear-btn',
+      hidden: true,
+      onClick: () => {
+        state.errSearch = '';
+        state.errModelFilter = 'all';
+        state.errKindFilter = 'all';
+        state.errMessageFilter = '';
+        state.errLimit = 80;
+        searchInput.value = '';
+        modelSelect.__aglgSetValue?.('all');
+        syncFilterControls();
+        refreshErrorDetails();
+      }
+    }, '清除筛选');
+    const detailWrapEl = el('div');
+
+    const syncFilterControls = () => {
+      for (const [kind, btn] of statBtns) {
+        const active = state.errKindFilter === kind;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      for (const pill of patternsWrapEl.querySelectorAll('.aglg-err-pattern-pill')) {
+        const active = state.errMessageFilter === pill.dataset.patternMsg;
+        pill.classList.toggle('is-active', active);
+        pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      const hasActiveFilter = Boolean(
+        state.errSearch.trim()
+        || state.errModelFilter !== 'all'
+        || state.errKindFilter !== 'all'
+        || state.errMessageFilter
+      );
+      clearBtnEl.hidden = !hasActiveFilter;
     };
+
+    if (errs.summary.length) {
+      patternsWrapEl.append(
+        el('span', { className: 'aglg-err-patterns-label' }, '高频归类'),
+        ...errs.summary.map(s => {
+          const parsed = parseErrorDisplay(s.message);
+          const dotTone = s.kind === 'canceled' ? 'muted' : s.kind === 'stall' ? 'warn' : 'err';
+          const active = state.errMessageFilter === s.message;
+          const pill = el('button', {
+            type: 'button',
+            className: `aglg-err-pattern-pill${active ? ' is-active' : ''}`,
+            'aria-pressed': active ? 'true' : 'false',
+            title: s.message,
+            onClick: () => {
+              state.errMessageFilter = state.errMessageFilter === s.message ? '' : s.message;
+              state.errLimit = 80;
+              syncFilterControls();
+              refreshErrorDetails();
+            }
+          },
+            el('span', { className: 'aglg-err-pattern-dot', 'data-tone': dotTone, 'aria-hidden': 'true' }),
+            el('span', { className: 'aglg-err-pattern-text' }, parsed.headline),
+            el('span', { className: 'aglg-err-pattern-count' }, String(s.count))
+          );
+          pill.dataset.patternMsg = s.message;
+          return pill;
+        })
+      );
+    }
 
     const refreshErrorDetails = () => {
       const q = state.errSearch.trim().toLowerCase();
@@ -736,71 +978,95 @@
         return true;
       });
 
+      countBadgeEl.textContent = filtered.length === allErrEvents.length
+        ? `${filtered.length} 条`
+        : `${filtered.length} / ${allErrEvents.length} 条`;
+
       if (!filtered.length) {
-        detailWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '6px 0' } }, '当前筛选条件下无异常明细'));
+        detailWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '12px 2px' } }, '当前筛选条件下无异常明细'));
         return;
       }
 
       const shown = filtered.slice(0, state.errLimit);
-      const tableWrap = el('div', { className: 'aglg-table-wrap' },
-        el('table', { className: 'aglg-table aglg-errors-detail-table' },
-          el('thead', null, el('tr', null,
-            el('th', null, '时间'),
-            el('th', null, '会话'),
-            el('th', null, '模型'),
-            el('th', null, '错误内容'),
-            el('th', { style: { textAlign: 'right' } }, '操作')
-          )),
-          el('tbody', null, ...shown.map(ev => {
-            const msg = ev.error || (ev.retryErrors || []).join(' | ');
-            const isCopied = state.copiedErrorId === ev.id;
-            const kindTag = ev.errorKind === 'stall'
-              ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, '断流超时')
-              : ev.errorKind === 'canceled'
-                ? el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, '已取消')
-                : null;
-            return el('tr', null,
-              el('td', null, fmtTime(ev.timestampMs)),
-              el('td', null,
-                el('button', {
-                  type: 'button',
-                  className: 'aglg-link-btn',
-                  title: `打开会话：${ev.title}`,
-                  onClick: () => navigateToConversation(ev.conversationId)
-                }, ev.title)
-              ),
-              el('td', { title: ev.modelName }, ev.modelName),
-              el('td', null,
-                el('div', { className: 'aglg-err-cell' },
-                  kindTag,
-                  el('span', {
-                    className: `aglg-err-msg${ev.errorKind === 'canceled' ? ' is-muted' : ''}`,
-                    title: msg
-                  }, msg)
-                )
-              ),
-              el('td', null,
-                el('button', {
-                  type: 'button',
-                  className: 'aglg-btn aglg-copy-btn',
-                  onClick: async () => {
-                    try {
-                      await navigator.clipboard.writeText(msg);
-                      state.copiedErrorId = ev.id;
-                      refreshErrorDetails();
-                      setTimeout(() => {
-                        if (state.copiedErrorId === ev.id) {
-                          state.copiedErrorId = '';
-                          if (state.dashboardOpen && state.activeTab === 'errors') refreshErrorDetails();
-                        }
-                      }, 1500);
-                    } catch {}
+      const feedEl = el('div', { className: 'aglg-err-feed' },
+        ...shown.map(ev => {
+          const msg = ev.error || (ev.retryErrors || []).join(' | ');
+          const parsed = parseErrorDisplay(msg);
+          const isCopied = state.copiedErrorId === ev.id;
+          const isExpanded = expandedIds.has(ev.id);
+          const kindBadge = ev.errorKind === 'stall'
+            ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, '断流超时')
+            : ev.errorKind === 'canceled'
+              ? el('span', { className: 'aglg-badge', 'data-tone': 'muted' }, '已取消')
+              : el('span', { className: 'aglg-badge', 'data-tone': 'err' }, '请求异常');
+
+          const rawEl = el('pre', { className: 'aglg-err-raw', hidden: !isExpanded }, msg);
+          const expandBtn = el('button', {
+            type: 'button',
+            className: 'aglg-err-icon-btn',
+            'aria-expanded': isExpanded ? 'true' : 'false',
+            title: isExpanded ? '收起原始日志' : '展开原始报错全文',
+            onClick: () => {
+              const nextOpen = !expandedIds.has(ev.id);
+              if (nextOpen) expandedIds.add(ev.id);
+              else expandedIds.delete(ev.id);
+              rawEl.hidden = !nextOpen;
+              expandBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+              expandBtn.title = nextOpen ? '收起原始日志' : '展开原始报错全文';
+            }
+          }, buildChevronSvg());
+
+          const copyBtn = el('button', {
+            type: 'button',
+            className: `aglg-err-icon-btn${isCopied ? ' is-copied' : ''}`,
+            title: isCopied ? '已复制完整报错' : '复制完整报错',
+            onClick: async () => {
+              try {
+                await navigator.clipboard.writeText(msg);
+                state.copiedErrorId = ev.id;
+                refreshErrorDetails();
+                setTimeout(() => {
+                  if (state.copiedErrorId === ev.id) {
+                    state.copiedErrorId = '';
+                    if (state.dashboardOpen && state.activeTab === 'errors') refreshErrorDetails();
                   }
-                }, isCopied ? '已复制' : '复制')
+                }, 1500);
+              } catch {}
+            }
+          }, isCopied ? buildCheckSvg() : buildCopySvg());
+
+          const showDetailSub = parsed.detail && parsed.detail !== parsed.headline;
+
+          return el('article', {
+            className: `aglg-err-item${ev.errorKind === 'canceled' ? ' is-canceled' : ''}`
+          },
+            el('div', { className: 'aglg-err-item-top' },
+              el('div', { className: 'aglg-err-item-main' },
+                kindBadge,
+                el('span', { className: 'aglg-err-headline', title: parsed.raw }, parsed.headline),
+                parsed.endpoint ? el('span', { className: 'aglg-err-endpoint', title: parsed.raw }, parsed.endpoint) : null
+              ),
+              el('div', { className: 'aglg-err-item-right' },
+                el('span', { className: 'aglg-err-time' }, fmtTime(ev.timestampMs)),
+                expandBtn,
+                copyBtn
               )
-            );
-          }))
-        )
+            ),
+            el('div', { className: 'aglg-err-item-meta' },
+              el('button', {
+                type: 'button',
+                className: 'aglg-link-btn',
+                title: `打开会话：${ev.title}`,
+                onClick: () => navigateToConversation(ev.conversationId)
+              }, ev.title),
+              el('span', { className: 'aglg-err-sep', 'aria-hidden': 'true' }, '·'),
+              el('span', { className: 'aglg-err-meta-model', title: ev.modelName }, ev.modelName),
+              showDetailSub ? el('span', { className: 'aglg-err-sep', 'aria-hidden': 'true' }, '·') : null,
+              showDetailSub ? el('span', { className: 'aglg-err-meta-detail', title: parsed.detail }, parsed.detail) : null
+            ),
+            rawEl
+          );
+        })
       );
 
       const footerRow = el('div', { className: 'aglg-load-more' },
@@ -814,43 +1080,28 @@
           : null
       );
 
-      detailWrapEl.replaceChildren(tableWrap, footerRow);
+      detailWrapEl.replaceChildren(feedEl, footerRow);
     };
 
     const searchInput = el('input', {
       type: 'search',
       className: 'aglg-input',
-      style: { flex: '1 1 180px', minWidth: '140px' },
+      style: { flex: '1 1 200px', minWidth: '160px' },
       placeholder: '搜索错误内容 / 会话 / 模型...',
-      value: state.errSearch,
+      value: state.searchFilter ? '' : state.errSearch,
       onInput: debounce(e => {
         state.errSearch = e.target.value;
         state.errLimit = 80;
+        syncFilterControls();
         refreshErrorDetails();
       }, 120)
     });
-
-    const kindSelect = createGlassSelect({
-      value: state.errKindFilter,
-      ariaLabel: '按异常类型筛选',
-      minMenuWidth: 132,
-      options: [
-        { value: 'all', label: '全部记录' },
-        { value: 'real', label: '仅真实异常' },
-        { value: 'stall', label: '断流 / 超时' },
-        { value: 'canceled', label: '用户取消' }
-      ],
-      onChange: val => {
-        state.errKindFilter = val;
-        state.errLimit = 80;
-        refreshErrorDetails();
-      }
-    });
+    searchInput.value = state.errSearch;
 
     const modelSelect = createGlassSelect({
       value: state.errModelFilter,
       ariaLabel: '按模型筛选',
-      minMenuWidth: 156,
+      minMenuWidth: 160,
       options: [
         { value: 'all', label: '全部模型' },
         ...modelOpts.map(m => ({ value: m, label: m }))
@@ -858,42 +1109,32 @@
       onChange: val => {
         state.errModelFilter = val;
         state.errLimit = 80;
+        syncFilterControls();
         refreshErrorDetails();
       }
     });
 
-    renderSummaryTable();
+    syncFilterControls();
     refreshErrorDetails();
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '错误分类汇总'),
-          el('span', { className: 'aglg-badge', 'data-tone': errs.realTotal ? 'err' : errs.total ? 'muted' : 'ok' },
-            `${errs.total} 条（真实异常 ${errs.realTotal ?? errs.total} · 已取消 ${errs.canceledTotal ?? 0}）`)
-        ),
-        summaryBodyEl
-      ),
-      allErrEvents.length
-        ? el('section', { className: 'aglg-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-            el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
-              el('h3', { className: 'aglg-card-title' }, '异常明细日志'),
-              state.errMessageFilter
-                ? el('button', {
-                    type: 'button',
-                    className: 'aglg-btn',
-                    onClick: () => {
-                      state.errMessageFilter = '';
-                      renderSummaryTable();
-                      refreshErrorDetails();
-                    }
-                  }, '清除摘要筛选')
-                : null
-            ),
-            el('div', { className: 'aglg-toolbar-row' }, searchInput, kindSelect, modelSelect),
-            detailWrapEl
+    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      contextBar,
+      statsRowEl,
+      el('section', { className: 'aglg-card aglg-err-list-card' },
+        el('div', { className: 'aglg-err-toolbar' },
+          el('div', { className: 'aglg-err-toolbar-left' },
+            el('h3', { className: 'aglg-card-title' }, '异常明细'),
+            countBadgeEl,
+            clearBtnEl
+          ),
+          el('div', { className: 'aglg-err-toolbar-right' },
+            searchInput,
+            modelSelect
           )
-        : null
+        ),
+        patternsWrapEl,
+        detailWrapEl
+      )
     );
   }
 
@@ -948,17 +1189,20 @@
       void fetchLiveQuota(true);
     };
 
-    const toolbar = el('div', { className: 'aglg-quota-toolbar' },
-      el('span', { className: 'aglg-muted' },
-        q.notice || (q.fetchedAt ? `更新于 ${fmtTime(q.fetchedAt)}` : 'Antigravity 实时额度')
+    const toolbar = el('div', { className: 'aglg-view-bar' },
+      el('div', { className: 'aglg-view-meta' },
+        el('span', null, q.notice || (q.fetchedAt ? `更新于 ${fmtTime(q.fetchedAt)}` : 'Antigravity 实时额度'))
       ),
-      el('button', {
-        type: 'button',
-        className: 'aglg-btn',
-        disabled: q.loading,
-        title: cooldownLeft > 0 ? `${cooldownLeft} 秒后可再次刷新` : '立即拉取最新额度',
-        onClick: handleRefreshClick
-      }, q.loading ? '刷新中...' : '↻ 刷新')
+      el('div', { className: 'aglg-view-actions' },
+        el('button', {
+          type: 'button',
+          className: 'aglg-btn aglg-btn-icon',
+          disabled: q.loading,
+          title: cooldownLeft > 0 ? `${cooldownLeft} 秒后可再次强制刷新` : '立即拉取最新额度',
+          'aria-label': '刷新额度',
+          onClick: handleRefreshClick
+        }, buildRefreshSvg(q.loading))
+      )
     );
 
     if (q.loading && !q.groups.length) {
@@ -1338,6 +1582,8 @@
     };
 
     const themeButtons = [
+      { id: 'white', label: '冰白' },
+      { id: 'glass', label: '玻璃' },
       { id: 'light', label: '暖石' },
       { id: 'dark', label: '深炭' },
       { id: 'auto', label: '自动' }
@@ -1370,22 +1616,78 @@
       return btn;
     });
 
-    const glassGroupEl = el('div', { className: s.glassThemeEnabled ? '' : 'aglg-setting-group-disabled' },
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, '配色'),
-        el('div', { className: 'aglg-setting-control' },
-          el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '配色' }, ...themeButtons)
-        )
-      ),
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, '模糊度'),
-        el('div', { className: 'aglg-setting-control' },
-          el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
-        )
+    const themeRowEl = el('div', { className: 'aglg-setting-row' },
+      el('div', { className: 'aglg-setting-label' }, '主题'),
+      el('div', { className: 'aglg-setting-control' },
+        el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '主题' }, ...themeButtons)
+      )
+    );
+
+    const blurRowEl = el('div', { className: s.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row' },
+      el('div', { className: 'aglg-setting-label' }, '模糊度'),
+      el('div', { className: 'aglg-setting-control' },
+        el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
       )
     );
     controlSyncFns.push(() => {
-      glassGroupEl.className = state.settings.glassThemeEnabled ? '' : 'aglg-setting-group-disabled';
+      blurRowEl.className = state.settings.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+    });
+
+    const createOpticsSliderRow = ({ key, label, min, max, step, fallback, format }) => {
+      const currentVal = Number(s[key] ?? fallback);
+      const valEl = el('span', { className: 'aglg-range-val' }, format(currentVal));
+      const inputEl = el('input', {
+        type: 'range',
+        className: 'aglg-range',
+        min: String(min),
+        max: String(max),
+        step: String(step),
+        value: String(currentVal),
+        'aria-label': label,
+        onInput: e => {
+          const v = Number(e.target.value);
+          valEl.textContent = format(v);
+          setGlassOptics({ [key]: v }, { commit: false });
+        },
+        onChange: e => {
+          const v = Number(e.target.value);
+          valEl.textContent = format(v);
+          void setGlassOptics({ [key]: v }, { commit: true });
+        }
+      });
+      controlSyncFns.push(() => {
+        const nextVal = Number(state.settings[key] ?? fallback);
+        if (document.activeElement !== inputEl) {
+          inputEl.value = String(nextVal);
+        }
+        valEl.textContent = format(nextVal);
+      });
+      return el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, label),
+        el('div', { className: 'aglg-setting-control' },
+          el('div', { className: 'aglg-range-wrap' }, inputEl, valEl)
+        )
+      );
+    };
+
+    const isLightGlassTheme = mode => mode === 'white' || mode === 'glass';
+    const specularRowEl = el('div', { className: isLightGlassTheme(s.themeMode) ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled' },
+      el('div', { className: 'aglg-setting-label' }, '光标镜面高光'),
+      el('div', { className: 'aglg-setting-control' },
+        switchControl(() => state.settings.glassSpecular !== false, '光标镜面高光', v => setGlassOptics({ glassSpecular: v }, { commit: true }))
+      )
+    );
+    controlSyncFns.push(() => {
+      specularRowEl.className = isLightGlassTheme(state.settings.themeMode) ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled';
+    });
+
+    const refractGroupEl = el('div', { className: s.themeMode === 'glass' ? '' : 'aglg-setting-group-disabled' },
+      createOpticsSliderRow({ key: 'glassRefraction', label: '折射弯折', min: 0, max: 60, step: 1, fallback: 32, format: v => String(Math.round(v)) }),
+      createOpticsSliderRow({ key: 'glassDispersion', label: 'RGB 色散', min: 0, max: 30, step: 1, fallback: 12, format: v => `${Math.round(v)}%` }),
+      createOpticsSliderRow({ key: 'glassBlur', label: '玻璃雾度', min: 0, max: 10, step: 0.5, fallback: 2.5, format: v => String(Math.round(v * 2) / 2) })
+    );
+    controlSyncFns.push(() => {
+      refractGroupEl.className = state.settings.themeMode === 'glass' ? '' : 'aglg-setting-group-disabled';
     });
 
     const orbsGroupEl = el('div', { className: s.orbsEnabled ? '' : 'aglg-setting-group-disabled' },
@@ -1412,12 +1714,10 @@
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '外观')
         ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '液态玻璃'),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(() => state.settings.glassThemeEnabled, '液态玻璃', v => setGlassThemeEnabled(v))
-          )
-        ),
+        themeRowEl,
+        blurRowEl,
+        specularRowEl,
+        refractGroupEl,
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '布局重构优化'),
           el('div', { className: 'aglg-setting-control' },
@@ -1435,8 +1735,7 @@
           el('div', { className: 'aglg-setting-control' },
             switchControl(() => state.settings.macAutoRelaunch !== false, '冷启动自动重启注入 (macOS)', v => setMacAutoRelaunch(v))
           )
-        ),
-        glassGroupEl
+        )
       ),
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
@@ -1517,14 +1816,11 @@
     updateOrbScheduler();
   }
 
-  const FILTER_TABS = new Set(['overview', 'requests', 'errors']);
-
   function renderDashboard() {
     if (!state.dashboardOpen || !state.shellEl) return;
 
     let panel = state.shellEl.querySelector('.aglg-panel');
     if (!panel) {
-      let navTools = null;
       const tabsEl = el('nav', { className: 'aglg-tabs', role: 'tablist', 'aria-label': 'Vantage 视图' },
         ...TABS.map(tab =>
           el('button', {
@@ -1538,7 +1834,6 @@
               for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
                 b.setAttribute('aria-selected', b.dataset.tabId === tab.id ? 'true' : 'false');
               }
-              if (navTools) navTools.hidden = !FILTER_TABS.has(tab.id);
               syncSlidingPill(tabsEl);
               if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
                 void fetchLiveQuota(false);
@@ -1548,35 +1843,6 @@
           }, tab.label)
         )
       );
-
-      const rangeSelect = createGlassSelect({
-        value: state.range,
-        options: RANGES.map(r => ({ value: r.id, label: r.label })),
-        ariaLabel: '统计周期',
-        minMenuWidth: 148,
-        onChange: val => {
-          state.range = val;
-          void loadDashboardData();
-        }
-      });
-      rangeSelect.dataset.aglgRangeSelect = '1';
-
-      const refreshBtn = el('button', {
-        type: 'button',
-        className: 'aglg-btn aglg-btn-icon',
-        title: '刷新数据',
-        onClick: () => void loadDashboardData()
-      }, '↻');
-
-      const themeQuickBtn = el('button', {
-        type: 'button',
-        className: 'aglg-btn aglg-theme-quick-btn',
-        'data-aglg-theme-quick': '',
-        onClick: () => {
-          const next = resolveColorMode() === 'dark' ? 'light' : 'dark';
-          setThemeMode(next);
-        }
-      });
 
       const closeBtn = el('button', {
         type: 'button',
@@ -1590,16 +1856,6 @@
         svgEl('path', { d: 'M4 4l8 8M12 4l-8 8' })
       ));
 
-      navTools = el('div', { className: 'aglg-nav-tools', hidden: !FILTER_TABS.has(state.activeTab) },
-        rangeSelect,
-        refreshBtn
-      );
-
-      const navRow = el('div', { className: 'aglg-nav-row' },
-        tabsEl,
-        navTools
-      );
-
       const viewportEl = el('div', {
         className: 'aglg-viewport',
         onScroll: () => closeDropdown()
@@ -1612,20 +1868,17 @@
         'aria-label': 'Vantage'
       },
         el('header', { className: 'aglg-header' },
-          el('div', { className: 'aglg-header-top' },
-            el('div', { className: 'aglg-brand' },
-              el('div', { className: 'aglg-brand-icon' }, buildBrandSvg()),
-              el('h1', { className: 'aglg-brand-title' }, 'Vantage')
-            ),
-            el('div', { className: 'aglg-header-controls' }, themeQuickBtn, closeBtn)
+          el('div', { className: 'aglg-brand' },
+            el('div', { className: 'aglg-brand-icon' }, buildBrandSvg()),
+            el('h1', { className: 'aglg-brand-title' }, 'Vantage')
           ),
-          navRow
+          tabsEl,
+          el('div', { className: 'aglg-header-controls' }, closeBtn)
         ),
         viewportEl
       );
 
       state.shellEl.replaceChildren(panel);
-      syncThemeQuickButton();
       syncSlidingPill(tabsEl);
       state.dashboardTabsRo?.disconnect?.();
       state.dashboardTabsRo = null;
@@ -1633,23 +1886,6 @@
         const ro = new ResizeObserver(() => syncSlidingPill(tabsEl));
         ro.observe(tabsEl);
         state.dashboardTabsRo = ro;
-      }
-    } else {
-      syncThemeQuickButton();
-      const navTools = panel.querySelector('.aglg-nav-tools');
-      if (navTools) navTools.hidden = !FILTER_TABS.has(state.activeTab);
-    }
-
-    const rangeTrigger = panel.querySelector('[data-aglg-range-select]');
-    if (rangeTrigger) {
-      const rw = state.dashboardData?.rangeWindow;
-      if (rw && rw.startMs > 0) {
-        const prefix = rw.source === 'live-quota' ? '本轮周期 · ' : '';
-        rangeTrigger.title = `统计周期（${prefix}${fmtTime(rw.startMs)} 起）`;
-      } else if (state.range === 'all') {
-        rangeTrigger.title = '统计周期（全量历史）';
-      } else {
-        rangeTrigger.title = '切换统计周期';
       }
     }
 

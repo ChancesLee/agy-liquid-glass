@@ -6,6 +6,7 @@
   const WIDGET_STYLE_ID = 'agy-liquid-glass-widgets-style';
   const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
   const THEME_STORAGE_KEY = 'aglg.themeMode';
+  const GLASS_OPTICS_STORAGE_KEY = 'aglg.glassOptics';
   const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
@@ -21,9 +22,39 @@
   function readStoredThemeMode() {
     try {
       const v = localStorage.getItem(THEME_STORAGE_KEY);
-      if (v === 'auto' || v === 'light' || v === 'dark') return v;
+      if (v === 'auto' || v === 'white' || v === 'glass' || v === 'light' || v === 'dark') return v;
     } catch {}
     return 'auto';
+  }
+
+  function sanitizeGlassOptics(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const num = (v, fb, min, max, roundInt) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return fb;
+      const c = Math.min(max, Math.max(min, n));
+      return roundInt ? Math.round(c) : Math.round(c * 2) / 2;
+    };
+    return {
+      glassRefraction: num(src.glassRefraction, 32, 0, 60, true),
+      glassDispersion: num(src.glassDispersion, 12, 0, 30, true),
+      glassBlur: num(src.glassBlur, 2.5, 0, 10, false),
+      glassSpecular: src.glassSpecular !== false
+    };
+  }
+
+  function readStoredGlassOptics() {
+    try {
+      return sanitizeGlassOptics(JSON.parse(localStorage.getItem(GLASS_OPTICS_STORAGE_KEY) || 'null'));
+    } catch {
+      return sanitizeGlassOptics(null);
+    }
+  }
+
+  function writeStoredGlassOptics(s) {
+    try {
+      localStorage.setItem(GLASS_OPTICS_STORAGE_KEY, JSON.stringify(sanitizeGlassOptics(s)));
+    } catch {}
   }
 
   function readStoredOrbsSettings() {
@@ -99,6 +130,7 @@
   }
 
   const storedOrbs = readStoredOrbsSettings();
+  const storedGlassOptics = readStoredGlassOptics();
 
   const state = {
     disposed: false,
@@ -112,6 +144,10 @@
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
       backdropIntensity: 100,
+      glassRefraction: storedGlassOptics.glassRefraction,
+      glassDispersion: storedGlassOptics.glassDispersion,
+      glassBlur: storedGlassOptics.glassBlur,
+      glassSpecular: storedGlassOptics.glassSpecular,
       showContextRing: true,
       showSpeedStats: true,
       orbsEnabled: storedOrbs.orbsEnabled,
@@ -166,6 +202,8 @@
     settingsAppliedOnce: false,
     settingsMutationSeq: 0,
     pendingSettingKeys: new Map(),
+    staleSidecarThemeFallback: '',
+    awaitingThemePersist: '',
     lastHeartbeatTs: Date.now(),
     missedHeartbeats: 0,
     heartbeatProbing: false,
