@@ -52,6 +52,7 @@ let missingPortPolls = 0;
 let launchersHealed = false;
 let coldStartRelaunchScheduled = false;
 let lastAssetsInvalid = false;
+let lastBroadcastSettingsJson = '';
 
 function buildSwarmI18nExpression(i18nBundle, enabled) {
   if (!i18nBundle) return '';
@@ -338,13 +339,19 @@ async function handleRpcMethod(method, params = {}) {
 }
 
 async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, updateTargets = true } = {}) {
-  const assets = sendFullCss || updateTargets ? getAssets() : null;
+  lastBroadcastSettingsJson = JSON.stringify(settingsObj);
+  const assets = getAssets();
   const applySettingsExpr = `globalThis.__aglgApplySettings?.(${JSON.stringify(settingsObj)});`;
   const hubExpr = sendFullCss
     ? `globalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(settingsObj.enabled && settingsObj.glassThemeEnabled)}, ${JSON.stringify(settingsObj.backdropIntensity)});\n${applySettingsExpr}`
     : applySettingsExpr;
 
+  const canRefreshHubDoc = hubClients.size > 0 && hasValidHubAssets(assets);
+  const hubInitBundle = canRefreshHubDoc
+    ? buildHubInitBundle(assets, settingsObj, getRunningProjects(appDataDir))
+    : '';
   for (const entry of hubClients.values()) {
+    if (hubInitBundle) void replaceOnNewDocumentScript(entry, hubInitBundle);
     void entry.client.send('Runtime.evaluate', { expression: hubExpr }).catch(() => {});
   }
 
@@ -354,7 +361,11 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
     ? buildSwarmCssExpression(assets.hostCss, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity)
     : `document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 100) / 100))))});`;
   const swarmI18nExpr = `globalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(settingsObj.enabled && settingsObj.localizeHostUi))});`;
+  const swarmBundle = swarmClients.size > 0 && (assets.hostCss?.trim() || assets.i18n?.trim())
+    ? buildSwarmBundle(assets, settingsObj)
+    : '';
   for (const entry of swarmClients.values()) {
+    if (swarmBundle) void replaceOnNewDocumentScript(entry, swarmBundle);
     void entry.client.send('Runtime.evaluate', { expression: `${swarmCssExpr}\n${swarmI18nExpr}` }).catch(() => {});
   }
 
@@ -364,6 +375,7 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
     settingsObj.backdropIntensity
   );
   for (const entry of embedClients.values()) {
+    void replaceOnNewDocumentScript(entry, embedExpr);
     void entry.client.send('Runtime.evaluate', { expression: embedExpr }).catch(() => {});
   }
 }
@@ -413,6 +425,7 @@ async function attachHubTarget(target) {
     return;
   }
   const s = settingsStore.get();
+  lastBroadcastSettingsJson = JSON.stringify(s);
   const running = getRunningProjects(appDataDir);
   const initBundle = buildHubInitBundle(assets, s, running);
 
@@ -578,6 +591,14 @@ async function pollOnce() {
         await attachEmbedTarget(target).catch(err => {
           console.error('[vantage] embed attach error:', err.message);
         });
+      }
+    }
+
+    if (hubClients.size > 0 || swarmClients.size > 0 || embedClients.size > 0) {
+      const latestSettings = settingsStore.get();
+      const curSettingsJson = JSON.stringify(latestSettings);
+      if (lastBroadcastSettingsJson && curSettingsJson !== lastBroadcastSettingsJson) {
+        await broadcastSettingsAndCss(latestSettings, { sendFullCss: true, updateTargets: true });
       }
     }
 
