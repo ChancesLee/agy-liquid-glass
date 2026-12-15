@@ -61,7 +61,7 @@ function buildSwarmI18nExpression(i18nBundle, enabled) {
 
 function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto') {
   const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100));
-  const explicitMode = (themeMode === 'white' || themeMode === 'glass') ? 'white' : (themeMode === 'light' || themeMode === 'dark' ? themeMode : '');
+  const explicitMode = themeMode === 'glass' ? 'white' : (themeMode === 'light' || themeMode === 'dark' ? themeMode : '');
   return `(() => {
     const id = 'agy-liquid-glass-style';
     let s = document.getElementById(id);
@@ -85,14 +85,13 @@ function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto'
 function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100)));
   const isDark = themeMode === 'dark';
-  const isWhite = themeMode === 'white' || themeMode === 'glass';
   const isGlass = themeMode === 'glass';
-  const css = isWhite
+  const css = isGlass
     ? `:root {
   --aglg-glass-scale: ${scale};
   --background: transparent !important;
   --content: transparent !important;
-  --card: ${isGlass ? 'rgb(255 255 255 / 42%)' : 'rgb(255 255 255 / 66%)'} !important;
+  --card: rgb(255 255 255 / 54%) !important;
   --card-foreground: #111827 !important;
   --card-border: rgb(15 23 42 / 10%) !important;
   --border: rgb(15 23 42 / 10%) !important;
@@ -107,9 +106,9 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
 [class*="bg-[var(--card)]"],
 .rounded-xl[class*="border"],
 .rounded-2xl[class*="border"] {
-  background: ${isGlass ? 'rgb(255 255 255 / 38%)' : 'rgb(255 255 255 / 58%)'} !important;
-  backdrop-filter: blur(calc(17px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(1.01) !important;
-  -webkit-backdrop-filter: blur(calc(17px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(1.01) !important;
+  background: rgb(255 255 255 / 48%) !important;
+  backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(122%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(122%) brightness(1.04) !important;
   border-color: transparent !important;
   box-shadow: 0 0 0 0.5px rgb(15 23 42 / 11%), inset 0 1px 0 rgb(255 255 255 / 80%), 0 6px 20px rgb(15 23 42 / 8%) !important;
 }
@@ -422,7 +421,7 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
 
   if (!updateTargets && !sendFullCss) return;
 
-  const swarmExplicitMode = (settingsObj.themeMode === 'white' || settingsObj.themeMode === 'glass')
+  const swarmExplicitMode = settingsObj.themeMode === 'glass'
     ? 'white'
     : (settingsObj.themeMode === 'light' || settingsObj.themeMode === 'dark' ? settingsObj.themeMode : '');
   const swarmCssExpr = sendFullCss
