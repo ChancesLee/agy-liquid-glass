@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAssetLoader } from '../../lib/assets.mjs';
+import { createAssetLoader, WIDGET_SPLIT_MARKER } from '../../lib/assets.mjs';
 import {
   CdpClient,
   isAntigravityHubTarget,
@@ -51,6 +51,7 @@ let everConnectedDebugPort = false;
 let missingPortPolls = 0;
 let launchersHealed = false;
 let coldStartRelaunchScheduled = false;
+let lastAssetsInvalid = false;
 
 function buildSwarmI18nExpression(i18nBundle, enabled) {
   if (!i18nBundle) return '';
@@ -198,11 +199,54 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   })();`;
 }
 
-async function replaceOnNewDocumentScript(entry, source) {
-  if (entry.scriptId) {
-    await entry.client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry.scriptId }).catch(() => {});
-    entry.scriptId = null;
+function hasValidHubAssets(assets) {
+  if (!assets?.ui?.trim()) return false;
+  const css = String(assets.css || '');
+  const idx = css.indexOf(WIDGET_SPLIT_MARKER);
+  if (idx < 0) return false;
+  const widgetSlice = css.slice(idx + WIDGET_SPLIT_MARKER.length);
+  return Boolean(widgetSlice.trim());
+}
+
+async function removeOnNewDocumentScript(entry, timeoutMs = 1500) {
+  if (!entry?.scriptId) return;
+  const identifier = entry.scriptId;
+  entry.scriptId = null;
+  await entry.client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, timeoutMs).catch(() => {});
+}
+
+async function disposeAllConnectedTargets({ closeClients = false, timeoutMs = 1500 } = {}) {
+  const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100);
+  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
+  const jobs = [];
+
+  for (const entry of hubClients.values()) {
+    jobs.push((async () => {
+      await removeOnNewDocumentScript(entry, timeoutMs);
+      await entry.client.send('Runtime.evaluate', { expression: 'globalThis.__aglgDispose?.();' }, timeoutMs).catch(() => {});
+      if (closeClients) entry.client.close();
+    })());
   }
+  for (const entry of swarmClients.values()) {
+    jobs.push((async () => {
+      await removeOnNewDocumentScript(entry, timeoutMs);
+      await entry.client.send('Runtime.evaluate', { expression: swarmDisposeExpr }, timeoutMs).catch(() => {});
+      if (closeClients) entry.client.close();
+    })());
+  }
+  for (const entry of embedClients.values()) {
+    jobs.push((async () => {
+      await removeOnNewDocumentScript(entry, timeoutMs);
+      await entry.client.send('Runtime.evaluate', { expression: restoreEmbedExpr }, timeoutMs).catch(() => {});
+      if (closeClients) entry.client.close();
+    })());
+  }
+
+  await Promise.allSettled(jobs);
+}
+
+async function replaceOnNewDocumentScript(entry, source) {
+  await removeOnNewDocumentScript(entry);
   const docRes = await entry.client.send('Page.addScriptToEvaluateOnNewDocument', { source }).catch(() => null);
   if (docRes?.identifier) entry.scriptId = docRes.identifier;
 }
@@ -218,6 +262,9 @@ function buildSwarmBundle(assets, s) {
 }
 
 async function handleRpcMethod(method, params = {}) {
+  if (method === 'health.ping') {
+    return { ok: true, ts: Date.now() };
+  }
   if (method === 'telemetry.runningProjects') {
     return getRunningProjects(appDataDir);
   }
@@ -264,13 +311,13 @@ async function handleRpcMethod(method, params = {}) {
     const next = settingsStore.set(params);
     const nextGlass = Boolean(next.enabled && next.glassThemeEnabled);
     const glassToggled = prevGlass !== nextGlass;
+    const enabledToggled = currentSettings.enabled !== next.enabled;
     const themeVisualChanged = glassToggled
-      || prevGlass !== nextGlass
       || currentSettings.themeMode !== next.themeMode
       || currentSettings.backdropIntensity !== next.backdropIntensity
       || currentSettings.localizeHostUi !== next.localizeHostUi
-      || currentSettings.enabled !== next.enabled;
-    void broadcastSettingsAndCss(next, { sendFullCss: glassToggled, updateTargets: themeVisualChanged });
+      || enabledToggled;
+    void broadcastSettingsAndCss(next, { sendFullCss: glassToggled || enabledToggled, updateTargets: themeVisualChanged });
     return next;
   }
   if (method === 'pricing.set') {
@@ -361,6 +408,10 @@ async function attachHubTarget(target) {
   });
 
   const assets = getAssets();
+  if (!hasValidHubAssets(assets)) {
+    client.close();
+    return;
+  }
   const s = settingsStore.get();
   const running = getRunningProjects(appDataDir);
   const initBundle = buildHubInitBundle(assets, s, running);
@@ -381,6 +432,10 @@ async function attachSwarmTarget(target) {
   });
 
   const assets = getAssets();
+  if (!assets.hostCss?.trim() && !assets.i18n?.trim()) {
+    client.close();
+    return;
+  }
   const s = settingsStore.get();
   const expr = buildSwarmBundle(assets, s);
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }).catch(() => null);
@@ -412,8 +467,17 @@ async function pollOnce() {
   try {
     const assets = getAssets();
     const s = settingsStore.get();
-    if ((assets.cssChanged || assets.uiChanged) && (hubClients.size > 0 || swarmClients.size > 0)) {
-      if (assets.uiChanged) {
+    const assetsValid = hasValidHubAssets(assets);
+    if (!assetsValid) {
+      if (!lastAssetsInvalid && (hubClients.size > 0 || swarmClients.size > 0 || embedClients.size > 0)) {
+        lastAssetsInvalid = true;
+        await disposeAllConnectedTargets({ closeClients: false });
+      }
+      return;
+    }
+
+    if ((lastAssetsInvalid || assets.cssChanged || assets.uiChanged) && (hubClients.size > 0 || swarmClients.size > 0 || embedClients.size > 0)) {
+      if (lastAssetsInvalid || assets.uiChanged) {
         const runningPayload = getRunningProjects(appDataDir);
         const initBundle = buildHubInitBundle(assets, s, runningPayload);
         for (const entry of hubClients.values()) {
@@ -425,6 +489,12 @@ async function pollOnce() {
           void replaceOnNewDocumentScript(entry, swarmBundle);
           void entry.client.send('Runtime.evaluate', { expression: swarmBundle }).catch(() => {});
         }
+        const embedExpr = buildEmbedGlassExpression(s.enabled && s.glassThemeEnabled, s.themeMode, s.backdropIntensity);
+        for (const entry of embedClients.values()) {
+          void replaceOnNewDocumentScript(entry, embedExpr);
+          void entry.client.send('Runtime.evaluate', { expression: embedExpr }).catch(() => {});
+        }
+        lastAssetsInvalid = false;
       } else {
         const runningPayload = hubClients.size > 0 ? getRunningProjects(appDataDir) : null;
         if (runningPayload) {
@@ -433,8 +503,16 @@ async function pollOnce() {
             void replaceOnNewDocumentScript(entry, initBundle);
           }
         }
+        const swarmBundle = swarmClients.size > 0 ? buildSwarmBundle(assets, s) : '';
+        if (swarmBundle) {
+          for (const entry of swarmClients.values()) {
+            void replaceOnNewDocumentScript(entry, swarmBundle);
+          }
+        }
         await broadcastSettingsAndCss(s, { sendFullCss: true, updateTargets: true });
       }
+    } else if (lastAssetsInvalid) {
+      lastAssetsInvalid = false;
     }
 
     const port = readDebugPort();
@@ -510,6 +588,9 @@ async function pollOnce() {
         lastRunningProjectsJson = runningJson;
         await broadcastRunningProjects(runningPayload);
       }
+      for (const entry of hubClients.values()) {
+        void entry.client.send('Runtime.evaluate', { expression: 'globalThis.__aglgHeartbeat?.();' }, 2000).catch(() => {});
+      }
     } else {
       lastRunningProjectsJson = '';
     }
@@ -522,19 +603,7 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   clearInterval(timer);
-  for (const entry of hubClients.values()) {
-    await entry.client.send('Runtime.evaluate', { expression: 'globalThis.__aglgDispose?.();' }).catch(() => {});
-    entry.client.close();
-  }
-  for (const entry of swarmClients.values()) {
-    await entry.client.send('Runtime.evaluate', { expression: "document.getElementById('agy-liquid-glass-style')?.remove();\nglobalThis.__aglgI18n?.dispose?.();" }).catch(() => {});
-    entry.client.close();
-  }
-  const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100);
-  for (const entry of embedClients.values()) {
-    await entry.client.send('Runtime.evaluate', { expression: restoreEmbedExpr }).catch(() => {});
-    entry.client.close();
-  }
+  await disposeAllConnectedTargets({ closeClients: true, timeoutMs: 1500 });
   process.exit(0);
 }
 
