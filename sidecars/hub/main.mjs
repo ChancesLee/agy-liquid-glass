@@ -28,6 +28,11 @@ import {
   revealLocalFile,
   statLocalFile
 } from '../../lib/file-preview.mjs';
+import {
+  checkoutGitBranch,
+  createGitBranch,
+  getGitBranchStatus
+} from '../../lib/git.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, '..', '..');
@@ -353,6 +358,15 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'file.copy') {
     return copyLocalFileToClipboard(params.uri, params.mode || 'file');
+  }
+  if (method === 'git.status') {
+    return getGitBranchStatus(appDataDir, params.conversationId || '');
+  }
+  if (method === 'git.checkout') {
+    return checkoutGitBranch(appDataDir, params.conversationId || '', params.branch || '');
+  }
+  if (method === 'git.createBranch') {
+    return createGitBranch(appDataDir, params.conversationId || '', params.branch || '');
   }
 
   const currentSettings = settingsStore.get();
