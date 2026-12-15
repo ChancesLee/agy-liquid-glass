@@ -175,6 +175,12 @@
       }
     }, valueEl, chevronEl);
 
+    triggerEl.__aglgSetValue = nextVal => {
+      currentValue = nextVal;
+      const opt = options.find(o => o.value === currentValue) || options[0];
+      valueEl.textContent = opt?.label || '';
+    };
+
     return triggerEl;
   }
 

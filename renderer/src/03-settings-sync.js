@@ -14,14 +14,17 @@
     let style = document.getElementById(id);
     if (!enabled || !cssText) {
       style?.remove();
-      return;
+      return false;
     }
     if (!style) {
+      const styleHost = document.head || document.documentElement;
+      if (!styleHost) return false;
       style = document.createElement('style');
       style.id = id;
-      document.head?.append(style);
+      styleHost.append(style);
     }
     if (style.textContent !== cssText) style.textContent = cssText;
+    return true;
   }
 
   function syncThemeQuickButton() {
@@ -137,8 +140,44 @@
     document.documentElement.style.removeProperty('--aglg-glass-scale');
   }
 
+  function syncSettingsUiAfterChange() {
+    syncThemeQuickButton();
+    if (state.dashboardOpen && state.activeTab === 'settings') {
+      if (typeof syncSettingsTabControls === 'function' && syncSettingsTabControls()) return;
+      renderDashboardViewportOnly();
+    }
+  }
+
+  function persistSettingsPatch(patch, { onSettled } = {}) {
+    const keys = Object.keys(patch || {});
+    const seq = ++state.settingsMutationSeq;
+    for (const k of keys) state.pendingSettingKeys.set(k, seq);
+    return callHost('settings.set', patch)
+      .then(next => {
+        for (const k of keys) {
+          if (state.pendingSettingKeys.get(k) === seq) state.pendingSettingKeys.delete(k);
+        }
+        if (next && !state.disposed) globalThis.__aglgApplySettings(next);
+        onSettled?.(next, null);
+        return next;
+      })
+      .catch(err => {
+        for (const k of keys) {
+          if (state.pendingSettingKeys.get(k) === seq) state.pendingSettingKeys.delete(k);
+        }
+        void callHost('settings.get')
+          .then(s => {
+            if (s && !state.disposed) globalThis.__aglgApplySettings(s);
+          })
+          .catch(() => {});
+        onSettled?.(null, err);
+        return null;
+      });
+  }
+
   function syncStyleTags() {
     if (state.disposed) return;
+    const wasActive = hasActiveWidgetStyles();
     const raw = String(state.lastRawCss || '');
     const splitIdx = raw.indexOf(WIDGET_SPLIT_MARKER);
     const hostCss = splitIdx >= 0 ? raw.slice(0, splitIdx) : raw;
@@ -169,6 +208,8 @@
     syncThemeQuickButton();
     if (typeof refreshAllOrbThemes === 'function') refreshAllOrbThemes();
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
+    syncI18nState();
+    if (!wasActive && typeof scheduleMount === 'function') scheduleMount();
   }
 
   function setThemeMode(mode) {
@@ -176,10 +217,8 @@
     state.settings.themeMode = clean;
     try { localStorage.setItem(THEME_STORAGE_KEY, clean); } catch {}
     syncStyleTags();
-    if (state.dashboardOpen && state.activeTab === 'settings') {
-      renderDashboardViewportOnly();
-    }
-    void callHost('settings.set', { themeMode: clean }).catch(() => {});
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ themeMode: clean });
   }
 
   function setOrbsSettings(patch) {
@@ -189,10 +228,8 @@
     }
     writeStoredOrbsSettings(state.settings);
     mountThinkingOrbs();
-    if (state.dashboardOpen && state.activeTab === 'settings') {
-      renderDashboardViewportOnly();
-    }
-    void callHost('settings.set', patch).catch(() => {});
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch(patch);
   }
 
   function syncI18nState() {
@@ -207,10 +244,8 @@
     writeStoredLocalizeHostUi(clean);
     syncI18nState();
     if (typeof mountSettingsEnhancements === 'function') mountSettingsEnhancements();
-    if (state.dashboardOpen && state.activeTab === 'settings') {
-      renderDashboardViewportOnly();
-    }
-    void callHost('settings.set', { localizeHostUi: clean }).catch(() => {});
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ localizeHostUi: clean });
   }
 
   function setLayoutRefinement(enabled) {
@@ -219,10 +254,8 @@
     writeStoredLayoutRefinement(clean);
     syncStyleTags();
     if (typeof mountSettingsEnhancements === 'function') mountSettingsEnhancements();
-    if (state.dashboardOpen && state.activeTab === 'settings') {
-      renderDashboardViewportOnly();
-    }
-    void callHost('settings.set', { layoutRefinementEnabled: clean }).catch(() => {});
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ layoutRefinementEnabled: clean });
   }
 
   function setSmoothStreaming(enabled) {
@@ -231,19 +264,53 @@
     writeStoredSmoothStreaming(clean);
     syncStyleTags();
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
-    if (state.dashboardOpen && state.activeTab === 'settings') {
-      renderDashboardViewportOnly();
-    }
-    void callHost('settings.set', { smoothStreamingEnabled: clean }).catch(() => {});
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ smoothStreamingEnabled: clean });
   }
 
   function setMacAutoRelaunch(enabled) {
     const clean = Boolean(enabled);
     state.settings.macAutoRelaunch = clean;
-    if (state.dashboardOpen && state.activeTab === 'settings') {
-      renderDashboardViewportOnly();
-    }
-    void callHost('settings.set', { macAutoRelaunch: clean }).catch(() => {});
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ macAutoRelaunch: clean });
+  }
+
+  function setGlassThemeEnabled(enabled) {
+    const clean = Boolean(enabled);
+    state.settings.glassThemeEnabled = clean;
+    syncStyleTags();
+    if (typeof mountSmoothCarets === 'function') mountSmoothCarets();
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ glassThemeEnabled: clean });
+  }
+
+  function setComposerTelemetrySettings(patch) {
+    Object.assign(state.settings, patch);
+    if (typeof mountComposerCapsules === 'function') mountComposerCapsules();
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch(patch);
+  }
+
+  function setCurrency(currency) {
+    const clean = currency === 'CNY' ? 'CNY' : 'USD';
+    state.settings.currency = clean;
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ currency: clean }, {
+      onSettled: () => {
+        if (state.dashboardOpen && typeof loadDashboardData === 'function') {
+          void loadDashboardData();
+        }
+      }
+    });
+  }
+
+  function setBackdropIntensity(val, { commit = false } = {}) {
+    const clamped = Math.max(50, Math.min(130, Math.round(Number(val) || 100)));
+    state.settings.backdropIntensity = clamped;
+    const scale = Math.max(0.5, Math.min(1.3, clamped / 100));
+    document.documentElement.style.setProperty('--aglg-glass-scale', String(scale));
+    if (commit) return persistSettingsPatch({ backdropIntensity: clamped });
+    return null;
   }
 
   globalThis.__aglgApplyCss = (css, themeEnabled = true, intensity = 100) => {
@@ -251,14 +318,26 @@
     state.lastHeartbeatTs = Date.now();
     state.missedHeartbeats = 0;
     state.lastRawCss = String(css || '');
-    if (state.settings.enabled) {
-      state.settings.glassThemeEnabled = Boolean(themeEnabled);
+    let settingsChanged = false;
+    if (state.settings.enabled && !state.pendingSettingKeys.has('glassThemeEnabled')) {
+      const nextGlass = Boolean(themeEnabled);
+      if (state.settings.glassThemeEnabled !== nextGlass) {
+        state.settings.glassThemeEnabled = nextGlass;
+        settingsChanged = true;
+      }
     }
-    if (intensity !== undefined && intensity !== null) {
+    if (intensity !== undefined && intensity !== null && !state.pendingSettingKeys.has('backdropIntensity')) {
       const parsed = Number(intensity);
-      if (Number.isFinite(parsed)) state.settings.backdropIntensity = parsed;
+      if (Number.isFinite(parsed) && state.settings.backdropIntensity !== parsed) {
+        state.settings.backdropIntensity = parsed;
+        settingsChanged = true;
+      }
     }
     syncStyleTags();
+    if (settingsChanged) {
+      if (typeof mountSmoothCarets === 'function') mountSmoothCarets();
+      syncSettingsUiAfterChange();
+    }
   };
 
   function areSettingsEqual(a, b) {
@@ -311,12 +390,46 @@
     if (nextSettings.orbsChatEnabled === undefined) merged.orbsChatEnabled = prevOrbs.orbsChatEnabled;
     if (nextSettings.orbsSidebarEnabled === undefined) merged.orbsSidebarEnabled = prevOrbs.orbsSidebarEnabled;
     if (!nextSettings.orbsMode) merged.orbsMode = prevOrbs.orbsMode;
-    if (areSettingsEqual(prevSettings, merged)) return;
+
+    for (const k of state.pendingSettingKeys.keys()) {
+      merged[k] = prevSettings[k];
+    }
+
+    const firstApply = !state.settingsAppliedOnce;
+    state.settingsAppliedOnce = true;
+    if (!firstApply && areSettingsEqual(prevSettings, merged)) return;
     state.settings = merged;
+
+    if (!state.pendingSettingKeys.has('themeMode')) {
+      try { localStorage.setItem(THEME_STORAGE_KEY, merged.themeMode); } catch {}
+    }
+    if (!state.pendingSettingKeys.has('layoutRefinementEnabled')) {
+      writeStoredLayoutRefinement(merged.layoutRefinementEnabled);
+    }
+    if (!state.pendingSettingKeys.has('smoothStreamingEnabled')) {
+      writeStoredSmoothStreaming(merged.smoothStreamingEnabled);
+    }
+    if (!state.pendingSettingKeys.has('localizeHostUi')) {
+      writeStoredLocalizeHostUi(merged.localizeHostUi);
+    }
+    if (!['orbsEnabled', 'orbsChatEnabled', 'orbsSidebarEnabled', 'orbsMode'].some(k => state.pendingSettingKeys.has(k))) {
+      writeStoredOrbsSettings(merged);
+    }
+
     syncStyleTags();
     syncI18nState();
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
-    scheduleMount();
-    if (state.dashboardOpen) renderDashboard();
+    if (typeof mountSmoothCarets === 'function') mountSmoothCarets();
+    if (typeof mountComposerCapsules === 'function') mountComposerCapsules();
+    if (typeof mountThinkingOrbs === 'function') mountThinkingOrbs();
+    if (typeof mountSettingsEnhancements === 'function') mountSettingsEnhancements();
+    if (typeof scheduleMount === 'function') scheduleMount();
+    if (state.dashboardOpen) {
+      if (state.activeTab === 'settings' && typeof syncSettingsTabControls === 'function' && syncSettingsTabControls()) {
+        syncThemeQuickButton();
+      } else {
+        renderDashboard();
+      }
+    }
   };
 

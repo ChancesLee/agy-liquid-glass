@@ -148,7 +148,7 @@ body[data-agy-theme] .agy-sidebar-row {
 }
 
 body[data-agy-theme] .agy-sidebar-row:not(.bg-background):not([aria-current="page"]):not([data-selected="true"]):hover {
-  background: var(--studio-surface-2) !important;
+  background: var(--studio-surface-1) !important;
   box-shadow: inset 0 0 0 0.5px var(--studio-line-faint) !important;
 }
 

@@ -572,14 +572,18 @@
     if (needFilePreviewSync) mountSidePanelFilePreviews();
     if (needScheduleMount) scheduleMount();
   });
-  if (document.body) {
+  let bodyObserved = false;
+  const attachBodyObservers = () => {
+    if (state.disposed || bodyObserved || !document.body) return;
+    bodyObserved = true;
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['data-status', 'class']
     });
-  }
+    classObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  };
   cleanupFns.push(() => observer.disconnect());
 
   const classObserver = new MutationObserver(() => {
@@ -590,7 +594,21 @@
     }
   });
   classObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  if (document.body) classObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  attachBodyObservers();
+  if (!bodyObserved || !document.head) {
+    const onDomReady = () => {
+      if (state.disposed) return;
+      attachBodyObservers();
+      syncStyleTags();
+      syncI18nState();
+      if (isPluginUiActive() && state.settings.localizeHostUi) {
+        globalThis.__aglgI18n?.rescan?.();
+      }
+      runMount();
+    };
+    document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
+    cleanupFns.push(() => document.removeEventListener('DOMContentLoaded', onDomReady));
+  }
   cleanupFns.push(() => classObserver.disconnect());
 
   const onVisibilityHeartbeat = () => {
@@ -678,6 +696,7 @@
       entry.reject(new Error('Disposed'));
     }
     state.pendingRpc.clear();
+    state.pendingSettingKeys.clear();
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(WIDGET_STYLE_ID)?.remove();
     for (const node of document.querySelectorAll('[data-aglg-root]')) node.remove();

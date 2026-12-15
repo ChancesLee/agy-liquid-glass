@@ -265,6 +265,11 @@
       });
       document.body.append(state.shellEl);
     }
+    void callHost('settings.get')
+      .then(s => {
+        if (s && !state.disposed) globalThis.__aglgApplySettings?.(s);
+      })
+      .catch(() => {});
     void loadDashboardData();
     if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
       void fetchLiveQuota(false);
@@ -1048,15 +1053,24 @@
       ? data.pricing
       : { rows: Array.isArray(data.pricing) ? data.pricing : [], checkedAt: '', status: 'snapshot' };
     const rows = pricingInfo.rows || [];
-    const curLabel = state.settings.currency === 'CNY' ? 'CNY ¥' : 'USD $';
+    const isCny = state.settings.currency === 'CNY';
+    const hasAnyCustom = rows.some(r => r.isCustom);
+    const rateNote = isCny ? `（≈ 1:${USD_TO_CNY} CNY）` : '';
     const syncText = pricingInfo.checkedAt
-      ? `官方同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))}`
-      : '内置官方标准价基线（编辑按 USD/1M 保存）';
+      ? `官方同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))} · 单位 USD / 1M Tokens${rateNote}`
+      : `内置官方标准价基线 · 单位 USD / 1M Tokens${rateNote}`;
+
+    const parseNonNeg = raw => {
+      const s = String(raw ?? '').trim();
+      if (!s) return null;
+      const n = Number(s);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
 
     return el('section', { className: 'aglg-card' },
       el('div', { className: 'aglg-card-head' },
         el('div', null,
-          el('h3', { className: 'aglg-card-title' }, `模型单价（${curLabel} / 1M Tokens）`),
+          el('h3', { className: 'aglg-card-title' }, '模型单价'),
           el('div', { className: 'aglg-muted', style: { marginTop: '2px' } }, syncText)
         ),
         el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
@@ -1082,10 +1096,17 @@
           el('button', {
             type: 'button',
             className: 'aglg-btn',
+            disabled: !hasAnyCustom,
             onClick: async () => {
-              const next = await callHost('pricing.reset');
-              if (next) state.settings = next;
-              await loadDashboardData();
+              try {
+                const next = await callHost('pricing.reset');
+                if (next) state.settings = next;
+                state.pricingError = '';
+                await loadDashboardData();
+              } catch (err) {
+                state.pricingError = err?.message || '恢复默认失败';
+                if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+              }
             }
           }, '全部恢复默认')
         )
@@ -1094,50 +1115,123 @@
         ? el('div', { style: { color: 'var(--studio-danger-ink)', fontSize: '12px', marginBottom: '10px' } }, state.pricingError)
         : null,
       el('div', { className: 'aglg-table-wrap' },
-        el('table', { className: 'aglg-table' },
+        el('table', { className: 'aglg-table aglg-pricing-table' },
           el('thead', null, el('tr', null,
             el('th', null, '模型'),
-            el('th', null, `输入 (${curLabel})`),
-            el('th', null, `缓存 (${curLabel})`),
-            el('th', null, `输出 (${curLabel})`),
-            el('th', null, '自定义 USD / 保存')
+            el('th', null, '输入 (USD / 1M)'),
+            el('th', null, '缓存 (USD / 1M)'),
+            el('th', null, '输出 (USD / 1M)'),
+            el('th', null, '操作')
           )),
           el('tbody', null, ...rows.map(row => {
-            const inInput = el('input', { type: 'number', step: '0.01', min: '0', className: 'aglg-input', style: { width: '74px' }, value: String(row.inputPerM) });
-            const cacheInput = el('input', { type: 'number', step: '0.005', min: '0', className: 'aglg-input', style: { width: '74px' }, value: String(row.cacheReadPerM) });
-            const outInput = el('input', { type: 'number', step: '0.01', min: '0', className: 'aglg-input', style: { width: '74px' }, value: String(row.outputPerM) });
+            const origVals = [Number(row.inputPerM), Number(row.cacheReadPerM), Number(row.outputPerM)];
+            const fieldSpecs = [
+              { orig: origVals[0], label: `${row.displayName} 输入单价`, step: '0.01' },
+              { orig: origVals[1], label: `${row.displayName} 缓存单价`, step: '0.005' },
+              { orig: origVals[2], label: `${row.displayName} 输出单价`, step: '0.01' }
+            ];
+            let saving = false;
+            const saveLabel = row.isCustom ? '更新' : '保存';
             const saveBtn = el('button', {
               type: 'button',
-              className: 'aglg-btn',
-              onClick: async () => {
-                saveBtn.textContent = '保存中...';
+              className: 'aglg-btn aglg-price-save-btn',
+              disabled: true
+            }, saveLabel);
+
+            const cells = [];
+            const syncRowState = () => {
+              const vals = cells.map(c => parseNonNeg(c.input.value));
+              const allValid = vals.every(v => v !== null);
+              let anyDirty = false;
+              for (let i = 0; i < cells.length; i++) {
+                const v = vals[i];
+                const changed = v !== null && v !== cells[i].orig;
+                if (changed) anyDirty = true;
+                cells[i].field.classList.toggle('is-dirty', changed);
+                if (cells[i].sub) {
+                  cells[i].sub.textContent = v != null ? `≈ ${fmtUnitRate(v)}` : '≈ -';
+                }
+              }
+              const canSave = !saving && allValid && anyDirty;
+              saveBtn.disabled = !canSave;
+              saveBtn.classList.toggle('aglg-btn-primary', canSave);
+              return { allValid, anyDirty, vals };
+            };
+
+            const doSave = async () => {
+              const { allValid, anyDirty, vals } = syncRowState();
+              if (saving || !allValid || !anyDirty) return;
+              saving = true;
+              saveBtn.disabled = true;
+              saveBtn.classList.remove('aglg-btn-primary');
+              saveBtn.textContent = '保存中...';
+              try {
                 const next = await callHost('pricing.set', {
                   modelKey: row.modelKey,
-                  inputPerM: Number(inInput.value),
-                  cacheReadPerM: Number(cacheInput.value),
-                  outputPerM: Number(outInput.value)
+                  inputPerM: vals[0],
+                  cacheReadPerM: vals[1],
+                  outputPerM: vals[2]
                 });
                 if (next) state.settings = next;
+                state.pricingError = '';
                 await loadDashboardData();
+              } catch (err) {
+                state.pricingError = err?.message || '保存单价失败';
+                if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+              } finally {
+                saving = false;
               }
-            }, row.isCustom ? '更新*' : '保存');
+            };
+
+            saveBtn.addEventListener('click', () => void doSave());
+
+            const makePriceCell = spec => {
+              const input = el('input', {
+                type: 'number',
+                inputmode: 'decimal',
+                step: spec.step,
+                min: '0',
+                className: 'aglg-price-input',
+                'aria-label': spec.label,
+                value: String(spec.orig),
+                onInput: () => syncRowState(),
+                onKeydown: e => {
+                  if (e.key === 'Enter') {
+                    const st = syncRowState();
+                    if (!saving && st.allValid && st.anyDirty) {
+                      e.preventDefault();
+                      void doSave();
+                    }
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    for (const c of cells) c.input.value = String(c.orig);
+                    syncRowState();
+                    input.blur?.();
+                  }
+                }
+              });
+              const field = el('label', { className: 'aglg-price-field' },
+                el('span', { className: 'aglg-price-prefix' }, '$'),
+                input
+              );
+              const sub = isCny ? el('span', { className: 'aglg-price-sub' }, `≈ ${fmtUnitRate(spec.orig)}`) : null;
+              const wrap = el('div', { className: 'aglg-price-cell' }, field, sub);
+              cells.push({ orig: spec.orig, input, field, sub, wrap });
+              return wrap;
+            };
+
+            const cellEls = fieldSpecs.map(makePriceCell);
 
             return el('tr', null,
               el('td', null,
-                el('span', null, row.displayName),
-                row.isCustom ? el('span', { className: 'aglg-badge', 'data-tone': 'info', style: { marginLeft: '6px' } }, '自定义') : null
-              ),
-              el('td', null, fmtUnitRate(row.inputPerM)),
-              el('td', null, fmtUnitRate(row.cacheReadPerM)),
-              el('td', null, fmtUnitRate(row.outputPerM)),
-              el('td', null,
-                el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'nowrap' } },
-                  inInput,
-                  cacheInput,
-                  outInput,
-                  saveBtn
+                el('div', { className: 'aglg-price-model' },
+                  el('span', { className: 'aglg-price-model-name', title: row.displayName }, row.displayName),
+                  row.isCustom ? el('span', { className: 'aglg-badge', 'data-tone': 'info' }, '自定义') : null
                 )
-              )
+              ),
+              ...cellEls.map(c => el('td', null, c)),
+              el('td', null, saveBtn)
             );
           }))
         )
@@ -1145,22 +1239,31 @@
     );
   }
 
+  function syncSettingsTabControls() {
+    const root = state.shellEl?.querySelector('.aglg-viewport > .aglg-settings-stack');
+    if (typeof root?.__aglgSyncSettingsControls !== 'function') return false;
+    root.__aglgSyncSettingsControls();
+    return true;
+  }
+
   function renderSettingsTab() {
     const s = state.settings;
-    const updateSetting = async patch => {
-      const next = await callHost('settings.set', patch);
-      if (next) globalThis.__aglgApplySettings(next);
-    };
+    const controlSyncFns = [];
 
-    const switchControl = (checked, ariaLabel, onToggle) =>
-      el('button', {
+    const switchControl = (getChecked, ariaLabel, onToggle) => {
+      const btn = el('button', {
         type: 'button',
         role: 'switch',
         className: 'aglg-switch',
-        'aria-checked': checked ? 'true' : 'false',
+        'aria-checked': getChecked() ? 'true' : 'false',
         'aria-label': ariaLabel,
-        onClick: () => void onToggle(!checked)
+        onClick: () => void onToggle(!getChecked())
       }, el('span', { className: 'aglg-switch-thumb' }));
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-checked', getChecked() ? 'true' : 'false');
+      });
+      return btn;
+    };
 
     const intensityVal = Math.round(Number(s.backdropIntensity) || 100);
     const rangeValEl = el('span', { className: 'aglg-range-val' }, `${intensityVal}%`);
@@ -1172,13 +1275,18 @@
       value: String(intensityVal),
       'aria-label': '模糊度',
       onInput: e => {
-        const val = Number(e.target.value) || 100;
+        const val = Math.max(50, Math.min(130, Math.round(Number(e.target.value) || 100)));
         rangeValEl.textContent = `${val}%`;
-        state.settings.backdropIntensity = val;
-        const scale = Math.max(0.5, Math.min(1.3, val / 100));
-        document.documentElement.style.setProperty('--aglg-glass-scale', String(scale));
+        setBackdropIntensity(val, { commit: false });
       },
-      onChange: e => void updateSetting({ backdropIntensity: Number(e.target.value) })
+      onChange: e => void setBackdropIntensity(e.target.value, { commit: true })
+    });
+    controlSyncFns.push(() => {
+      const nextVal = Math.round(Number(state.settings.backdropIntensity) || 100);
+      if (document.activeElement !== rangeInput) {
+        rangeInput.value = String(nextVal);
+      }
+      rangeValEl.textContent = `${nextVal}%`;
     });
 
     const activePreviewState = s.orbsMode === 'auto' ? state.orbPreviewState : s.orbsMode;
@@ -1200,27 +1308,106 @@
         previewHandle.setState(target);
       },
       onPreviewEnd: () => {
-        const target = s.orbsMode === 'auto' ? state.orbPreviewState : s.orbsMode;
+        const mode = state.settings.orbsMode || 'auto';
+        const target = mode === 'auto' ? state.orbPreviewState : mode;
         previewHandle.setState(target);
       },
       onChange: val => {
         if (val !== 'auto' && VALID_ORB_STATES.has(val)) state.orbPreviewState = val;
-        setOrbsSettings({ orbsMode: val });
+        void setOrbsSettings({ orbsMode: val });
       }
     });
+    controlSyncFns.push(() => {
+      const mode = state.settings.orbsMode || 'auto';
+      orbModeSelect.__aglgSetValue?.(mode);
+      const target = mode === 'auto' ? state.orbPreviewState : mode;
+      previewHandle.setState(target);
+    });
 
-    const togglePill = (label, active, onClick) =>
-      el('button', {
+    const togglePill = (label, getActive, onClick) => {
+      const btn = el('button', {
         type: 'button',
         className: 'aglg-toggle-pill',
-        'aria-pressed': active ? 'true' : 'false',
+        'aria-pressed': getActive() ? 'true' : 'false',
         onClick
       }, label);
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', getActive() ? 'true' : 'false');
+      });
+      return btn;
+    };
 
-    const glassDisabled = !s.glassThemeEnabled;
-    const orbsDisabled = !s.orbsEnabled;
+    const themeButtons = [
+      { id: 'light', label: '暖石' },
+      { id: 'dark', label: '深炭' },
+      { id: 'auto', label: '自动' }
+    ].map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-theme-seg-btn',
+        'aria-pressed': (s.themeMode || 'auto') === opt.id ? 'true' : 'false',
+        onClick: () => void setThemeMode(opt.id)
+      }, opt.label);
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', (state.settings.themeMode || 'auto') === opt.id ? 'true' : 'false');
+      });
+      return btn;
+    });
 
-    return el('div', { className: 'aglg-settings-stack' },
+    const currencyButtons = [
+      { id: 'USD', label: 'USD $' },
+      { id: 'CNY', label: 'CNY ¥' }
+    ].map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-theme-seg-btn',
+        'aria-pressed': s.currency === opt.id ? 'true' : 'false',
+        onClick: () => void setCurrency(opt.id)
+      }, opt.label);
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', state.settings.currency === opt.id ? 'true' : 'false');
+      });
+      return btn;
+    });
+
+    const glassGroupEl = el('div', { className: s.glassThemeEnabled ? '' : 'aglg-setting-group-disabled' },
+      el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, '配色'),
+        el('div', { className: 'aglg-setting-control' },
+          el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '配色' }, ...themeButtons)
+        )
+      ),
+      el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, '模糊度'),
+        el('div', { className: 'aglg-setting-control' },
+          el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
+        )
+      )
+    );
+    controlSyncFns.push(() => {
+      glassGroupEl.className = state.settings.glassThemeEnabled ? '' : 'aglg-setting-group-disabled';
+    });
+
+    const orbsGroupEl = el('div', { className: s.orbsEnabled ? '' : 'aglg-setting-group-disabled' },
+      el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, '光球位置'),
+        el('div', { className: 'aglg-setting-control' },
+          el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '光球位置' },
+            togglePill('对话', () => state.settings.orbsChatEnabled, () => void setOrbsSettings({ orbsChatEnabled: !state.settings.orbsChatEnabled })),
+            togglePill('侧栏', () => state.settings.orbsSidebarEnabled, () => void setOrbsSettings({ orbsSidebarEnabled: !state.settings.orbsSidebarEnabled }))
+          )
+        )
+      ),
+      el('div', { className: 'aglg-setting-row' },
+        el('div', { className: 'aglg-setting-label' }, '光球形态'),
+        el('div', { className: 'aglg-setting-control' }, orbModeSelect)
+      )
+    );
+    controlSyncFns.push(() => {
+      orbsGroupEl.className = state.settings.orbsEnabled ? '' : 'aglg-setting-group-disabled';
+    });
+
+    const root = el('div', { className: 'aglg-settings-stack' },
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '外观')
@@ -1228,124 +1415,83 @@
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '液态玻璃'),
           el('div', { className: 'aglg-setting-control' },
-            switchControl(s.glassThemeEnabled, '液态玻璃', v => updateSetting({ glassThemeEnabled: v }))
+            switchControl(() => state.settings.glassThemeEnabled, '液态玻璃', v => setGlassThemeEnabled(v))
           )
         ),
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '布局重构优化'),
           el('div', { className: 'aglg-setting-control' },
-            switchControl(s.layoutRefinementEnabled, '布局重构优化', v => setLayoutRefinement(v))
+            switchControl(() => state.settings.layoutRefinementEnabled, '布局重构优化', v => setLayoutRefinement(v))
           )
         ),
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '界面中文汉化'),
           el('div', { className: 'aglg-setting-control' },
-            switchControl(s.localizeHostUi, '界面中文汉化', v => setLocalizeHostUi(v))
+            switchControl(() => state.settings.localizeHostUi, '界面中文汉化', v => setLocalizeHostUi(v))
           )
         ),
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '冷启动自动重启注入 (macOS)'),
           el('div', { className: 'aglg-setting-control' },
-            switchControl(s.macAutoRelaunch !== false, '冷启动自动重启注入 (macOS)', v => setMacAutoRelaunch(v))
+            switchControl(() => state.settings.macAutoRelaunch !== false, '冷启动自动重启注入 (macOS)', v => setMacAutoRelaunch(v))
           )
         ),
-        el('div', { className: glassDisabled ? 'aglg-setting-group-disabled' : '' },
-          el('div', { className: 'aglg-setting-row' },
-            el('div', { className: 'aglg-setting-label' }, '配色'),
-            el('div', { className: 'aglg-setting-control' },
-              el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '配色' },
-                ...[
-                  { id: 'light', label: '暖石' },
-                  { id: 'dark', label: '深炭' },
-                  { id: 'auto', label: '自动' }
-                ].map(opt =>
-                  el('button', {
-                    type: 'button',
-                    className: 'aglg-theme-seg-btn',
-                    'aria-pressed': (s.themeMode || 'auto') === opt.id ? 'true' : 'false',
-                    onClick: () => setThemeMode(opt.id)
-                  }, opt.label)
-                )
-              )
-            )
-          ),
-          el('div', { className: 'aglg-setting-row' },
-            el('div', { className: 'aglg-setting-label' }, '模糊度'),
-            el('div', { className: 'aglg-setting-control' },
-              el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
-            )
-          )
-        )
+        glassGroupEl
       ),
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '动效与遥测')
+          el('h3', { className: 'aglg-card-title' }, 'Thinking Orbs')
         ),
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label', style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
             orbMiniStage,
-            el('span', null, 'Thinking Orbs')
+            el('span', null, '启用动态光球')
           ),
           el('div', { className: 'aglg-setting-control' },
-            switchControl(s.orbsEnabled, 'Thinking Orbs', v => setOrbsSettings({ orbsEnabled: v }))
+            switchControl(() => state.settings.orbsEnabled, 'Thinking Orbs', v => setOrbsSettings({ orbsEnabled: v }))
           )
         ),
-        el('div', { className: orbsDisabled ? 'aglg-setting-group-disabled' : '' },
-          el('div', { className: 'aglg-setting-row' },
-            el('div', { className: 'aglg-setting-label' }, '光球位置'),
-            el('div', { className: 'aglg-setting-control' },
-              el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '光球位置' },
-                togglePill('对话', s.orbsChatEnabled, () => setOrbsSettings({ orbsChatEnabled: !s.orbsChatEnabled })),
-                togglePill('侧栏', s.orbsSidebarEnabled, () => setOrbsSettings({ orbsSidebarEnabled: !s.orbsSidebarEnabled }))
-              )
-            )
-          ),
-          el('div', { className: 'aglg-setting-row' },
-            el('div', { className: 'aglg-setting-label' }, '光球形态'),
-            el('div', { className: 'aglg-setting-control' }, orbModeSelect)
+        orbsGroupEl
+      ),
+      el('section', { className: 'aglg-card' },
+        el('div', { className: 'aglg-card-head' },
+          el('h3', { className: 'aglg-card-title' }, '交互与遥测')
+        ),
+        el('div', { className: 'aglg-setting-row' },
+          el('div', { className: 'aglg-setting-label' }, '流式输出顺滑防抖'),
+          el('div', { className: 'aglg-setting-control' },
+            switchControl(() => state.settings.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
           )
         ),
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '输入框胶囊'),
           el('div', { className: 'aglg-setting-control' },
             el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '输入框胶囊' },
-              togglePill('上下文', s.showContextRing, () => void updateSetting({ showContextRing: !s.showContextRing })),
-              togglePill('速率', s.showSpeedStats, () => void updateSetting({ showSpeedStats: !s.showSpeedStats }))
+              togglePill('上下文', () => state.settings.showContextRing, () => void setComposerTelemetrySettings({ showContextRing: !state.settings.showContextRing })),
+              togglePill('速率', () => state.settings.showSpeedStats, () => void setComposerTelemetrySettings({ showSpeedStats: !state.settings.showSpeedStats }))
             )
-          )
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '流式输出顺滑防抖'),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(s.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
           )
         ),
         el('div', { className: 'aglg-setting-row' },
           el('div', { className: 'aglg-setting-label' }, '币种'),
           el('div', { className: 'aglg-setting-control' },
-            el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '币种' },
-              ...[
-                { id: 'USD', label: 'USD $' },
-                { id: 'CNY', label: 'CNY ¥' }
-              ].map(opt =>
-                el('button', {
-                  type: 'button',
-                  className: 'aglg-theme-seg-btn',
-                  'aria-pressed': s.currency === opt.id ? 'true' : 'false',
-                  onClick: () => void updateSetting({ currency: opt.id }).then(loadDashboardData)
-                }, opt.label)
-              )
-            )
+            el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '币种' }, ...currencyButtons)
           )
         )
       )
     );
+    root.__aglgSyncSettingsControls = () => {
+      for (const fn of controlSyncFns) fn();
+    };
+    return root;
   }
 
   function renderDashboardViewportOnly() {
     closeDropdown();
     const viewport = state.shellEl?.querySelector('.aglg-viewport');
     if (!viewport) return;
+    const prevTab = viewport.dataset.aglgRenderedTab || '';
+    const prevScrollTop = prevTab === state.activeTab ? viewport.scrollTop : 0;
     for (const node of viewport.querySelectorAll('canvas')) {
       node.__aglgOrbHandle?.destroy?.();
     }
@@ -1366,6 +1512,8 @@
     else if (state.activeTab === 'quota') viewport.append(renderQuotaTab());
     else if (state.activeTab === 'pricing') viewport.append(renderPricingTab(state.dashboardData));
     else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
+    viewport.dataset.aglgRenderedTab = state.activeTab;
+    viewport.scrollTop = prevScrollTop;
     updateOrbScheduler();
   }
 
