@@ -12,6 +12,17 @@ body[data-agy-theme] .agy-dialog {
   animation: aglg-glass-modal-in 210ms var(--motion-spring) both;
 }
 
+html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog) {
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
+  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog) {
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(185%) contrast(1.03) !important;
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(185%) contrast(1.03) !important;
+}
+
 body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
   animation: aglg-glass-modal-in 220ms var(--motion-spring) both !important;
 }
@@ -39,6 +50,10 @@ body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 14px 36px rgb(24 21 18 / 22%) !important;
   color: var(--studio-ink-body) !important;
   transition: box-shadow 170ms var(--motion-ease) !important;
+}
+
+html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu)) {
+  box-shadow: var(--studio-glass-shadow) !important;
 }
 
 [role="menu"]:not(.aglg-file-menu):not(.fixed):not(.absolute),
@@ -85,6 +100,54 @@ body[data-agy-theme] .agy-overlay:has(> [role="listbox"])[data-ending-style] {
   transition:
     opacity 170ms var(--motion-ease),
     transform 200ms var(--motion-spring);
+}
+
+html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
+  backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
+  -webkit-backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
+  box-shadow: var(--studio-glass-edge);
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
+}
+
+html[data-aglg-color-mode="white"][data-aglg-specular="on"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu)):hover::before {
+  background: radial-gradient(210px circle at var(--aglg-mx, 50%) var(--aglg-my, 18%), rgb(255 255 255 / 50%), transparent 65%), var(--studio-glass-light), var(--studio-popover-bg);
+}
+
+@supports (mask-composite: exclude) {
+  html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1px;
+    opacity: 0.4;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    -webkit-mask-composite: xor;
+    background: var(--studio-glass-rim);
+    transform-origin: var(--transform-origin, top center);
+    transition:
+      opacity 170ms var(--motion-ease),
+      transform 200ms var(--motion-spring);
+  }
+
+  html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after {
+    opacity: 0.94;
+  }
+
+  html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))[data-starting-style]::after,
+  html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-overlay[data-starting-style] > :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after,
+  html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))[data-ending-style]::after,
+  html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-overlay[data-ending-style] > :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after {
+    opacity: 0;
+  }
 }
 
 :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))[data-starting-style]::before,
@@ -173,6 +236,10 @@ body[data-agy-theme] .agy-overlay[data-ending-style] > :is([role="menu"]:not(.ag
   border-radius: 0 !important;
 }
 
+:is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu)) > .bg-popover {
+  background: transparent !important;
+}
+
 body[data-agy-theme] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))) {
   background: var(--studio-backdrop) !important;
   backdrop-filter: blur(8px) !important;
@@ -200,8 +267,12 @@ body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.ag
 }
 
 html[data-aglg-color-mode="dark"] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before,
-html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
   background: rgb(8 8 7 / 50%);
+}
+
+html[data-aglg-color-mode="white"] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+  background: rgb(15 23 42 / 16%);
 }
 
 body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover))) > * {
@@ -233,8 +304,16 @@ body[data-agy-theme] .agy-dialog .bg-sidebar {
 }
 
 html[data-aglg-color-mode="dark"] .agy-dialog .bg-sidebar,
-html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) .agy-dialog .bg-sidebar {
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .agy-dialog .bg-sidebar {
   background: rgb(12 12 11 / 28%) !important;
+}
+
+html[data-aglg-color-mode="white"] .agy-dialog .bg-sidebar {
+  background: rgb(244 245 248 / 62%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .agy-dialog .bg-sidebar {
+  background: rgb(244 245 248 / 26%) !important;
 }
 
 body[data-agy-theme] .agy-dialog .bg-sidebar .bg-sidebar {

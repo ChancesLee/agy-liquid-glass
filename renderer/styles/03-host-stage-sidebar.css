@@ -88,11 +88,20 @@ html:not([data-agy-custom-font]) body[data-agy-theme] :is([data-testid="agent-re
 }
 
 html[data-aglg-color-mode="dark"] :is([data-main-content-body="true"], [data-side-panel-body="true"]),
-html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-main-content-body="true"],
-html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) [data-side-panel-body="true"] {
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-main-content-body="true"],
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-side-panel-body="true"] {
   box-shadow:
     inset 0 0 0 0.5px rgb(255 252 245 / 14%),
     inset 0 1px 0 rgb(255 252 245 / 18%) !important;
+}
+
+html[data-aglg-color-mode="white"] :is([data-main-content-body="true"], [data-side-panel-body="true"]) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 36%) 0%, rgb(255 255 255 / 6%) 26%, transparent 62%), var(--studio-main-tint) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 9%),
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 72%),
+    0 6px 22px rgb(15 23 42 / 5%) !important;
 }
 
 /* Remove opaque bottom gradient overlay above Composer */
@@ -107,6 +116,11 @@ div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar) {
   box-shadow: inset -0.5px 0 0 rgb(255 255 255 / 18%), inset 0 0.5px 0 rgb(255 255 255 / 26%) !important;
   border-color: var(--studio-line) !important;
   color: var(--studio-ink-body) !important;
+}
+
+html[data-aglg-color-mode="white"] div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar) {
+  background: var(--studio-sidebar-glass) !important;
+  box-shadow: inset -0.5px 0 0 rgb(15 23 42 / 8%), inset 0 0.5px 0 rgb(255 255 255 / 85%) !important;
 }
 
 [data-sidebar="sidebar"],
@@ -129,6 +143,11 @@ div.bg-sidebar [data-sidebar-scroll-container="true"][data-aglg-scrolled="1"] [d
   background: color-mix(in srgb, var(--sidebar) 94%, transparent) !important;
   border-radius: 8px;
   box-shadow: 0 4px 10px -4px rgb(0 0 0 / 28%);
+}
+
+html[data-aglg-color-mode="white"] div.bg-sidebar [data-sidebar-scroll-container="true"] [data-index]:not([data-index="0"])[style*="position: sticky"],
+html[data-aglg-color-mode="white"] div.bg-sidebar [data-sidebar-scroll-container="true"][data-aglg-scrolled="1"] [data-index][style*="position: sticky"] {
+  box-shadow: 0 4px 10px -4px rgb(15 23 42 / 14%);
 }
 
 body[data-agy-theme] :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-actions::before,
@@ -200,8 +219,12 @@ body[data-agy-theme] .agy-sidebar-row:is(.bg-background, [aria-current="page"], 
 }
 
 html[data-aglg-color-mode="dark"] .agy-sidebar-row:is(.bg-background, [aria-current="page"], [data-selected="true"]) .agy-row-actions button.agy-button-icon:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]),
-html:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) .agy-sidebar-row:is(.bg-background, [aria-current="page"], [data-selected="true"]) .agy-row-actions button.agy-button-icon:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]) {
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .agy-sidebar-row:is(.bg-background, [aria-current="page"], [data-selected="true"]) .agy-row-actions button.agy-button-icon:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]) {
   background: rgb(255 252 245 / 18%) !important;
+}
+
+html[data-aglg-color-mode="white"] .agy-sidebar-row:is(.bg-background, [aria-current="page"], [data-selected="true"]) .agy-row-actions button.agy-button-icon:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]) {
+  background: rgb(15 23 42 / 9%) !important;
 }
 
 body[data-agy-theme] :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-actions button.agy-button-icon:active,
@@ -239,6 +262,10 @@ html[data-aglg-color-mode="dark"] [data-testid="status-unread-dot"] > div:first-
   background: rgb(248 245 238 / 34%) !important;
 }
 
+html[data-aglg-color-mode="white"] [data-testid="status-unread-dot"] > div:first-child {
+  background: rgb(37 99 235 / 26%) !important;
+}
+
 [data-testid="status-unread-dot"]::after {
   content: '';
   position: absolute;
@@ -265,6 +292,17 @@ html[data-aglg-color-mode="dark"] [data-testid="status-unread-dot"] > div:last-c
   box-shadow:
     0 0 6px rgb(255 251 244 / 88%),
     0 0 14px rgb(232 240 255 / 44%);
+}
+
+html[data-aglg-color-mode="white"] [data-testid="status-unread-dot"]::after {
+  border-color: rgb(37 99 235 / 44%);
+}
+
+html[data-aglg-color-mode="white"] [data-testid="status-unread-dot"] > div:last-child {
+  background: #2563EB !important;
+  box-shadow:
+    0 0 6px rgb(37 99 235 / 50%),
+    0 0 12px rgb(96 165 250 / 36%);
 }
 
 @keyframes aglg-unread-halo {

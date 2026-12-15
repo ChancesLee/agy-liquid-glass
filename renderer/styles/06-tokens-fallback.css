@@ -44,11 +44,11 @@ html:not([data-aglg-glass="on"])[data-aglg-layout="on"] :where(body[data-agy-the
 }
 
 html:not([data-aglg-glass="on"])[data-aglg-color-mode="dark"] :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast),
-html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="light"]).dark :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast),
-html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast),
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]).dark :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast),
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :where(.aglg-composer-group, .aglg-popover, .aglg-nav-wrap, .aglg-shell, .aglg-settings-scope, .aglg-settings-topbar, .aglg-settings-jump-bar, .aglg-file-menu, .aglg-office-preview, .aglg-fallback-drawer, .aglg-toast),
 html:not([data-aglg-glass="on"])[data-aglg-layout="on"][data-aglg-color-mode="dark"] :where(body[data-agy-theme] .agy-dialog, div.bg-sidebar),
-html:not([data-aglg-glass="on"])[data-aglg-layout="on"]:not([data-aglg-color-mode="light"]).dark :where(body[data-agy-theme] .agy-dialog, div.bg-sidebar),
-html:not([data-aglg-glass="on"])[data-aglg-layout="on"]:not([data-aglg-color-mode="light"]) :is(.dark, body.theme-dark) :where(body[data-agy-theme] .agy-dialog, div.bg-sidebar) {
+html:not([data-aglg-glass="on"])[data-aglg-layout="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]).dark :where(body[data-agy-theme] .agy-dialog, div.bg-sidebar),
+html:not([data-aglg-glass="on"])[data-aglg-layout="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :where(body[data-agy-theme] .agy-dialog, div.bg-sidebar) {
   --studio-bg-solid: #1c1b1a;
   --studio-bg-glass: rgb(25 24 23 / 78%);
   --studio-popover-bg: rgb(27 26 25 / 86%);

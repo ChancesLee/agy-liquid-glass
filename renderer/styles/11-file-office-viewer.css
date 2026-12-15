@@ -45,6 +45,39 @@
   animation: aglg-glass-menu-in 180ms var(--motion-spring) both;
 }
 
+html[data-aglg-color-mode="white"] .aglg-file-menu {
+  backdrop-filter: blur(calc(17px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  -webkit-backdrop-filter: blur(calc(17px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-file-menu {
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
+}
+
+@supports (mask-composite: exclude) {
+  html[data-aglg-color-mode="white"] .aglg-file-menu::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1px;
+    opacity: 0.4;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    -webkit-mask-composite: xor;
+    background: var(--studio-glass-rim);
+  }
+
+  html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-file-menu::after {
+    opacity: 0.94;
+  }
+}
+
 .aglg-file-menu[data-aglg-closing="1"] {
   animation: aglg-glass-menu-out 120ms var(--motion-ease-exit) forwards;
   pointer-events: none;
@@ -137,6 +170,17 @@
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 26%), 0 22px 52px rgb(18 16 14 / 32%), var(--studio-glass-hairline);
   color: var(--studio-ink-body);
   animation: aglg-drawer-in 220ms var(--motion-spring) both;
+}
+
+html[data-aglg-color-mode="white"] .aglg-fallback-drawer {
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallback-drawer {
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(185%) contrast(1.03);
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(185%) contrast(1.03);
 }
 
 .aglg-fallback-drawer[data-aglg-closing="1"] {
@@ -549,5 +593,16 @@
 
 .aglg-toast.is-error {
   color: var(--studio-danger-ink);
+}
+
+html[data-aglg-color-mode="white"] .aglg-toast {
+  backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  -webkit-backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-toast {
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(190%) contrast(1.04);
 }
 

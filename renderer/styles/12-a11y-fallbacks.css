@@ -21,6 +21,7 @@
   .agy-scroll-bottom,
   [data-main-content-body="true"] button.agy-button-custom.rounded-full,
   [data-testid="user-input-step"] [data-testid="user-message-bubble"]::before,
+  .files-changed-header,
   [data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
   .md-code-surface,
   .aglg-pill,
@@ -44,7 +45,11 @@
 
   .surface-composer-card::after,
   [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
-  .aglg-send-flight-bg::after {
+  .aglg-send-flight-bg::after,
+  html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after,
+  html[data-aglg-color-mode="white"] .aglg-popover::after,
+  html[data-aglg-color-mode="white"] .aglg-file-menu::after,
+  html[data-aglg-color-mode="white"] .aglg-panel::after {
     content: none !important;
   }
 
