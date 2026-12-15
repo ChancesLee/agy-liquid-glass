@@ -11,6 +11,7 @@
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
+  const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const USD_TO_CNY = 6.7;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const VALID_ORB_STATES = new Set([
@@ -22,7 +23,8 @@
   function readStoredThemeMode() {
     try {
       const v = localStorage.getItem(THEME_STORAGE_KEY);
-      if (v === 'auto' || v === 'white' || v === 'glass' || v === 'light' || v === 'dark') return v;
+      if (v === 'white') return 'glass';
+      if (v === 'auto' || v === 'glass' || v === 'light' || v === 'dark') return v;
     } catch {}
     return 'auto';
   }
@@ -129,6 +131,21 @@
     } catch {}
   }
 
+  function readStoredShowQuotaPill() {
+    try {
+      const v = localStorage.getItem(QUOTA_PILL_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredShowQuotaPill(enabled) {
+    try {
+      localStorage.setItem(QUOTA_PILL_STORAGE_KEY, enabled !== false ? '1' : '0');
+    } catch {}
+  }
+
   const storedOrbs = readStoredOrbsSettings();
   const storedGlassOptics = readStoredGlassOptics();
 
@@ -150,6 +167,7 @@
       glassSpecular: storedGlassOptics.glassSpecular,
       showContextRing: true,
       showSpeedStats: true,
+      showQuotaPill: readStoredShowQuotaPill(),
       orbsEnabled: storedOrbs.orbsEnabled,
       orbsChatEnabled: storedOrbs.orbsChatEnabled,
       orbsSidebarEnabled: storedOrbs.orbsSidebarEnabled,

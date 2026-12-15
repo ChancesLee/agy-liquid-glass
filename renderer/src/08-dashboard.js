@@ -1156,7 +1156,6 @@
     };
 
     const themeButtons = [
-      { id: 'white', label: '冰白' },
       { id: 'glass', label: '玻璃' },
       { id: 'light', label: '暖石' },
       { id: 'dark', label: '深炭' },
@@ -1244,7 +1243,7 @@
       );
     };
 
-    const isLightGlassTheme = mode => mode === 'white' || mode === 'glass';
+    const isLightGlassTheme = mode => mode === 'glass';
     const specularRowEl = el('div', { className: isLightGlassTheme(s.themeMode) ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled' },
       el('div', { className: 'aglg-setting-label' }, '光标镜面高光'),
       el('div', { className: 'aglg-setting-control' },
@@ -1341,7 +1340,8 @@
           el('div', { className: 'aglg-setting-control' },
             el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '输入框胶囊' },
               togglePill('上下文', () => state.settings.showContextRing, () => void setComposerTelemetrySettings({ showContextRing: !state.settings.showContextRing })),
-              togglePill('速率', () => state.settings.showSpeedStats, () => void setComposerTelemetrySettings({ showSpeedStats: !state.settings.showSpeedStats }))
+              togglePill('速率', () => state.settings.showSpeedStats, () => void setComposerTelemetrySettings({ showSpeedStats: !state.settings.showSpeedStats })),
+              togglePill('用量', () => state.settings.showQuotaPill !== false, () => void setComposerTelemetrySettings({ showQuotaPill: state.settings.showQuotaPill === false }))
             )
           )
         ),

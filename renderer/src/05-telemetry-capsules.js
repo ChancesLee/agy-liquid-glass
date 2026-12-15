@@ -531,6 +531,8 @@
     }
 
     if (quotaBtn) {
+      const hideQuota = state.settings.showQuotaPill === false;
+      if (quotaBtn.hidden !== hideQuota) quotaBtn.hidden = hideQuota;
       const active5h = pickActiveFiveHourQuota(group, convId);
       const pctStr = active5h && active5h.pct != null ? `${active5h.pct}%` : '--%';
       const tone = active5h?.pct != null ? (active5h.pct < 10 ? 'danger' : active5h.pct < 25 ? 'warn' : 'ok') : 'ok';

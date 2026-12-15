@@ -3,7 +3,7 @@
   // ---------------------------------------------------------------------------
   function resolveColorMode() {
     const mode = state.settings.themeMode;
-    if (mode === 'white' || mode === 'glass') return 'white';
+    if (mode === 'glass' || mode === 'white') return 'white';
     if (mode === 'light' || mode === 'dark') return mode;
     const isHostDark = document.documentElement.classList.contains('dark')
       || document.body?.classList?.contains('dark')
@@ -340,9 +340,7 @@
     }
 
     const colorMode = resolveColorMode();
-    const glassStyle = state.settings.themeMode === 'glass'
-      ? 'refract'
-      : (colorMode === 'white' ? 'frosted' : '');
+    const glassStyle = state.settings.themeMode === 'glass' ? 'refract' : '';
 
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
@@ -365,8 +363,9 @@
   }
 
   function setThemeMode(mode) {
-    const clean = (mode === 'white' || mode === 'glass' || mode === 'light' || mode === 'dark') ? mode : 'auto';
-    if (clean === 'white' || clean === 'glass') {
+    const normalized = mode === 'white' ? 'glass' : mode;
+    const clean = (normalized === 'glass' || normalized === 'light' || normalized === 'dark') ? normalized : 'auto';
+    if (clean === 'glass') {
       state.awaitingThemePersist = clean;
     } else {
       state.awaitingThemePersist = '';
@@ -378,7 +377,7 @@
     syncSettingsUiAfterChange();
     return persistSettingsPatch({ themeMode: clean }, {
       onSettled: next => {
-        if (clean !== 'white' && clean !== 'glass') return;
+        if (clean !== 'glass') return;
         state.awaitingThemePersist = '';
         if (next && next.themeMode === clean) {
           state.staleSidecarThemeFallback = '';
@@ -391,7 +390,7 @@
           syncStyleTags();
           syncSettingsUiAfterChange();
           if (typeof showToast === 'function') {
-            showToast(`已临时应用${clean === 'glass' ? '玻璃' : '冰白'}主题（后台服务尚未重启，重启 Antigravity 后可持久保存）`);
+            showToast('已临时应用玻璃主题（后台服务尚未重启，重启 Antigravity 后可持久保存）');
           }
         }
       }
@@ -484,6 +483,9 @@
 
   function setComposerTelemetrySettings(patch) {
     Object.assign(state.settings, patch);
+    if ('showQuotaPill' in patch) {
+      writeStoredShowQuotaPill(patch.showQuotaPill !== false);
+    }
     if (typeof mountComposerCapsules === 'function') mountComposerCapsules();
     syncSettingsUiAfterChange();
     return persistSettingsPatch(patch);
@@ -562,6 +564,7 @@
     const prevSmoothStreaming = prevSettings.smoothStreamingEnabled;
     const prevLocalizeHostUi = prevSettings.localizeHostUi;
     const prevMacAutoRelaunch = prevSettings.macAutoRelaunch;
+    const prevShowQuotaPill = prevSettings.showQuotaPill;
     const prevOrbs = {
       orbsEnabled: prevSettings.orbsEnabled,
       orbsChatEnabled: prevSettings.orbsChatEnabled,
@@ -585,6 +588,9 @@
     if (nextSettings.macAutoRelaunch === undefined) {
       merged.macAutoRelaunch = prevMacAutoRelaunch;
     }
+    if (nextSettings.showQuotaPill === undefined) {
+      merged.showQuotaPill = prevShowQuotaPill;
+    }
     if (nextSettings.orbsEnabled === undefined) merged.orbsEnabled = prevOrbs.orbsEnabled;
     if (nextSettings.orbsChatEnabled === undefined) merged.orbsChatEnabled = prevOrbs.orbsChatEnabled;
     if (nextSettings.orbsSidebarEnabled === undefined) merged.orbsSidebarEnabled = prevOrbs.orbsSidebarEnabled;
@@ -601,15 +607,18 @@
     const firstApply = !state.settingsAppliedOnce;
     state.settingsAppliedOnce = true;
 
-    if (nextSettings.themeMode === 'white' || nextSettings.themeMode === 'glass') {
+    if (merged.themeMode === 'white') {
+      merged.themeMode = 'glass';
+    }
+    if (merged.themeMode === 'glass') {
       state.staleSidecarThemeFallback = '';
-    } else if (nextSettings.themeMode === 'auto') {
+    } else if (merged.themeMode === 'auto') {
       const storedTheme = firstApply ? readStoredThemeMode() : '';
-      const candidate = (state.awaitingThemePersist && (prevThemeMode === 'white' || prevThemeMode === 'glass'))
-        ? state.awaitingThemePersist
-        : (state.staleSidecarThemeFallback && (prevThemeMode === 'white' || prevThemeMode === 'glass'))
-          ? state.staleSidecarThemeFallback
-          : ((storedTheme === 'white' || storedTheme === 'glass') ? storedTheme : '');
+      const candidate = (state.awaitingThemePersist === 'glass' && prevThemeMode === 'glass')
+        ? 'glass'
+        : (state.staleSidecarThemeFallback === 'glass' && prevThemeMode === 'glass')
+          ? 'glass'
+          : (storedTheme === 'glass' ? 'glass' : '');
       if (candidate) {
         merged.themeMode = candidate;
         state.staleSidecarThemeFallback = candidate;
@@ -633,6 +642,9 @@
     }
     if (!state.pendingSettingKeys.has('localizeHostUi')) {
       writeStoredLocalizeHostUi(merged.localizeHostUi);
+    }
+    if (!state.pendingSettingKeys.has('showQuotaPill')) {
+      writeStoredShowQuotaPill(merged.showQuotaPill);
     }
     if (!['orbsEnabled', 'orbsChatEnabled', 'orbsSidebarEnabled', 'orbsMode'].some(k => state.pendingSettingKeys.has(k))) {
       writeStoredOrbsSettings(merged);
