@@ -20,6 +20,7 @@ body.theme-light {
   --link: #F5D29C !important;
   --code-foreground: #F5E6CC !important;
   --studio-sidebar-glass: rgb(88 84 79 / 34%);
+  --studio-sidebar-sticky-bg: rgb(118 110 98 / 97%);
   --studio-main-tint: rgb(32 29 26 / 14%);
   --studio-code-inline-bg: rgb(24 22 20 / 28%);
   --glass: rgb(112 109 104 / 56%) !important;
@@ -89,7 +90,7 @@ body.theme-light {
   --studio-bg-solid: #656360;
   --studio-bg-glass: rgb(118 115 110 / 48%);
   --studio-popover-bg: rgb(110 104 96 / 58%);
-  --studio-dialog-bg: var(--studio-popover-bg);
+  --studio-dialog-bg: rgb(104 98 90 / 76%);
   --studio-tooltip-bg: rgb(104 101 96 / 66%);
   --studio-backdrop: rgb(28 26 23 / 18%);
   --studio-backdrop-solid: rgb(28 26 23 / 36%);
@@ -185,6 +186,7 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) bod
   --link: #E4BF93 !important;
   --code-foreground: #EDE0C8 !important;
   --studio-sidebar-glass: rgb(18 17 16 / 48%);
+  --studio-sidebar-sticky-bg: rgb(28 26 24 / 97%);
   --studio-main-tint: rgb(18 17 16 / 26%);
   --studio-code-inline-bg: rgb(255 252 245 / 9%);
   --glass: rgb(27 26 25 / 74%) !important;
@@ -232,7 +234,7 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) bod
   --studio-bg-solid: #1c1b1a;
   --studio-bg-glass: rgb(25 24 23 / 66%);
   --studio-popover-bg: rgb(27 26 25 / 74%);
-  --studio-dialog-bg: var(--studio-popover-bg);
+  --studio-dialog-bg: rgb(27 26 25 / 80%);
   --studio-tooltip-bg: rgb(27 26 25 / 80%);
   --studio-backdrop: rgb(12 12 11 / 36%);
   --studio-backdrop-solid: rgb(12 12 12 / 58%);
@@ -324,6 +326,7 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
   --link: #1D4ED8 !important;
   --code-foreground: #1E293B !important;
   --studio-sidebar-glass: rgb(246 247 250 / 72%);
+  --studio-sidebar-sticky-bg: rgb(243 245 248 / 97%);
   --studio-main-tint: rgb(255 255 255 / 66%);
   --studio-code-inline-bg: rgb(15 23 42 / 6%);
   --glass: rgb(255 255 255 / 62%) !important;
@@ -393,7 +396,7 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
   --studio-bg-solid: #E4E7ED;
   --studio-bg-glass: rgb(255 255 255 / 58%);
   --studio-popover-bg: rgb(255 255 255 / 56%);
-  --studio-dialog-bg: rgb(255 255 255 / 64%);
+  --studio-dialog-bg: rgb(255 255 255 / 76%);
   --studio-tooltip-bg: rgb(255 255 255 / 66%);
   --studio-backdrop: rgb(15 23 42 / 16%);
   --studio-backdrop-solid: rgb(15 23 42 / 28%);
@@ -471,12 +474,13 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body.theme-l
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body.theme-dark,
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme].dark {
   --studio-sidebar-glass: rgb(255 255 255 / 58%);
+  --studio-sidebar-sticky-bg: rgb(250 251 253 / 97%);
   --studio-main-tint: rgb(255 255 255 / 86%);
   --studio-field-bg: rgb(255 255 255 / 58%);
   --glass: rgb(255 255 255 / 54%) !important;
   --studio-bg-glass: rgb(255 255 255 / 52%);
   --studio-popover-bg: rgb(255 255 255 / 56%);
-  --studio-dialog-bg: rgb(255 255 255 / 54%);
+  --studio-dialog-bg: rgb(255 255 255 / 76%);
   --studio-tooltip-bg: rgb(255 255 255 / 62%);
   --studio-backdrop: rgb(15 23 42 / 6%);
   --studio-glass-light: linear-gradient(165deg, rgb(255 255 255 / 34%) 0%, rgb(255 255 255 / 6%) 46%, rgb(255 255 255 / 18%) 100%);

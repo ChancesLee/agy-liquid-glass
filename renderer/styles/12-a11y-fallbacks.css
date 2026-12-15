@@ -3,12 +3,13 @@
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-transparency: reduce) {
   div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar),
+  div.bg-sidebar [data-sidebar-scroll-container="true"] ~ div:has([data-testid="section-header"]),
   [data-sidebar="sidebar"],
   [data-testid="overview-panel-host-sibling"],
   .surface-composer-card::before,
   [data-testid="model-selector-trigger"],
-  [role="dialog"]:not(.aglg-panel):not(.aglg-popover),
-  [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover),
+  [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+  [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
   body[data-agy-theme] .agy-dialog,
   [role="menu"]:not(.aglg-file-menu)::before,
   [role="listbox"]:not(.aglg-dropdown-menu)::before,
@@ -25,6 +26,7 @@
   [data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
   .md-code-surface,
   .aglg-pill,
+  .aglg-branch-trigger,
   .aglg-popover,
   .aglg-dropdown-menu,
   .aglg-panel,
@@ -35,7 +37,11 @@
   .aglg-file-menu,
   .aglg-office-preview,
   .aglg-fallback-drawer,
-  .aglg-toast {
+  .aglg-toast,
+  .aglg-gallery-badge,
+  .aglg-gallery-btn,
+  .aglg-gallery-nav,
+  .aglg-gallery-strip {
     background: var(--studio-bg-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -46,7 +52,7 @@
   .surface-composer-card::after,
   [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
   .aglg-send-flight-bg::after,
-  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog)::after,
+  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog)::after,
   html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after,
   html[data-aglg-color-mode="white"] .aglg-popover::after,
   html[data-aglg-color-mode="white"] .aglg-file-menu::after,
@@ -55,8 +61,10 @@
   }
 
   .aglg-shell::before,
+  .aglg-gallery-overlay,
   .settings-modal-backdrop,
-  body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+  body[data-agy-theme] [data-testid="modal-backdrop"],
+  body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
     background: var(--studio-backdrop-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -69,10 +77,15 @@
   .aglg-dropdown-menu,
   .aglg-card,
   .aglg-pill,
+  .aglg-branch-trigger,
   .aglg-file-menu,
   .aglg-office-preview,
   .aglg-fallback-drawer,
-  .aglg-toast {
+  .aglg-toast,
+  .aglg-gallery-badge,
+  .aglg-gallery-btn,
+  .aglg-gallery-nav,
+  .aglg-gallery-strip {
     background: Canvas !important;
     color: CanvasText !important;
     border: 1px solid Highlight !important;

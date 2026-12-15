@@ -1,5 +1,5 @@
-[role="dialog"]:not(.aglg-panel):not(.aglg-popover),
-[role="alertdialog"]:not(.aglg-panel):not(.aglg-popover),
+[role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+[role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
 body[data-agy-theme] .agy-dialog {
   border-radius: 18px !important;
   background: var(--studio-dialog-light) var(--studio-dialog-bg) !important;
@@ -9,30 +9,30 @@ body[data-agy-theme] .agy-dialog {
   outline: none !important;
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 18px 46px rgb(24 21 18 / 26%), var(--studio-glass-hairline) !important;
   color: var(--studio-ink-body) !important;
-  animation: aglg-glass-modal-in 210ms var(--motion-spring) both;
+  animation: aglg-glass-modal-in 210ms var(--motion-spring) backwards;
 }
 
-html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog) {
+html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog) {
   backdrop-filter: blur(calc(18px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
   -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
   box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge) !important;
 }
 
-html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog) {
-  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(122%) brightness(1.05) !important;
-  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(122%) brightness(1.05) !important;
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog) {
+  backdrop-filter: blur(max(12px, var(--aglg-refract-blur, 2.5px))) url(#aglg-lens-dialog) saturate(128%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(max(12px, var(--aglg-refract-blur, 2.5px))) url(#aglg-lens-dialog) saturate(128%) brightness(1.04) !important;
 }
 
-:is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog):not(.fixed):not(.absolute) {
+:is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog):not(.fixed):not(.absolute) {
   position: relative !important;
 }
 
-html[data-aglg-color-mode="white"][data-aglg-specular="on"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog):hover {
+html[data-aglg-color-mode="white"][data-aglg-specular="on"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog):hover {
   background: radial-gradient(240px circle at var(--aglg-mx, 50%) var(--aglg-my, 18%), rgb(255 255 255 / 28%), transparent 68%), var(--studio-dialog-light), var(--studio-dialog-bg) !important;
 }
 
 @supports (mask-composite: exclude) {
-  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog)::after {
+  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog)::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -48,13 +48,13 @@ html[data-aglg-color-mode="white"][data-aglg-specular="on"] :is([role="dialog"]:
     background: var(--studio-glass-rim);
   }
 
-  html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover), body[data-agy-theme] .agy-dialog)::after {
+  html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog)::after {
     opacity: 0.9;
   }
 }
 
 body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
-  animation: aglg-glass-modal-in 220ms var(--motion-spring) both !important;
+  animation: aglg-glass-modal-in 220ms var(--motion-spring) backwards !important;
 }
 
 [data-modal-shell][data-closed],
@@ -270,56 +270,79 @@ body[data-agy-theme] .agy-overlay[data-ending-style] > :is([role="menu"]:not(.ag
   background: transparent !important;
 }
 
-body[data-agy-theme] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))) {
+body[data-agy-theme] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
   background: var(--studio-backdrop) !important;
   backdrop-filter: blur(8px) !important;
   -webkit-backdrop-filter: blur(8px) !important;
-  animation: aglg-backdrop-in 180ms var(--motion-ease) both;
+  animation: aglg-backdrop-in 180ms var(--motion-ease) backwards;
 }
 
-body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover))) {
+body[data-agy-theme] [data-testid="modal-backdrop"] {
+  background: rgb(20 18 16 / 34%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation: aglg-backdrop-in 180ms var(--motion-ease) backwards !important;
+}
+
+html[data-aglg-color-mode="dark"] [data-testid="modal-backdrop"],
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-testid="modal-backdrop"] {
+  background: rgb(8 8 7 / 52%) !important;
+}
+
+html[data-aglg-color-mode="white"] [data-testid="modal-backdrop"] {
+  background: rgb(15 23 42 / 16%) !important;
+}
+
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] [data-testid="modal-backdrop"] {
+  background: rgb(15 23 42 / 8%) !important;
+}
+
+body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0, .animate-modalFadeIn):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))) {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   filter: none !important;
   opacity: 1 !important;
+  animation: none !important;
+  transform: none !important;
   will-change: auto !important;
 }
 
-body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background: rgb(20 18 16 / 32%);
-  animation: aglg-backdrop-in 180ms var(--motion-ease) both;
+  animation: aglg-backdrop-in 180ms var(--motion-ease) backwards;
 }
 
-html[data-aglg-color-mode="dark"] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before,
-html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+html[data-aglg-color-mode="dark"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before,
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
   background: rgb(8 8 7 / 50%);
 }
 
-html[data-aglg-color-mode="white"] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
+html[data-aglg-color-mode="white"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
   background: rgb(15 23 42 / 16%);
 }
 
-html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover)))::before {
-  background: rgb(15 23 42 / 6%);
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
+  background: rgb(15 23 42 / 8%);
 }
 
-body[data-agy-theme] .fixed.inset-0:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover))) > * {
+body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))) > * {
   position: relative;
   z-index: 1;
 }
 
-body[data-agy-theme] [data-modal-shell]:not([data-closed]):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover))),
-body[data-agy-theme] :is(.fixed.inset-0, [data-modal-shell], .agy-overlay) :has(> :is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover))):not(.agy-dialog):not([role="dialog"]):not([role="alertdialog"]) {
+body[data-agy-theme] [data-modal-shell]:not([data-closed]):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))),
+body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0, [data-modal-shell], .agy-overlay) :has(> :is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))):not(.agy-dialog):not([role="dialog"]):not([role="alertdialog"]) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   filter: none !important;
   opacity: 1 !important;
+  animation: none !important;
   will-change: auto !important;
 }
 
