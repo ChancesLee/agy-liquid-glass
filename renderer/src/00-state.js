@@ -11,7 +11,8 @@
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const SMOOTH_STREAMING_CONFIG_STORAGE_KEY = 'aglg.smoothStreamingConfig';
-  const VALID_STREAM_STYLES = new Set(['editorial', 'curtain', 'liquid', 'fluid']);
+  const SMOOTH_STREAMING_STYLE_V2_KEY = 'aglg.smoothStreamingStyleV2';
+  const VALID_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
@@ -251,6 +252,16 @@
       lastForceAt: 0,
       notice: '',
       groups: []
+    },
+    agyCli: {
+      loading: false,
+      installing: false,
+      checked: false,
+      installed: false,
+      authenticated: false,
+      version: '',
+      path: '',
+      error: ''
     },
     searchFilter: '',
     reqModelFilter: 'all',
