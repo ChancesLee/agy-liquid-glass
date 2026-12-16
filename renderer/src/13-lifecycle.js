@@ -17,10 +17,28 @@
       || /^(?:Branched from|Forked from)\b/i.test(orig);
   }
 
+  function syncPaneSurfaceAttrs() {
+    const keep = new Set();
+    if (isPluginUiActive()) {
+      for (const bodyEl of document.querySelectorAll('[data-main-content-body="true"], [data-side-panel-body="true"]')) {
+        const parent = bodyEl.parentElement;
+        if (parent && parent.closest?.('[data-testid="aux-pane-split"], .agy-sheet')) {
+          keep.add(parent);
+          if (parent.dataset.aglgPaneSurface !== '1') {
+            parent.dataset.aglgPaneSurface = '1';
+          }
+        }
+      }
+    }
+    for (const prev of document.querySelectorAll('[data-aglg-pane-surface="1"]')) {
+      if (!keep.has(prev)) delete prev.dataset.aglgPaneSurface;
+    }
+  }
+
   function mountForkBannerTray() {
     const mainBody = document.querySelector('[data-main-content-body="true"]');
     if (!mainBody) return;
-    const candidates = new Set(mainBody.querySelectorAll('[data-testid="fork-banner-deleted-parent"], div.w-full.border-b'));
+    const candidates = new Set(mainBody.querySelectorAll('[data-testid="fork-banner-deleted-parent"], :scope > div.w-full.border-b, :scope > div > div.w-full.border-b, :scope > div > div > div.w-full.border-b'));
     for (const node of candidates) {
       if (!isForkBannerNode(node)) continue;
       if (node.dataset.aglgForkBanner !== '1') {
@@ -67,6 +85,7 @@
       return;
     }
     state.deferredMountAfterFlight = false;
+    syncPaneSurfaceAttrs();
     mountComposerCapsules();
     mountGitBranchBar();
     if (typeof mountDraftTrays === 'function') mountDraftTrays();
@@ -474,15 +493,34 @@
 
   let lastCancelCheckPerf = 0;
   let hadFlyingState = false;
+  let orbsSyncRaf = 0;
   const ORB_WATCH_SELECTOR = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
+
+  function scheduleThinkingOrbs() {
+    if (orbsSyncRaf || state.disposed) return;
+    orbsSyncRaf = requestAnimationFrame(() => {
+      orbsSyncRaf = 0;
+      if (!state.disposed) mountThinkingOrbs();
+    });
+  }
 
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
-    syncSmoothStreamConvRoute();
+    const routeSwitched = syncSmoothStreamConvRoute();
+    if (routeSwitched && isPluginUiActive()) syncPaneSurfaceAttrs();
     let needDialogSync = false;
     let needOrbsSync = false;
     let needScheduleMount = false;
     const nowPerf = performance.now();
+    const inConvSwitchWindow = routeSwitched || (nowPerf - smoothStream.convSwitchedAt) <= 700;
+    const strictlyGenerating = inConvSwitchWindow ? isHostStrictlyGeneratingNow() : false;
+    const needBubbleCheck = !inConvSwitchWindow && (
+      state.pendingSends.length > 0
+      || state.trackedQueuedItems.length > 0
+      || Boolean(state.lastInteractedQueueCard)
+      || (nowPerf - smoothStream.lastGeneratingTs) < 12_000
+      || (nowPerf - state.lastQueueActionTs) < 12_000
+    );
     if (nowPerf - lastCancelCheckPerf >= 120) {
       lastCancelCheckPerf = nowPerf;
       if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
@@ -564,8 +602,11 @@
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.hasAttribute?.('data-aglg-root') || node.closest?.('[data-aglg-root]')) continue;
         if (
-          node.matches?.('[data-side-panel-body="true"]')
-          || (node.childElementCount > 0 && node.querySelector?.('[data-side-panel-body="true"]'))
+          !targetInsideAgent
+          && (
+            node.matches?.('[data-side-panel-body="true"]')
+            || (node.childElementCount > 0 && node.querySelector?.('[data-side-panel-body="true"]'))
+          )
         ) {
           needFilePreviewSync = true;
           markSidePanelTransition(520);
@@ -581,35 +622,43 @@
           needScheduleMount = true;
         }
 
-        if (!recordTouchesAgent && (node.matches?.(AGENT_RESPONSE_SELECTOR) || node.querySelector?.(AGENT_RESPONSE_SELECTOR))) {
-          recordTouchesAgent = true;
-        }
-        if (!pushedRecordForMarkdown && (node.matches?.(RESPONSE_MD_SELECTOR) || node.querySelector?.(RESPONSE_MD_SELECTOR))) {
-          responseMarkdownRecords.push(rec);
-          pushedRecordForMarkdown = true;
-        }
-        if (!needDialogSync && (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]'))) {
-          needDialogSync = true;
-        }
-        if (!needOrbsSync && (node.matches?.(ORB_WATCH_SELECTOR) || node.querySelector?.(ORB_WATCH_SELECTOR))) {
-          needOrbsSync = true;
-        }
-        if (!needFilePreviewSync && (node.matches?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]') || node.querySelector?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]'))) {
-          needFilePreviewSync = true;
-        }
-        let matchedBubble = false;
-        if (node.matches?.('[data-testid="user-message-bubble"]')) {
-          addedUserBubbles.push(node);
-          matchedBubble = true;
-        } else if (node.querySelectorAll) {
-          const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
-          if (innerBubbles.length) {
-            for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
-            matchedBubble = true;
+        if (!inConvSwitchWindow || strictlyGenerating) {
+          if (!recordTouchesAgent && (node.matches?.(AGENT_RESPONSE_SELECTOR) || node.querySelector?.(AGENT_RESPONSE_SELECTOR))) {
+            recordTouchesAgent = true;
+          }
+          if (!pushedRecordForMarkdown && (node.matches?.(RESPONSE_MD_SELECTOR) || node.querySelector?.(RESPONSE_MD_SELECTOR))) {
+            responseMarkdownRecords.push(rec);
+            pushedRecordForMarkdown = true;
           }
         }
-        if (!matchedBubble && checkComposerPending) {
-          addedNonBubbleNodes.push(node);
+        if (!targetInsideAgent && !needDialogSync && (node.matches?.('.agy-dialog, [role="dialog"]') || node.querySelector?.('.agy-dialog, [role="dialog"]'))) {
+          needDialogSync = true;
+        }
+        if (!needOrbsSync) {
+          if (inConvSwitchWindow && node.childElementCount > 4) {
+            needOrbsSync = true;
+          } else if (node.matches?.(ORB_WATCH_SELECTOR) || node.querySelector?.(ORB_WATCH_SELECTOR)) {
+            needOrbsSync = true;
+          }
+        }
+        if (!targetInsideAgent && !needFilePreviewSync && (node.matches?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]') || node.querySelector?.('[data-testid="binary-file-no-preview"], [data-testid="artifact-no-preview"]'))) {
+          needFilePreviewSync = true;
+        }
+        if (needBubbleCheck) {
+          let matchedBubble = false;
+          if (node.matches?.('[data-testid="user-message-bubble"]')) {
+            addedUserBubbles.push(node);
+            matchedBubble = true;
+          } else if (node.querySelectorAll) {
+            const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
+            if (innerBubbles.length) {
+              for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
+              matchedBubble = true;
+            }
+          }
+          if (!matchedBubble && checkComposerPending) {
+            addedNonBubbleNodes.push(node);
+          }
         }
       }
 
@@ -709,7 +758,7 @@
       if (typeof scheduleSettingsEnhancements === 'function') scheduleSettingsEnhancements();
       else mountSettingsEnhancements();
     }
-    if (needOrbsSync) mountThinkingOrbs();
+    if (needOrbsSync) scheduleThinkingOrbs();
     if (needFilePreviewSync) {
       if (typeof scheduleSidePanelFilePreviews === 'function') scheduleSidePanelFilePreviews();
       else mountSidePanelFilePreviews();
@@ -929,6 +978,10 @@
     if (exitSnapshotRaf) {
       cancelAnimationFrame(exitSnapshotRaf);
       exitSnapshotRaf = 0;
+    }
+    if (orbsSyncRaf) {
+      cancelAnimationFrame(orbsSyncRaf);
+      orbsSyncRaf = 0;
     }
     teardownMountedUi();
     if (typeof stopAllGitCommitPolls === 'function') stopAllGitCommitPolls();

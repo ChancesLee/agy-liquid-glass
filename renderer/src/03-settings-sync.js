@@ -243,6 +243,9 @@
     if (typeof clearSidebarScrollbarSuppression === 'function') {
       clearSidebarScrollbarSuppression();
     }
+    for (const node of document.querySelectorAll('[data-aglg-pane-surface]')) {
+      delete node.dataset.aglgPaneSurface;
+    }
     for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
       delete scroller.dataset.aglgScrolled;
     }

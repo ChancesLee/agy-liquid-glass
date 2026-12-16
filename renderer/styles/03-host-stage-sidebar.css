@@ -78,20 +78,20 @@ html:not([data-agy-custom-font]) body[data-agy-theme] :is([data-testid="agent-re
 }
 
 /* Main workspace & side panel share a full-bleed seamless canvas (Codex split style) */
-:is([data-testid="aux-pane-split"], .agy-sheet) :is(div, main, section, aside):is(:has(> [data-main-content-body="true"]), :has(> [data-side-panel-body="true"])) {
+[data-aglg-pane-surface="1"] {
   background: linear-gradient(180deg, rgb(255 255 255 / 8%) 0%, rgb(255 255 255 / 2%) 22%, transparent 56%), var(--studio-main-tint) !important;
 }
 
-html[data-aglg-color-mode="dark"] :is([data-testid="aux-pane-split"], .agy-sheet) :is(div, main, section, aside):is(:has(> [data-main-content-body="true"]), :has(> [data-side-panel-body="true"])),
-html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is([data-testid="aux-pane-split"], .agy-sheet) :is(div, main, section, aside):is(:has(> [data-main-content-body="true"]), :has(> [data-side-panel-body="true"])) {
+html[data-aglg-color-mode="dark"] [data-aglg-pane-surface="1"],
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-aglg-pane-surface="1"] {
   background: linear-gradient(180deg, rgb(255 252 245 / 4%) 0%, transparent 48%), var(--studio-main-tint) !important;
 }
 
-html[data-aglg-color-mode="white"] :is([data-testid="aux-pane-split"], .agy-sheet) :is(div, main, section, aside):is(:has(> [data-main-content-body="true"]), :has(> [data-side-panel-body="true"])) {
+html[data-aglg-color-mode="white"] [data-aglg-pane-surface="1"] {
   background: linear-gradient(180deg, rgb(255 255 255 / 44%) 0%, rgb(255 255 255 / 24%) 100%), var(--studio-main-tint) !important;
 }
 
-html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([data-testid="aux-pane-split"], .agy-sheet) :is(div, main, section, aside):is(:has(> [data-main-content-body="true"]), :has(> [data-side-panel-body="true"])) {
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] [data-aglg-pane-surface="1"] {
   background: linear-gradient(180deg, rgb(255 255 255 / 38%) 0%, rgb(255 255 255 / 14%) 40%, transparent 100%), var(--studio-main-tint) !important;
 }
 
@@ -103,9 +103,6 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([data-te
   background: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
-}
-
-[data-side-panel-body="true"] {
   contain: style;
 }
 
