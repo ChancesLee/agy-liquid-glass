@@ -304,6 +304,8 @@
     state.trackedQueuedItems = [];
     state.lastInteractedQueueCard = null;
     state.lastQueueActionTs = 0;
+    state.lastUserSendIntentTs = 0;
+    state.deferredMountAfterFlight = false;
     state.lastFocusedComposer = null;
     state.activeSendFlight?.finish?.(false);
     state.activeSendFlight = null;

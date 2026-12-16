@@ -1,3 +1,26 @@
+  function findEdgeNonEmptyTextNode(root, fromEnd = false) {
+    if (!root) return null;
+    const stack = [root];
+    let steps = 0;
+    while (stack.length && steps < 96) {
+      steps += 1;
+      const cur = stack.pop();
+      if (!cur) continue;
+      if (cur.nodeType === 3) {
+        if (cur.nodeValue && cur.nodeValue.trim().length > 0) return cur;
+        continue;
+      }
+      const children = cur.childNodes;
+      if (!children || !children.length) continue;
+      if (fromEnd) {
+        for (let i = 0; i < children.length; i++) stack.push(children[i]);
+      } else {
+        for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+      }
+    }
+    return null;
+  }
+
   function measureComposerTextRect(editable, composerEl) {
     const host = editable || composerEl;
     const hostRect = host.getBoundingClientRect();
@@ -12,16 +35,8 @@
     };
     if (!editable || !editable.isContentEditable) return fallback;
     try {
-      const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT, null);
-      let firstText = null;
-      let lastText = null;
-      let node;
-      while ((node = walker.nextNode())) {
-        if (node.textContent && node.textContent.trim().length > 0) {
-          if (!firstText) firstText = node;
-          lastText = node;
-        }
-      }
+      const firstText = findEdgeNonEmptyTextNode(editable, false);
+      const lastText = firstText ? (findEdgeNonEmptyTextNode(editable, true) || firstText) : null;
       if (firstText && lastText) {
         const range = document.createRange();
         range.setStart(firstText, 0);
@@ -250,6 +265,7 @@
     const targetEl = editable || composerEl;
     const cs = getComputedStyle(targetEl);
     const now = performance.now();
+    state.lastUserSendIntentTs = now;
     pushPendingSend({
       ts: now,
       expiresAt: now + 12000,
@@ -350,6 +366,9 @@
     } : null);
     const now = performance.now();
     state.lastQueueActionTs = now;
+    if (mode === 'immediate') {
+      state.lastUserSendIntentTs = now;
+    }
     pushPendingSend({
       ts: now,
       expiresAt: now + 15000,
@@ -715,6 +734,18 @@
     return [...seen];
   }
 
+  function findEnclosingScrollParent(elNode) {
+    if (typeof getActiveMainScroller === 'function') {
+      const mainScroller = getActiveMainScroller();
+      if (mainScroller && mainScroller.contains(elNode)) return mainScroller;
+    }
+    for (let cur = elNode?.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      const ovY = getComputedStyle(cur).overflowY;
+      if (ovY === 'auto' || ovY === 'scroll') return cur;
+    }
+    return null;
+  }
+
   function animateMessageFlight(targetEl, pending, { isBubble = true } = {}) {
     if (!targetEl || !pending || isReducedMotion()) return;
     if (state.activeSendFlight) {
@@ -726,8 +757,14 @@
     const externalFooterNodes = new Set();
     targetEl.dataset.aglgFlying = '1';
     let finished = false;
-    let rafId = 0;
+    let setupRafId = 0;
+    let landingRafId = 0;
+    let layoutSyncRafId = 0;
     let flightEl = null;
+    let flightAnim = null;
+    let bgAnim = null;
+    let extraAnims = [];
+    let cleanupTrackers = null;
 
     const syncExternalFooters = () => {
       if (!isBubble || finished || state.disposed || !targetEl.isConnected) return;
@@ -744,13 +781,7 @@
 
     syncExternalFooters();
 
-    const finish = (landed = false) => {
-      if (finished) return;
-      finished = true;
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
+    const releaseFlyingFlags = () => {
       if (targetEl.isConnected) {
         delete targetEl.dataset.aglgFlying;
       }
@@ -760,36 +791,104 @@
         }
       }
       hiddenStepNodes.clear();
+    };
+
+    const disposeFlightLayer = () => {
+      try { flightAnim?.cancel(); } catch {}
+      try { bgAnim?.cancel(); } catch {}
+      for (const anim of extraAnims) {
+        try { anim?.cancel(); } catch {}
+      }
+      flightAnim = null;
+      bgAnim = null;
+      extraAnims = [];
       flightEl?.remove();
       flightEl = null;
-      if (state.activeSendFlight?.finish === finish) {
-        state.activeSendFlight = null;
-      }
-      if (isBubble && landed && !state.disposed && targetEl.isConnected && !isReducedMotion()) {
-        const footerNodes = collectUserStepFooterNodes(
-          turnRoot?.isConnected ? turnRoot : null,
-          targetEl,
-          [...externalFooterNodes]
-        );
-        for (const node of footerNodes) {
-          if (typeof node.animate === 'function') {
-            node.animate([
-              { opacity: 0 },
-              { opacity: 1 }
-            ], {
-              duration: 180,
-              delay: 30,
-              easing: 'ease-out',
-              fill: 'backwards'
-            });
-          }
-        }
+    };
+
+    const flushDeferredMount = () => {
+      if (!state.disposed && state.deferredMountAfterFlight && typeof scheduleMount === 'function') {
+        state.deferredMountAfterFlight = false;
+        scheduleMount();
       }
     };
 
-    state.activeSendFlight = { finish, syncExternalFooters };
+    const finish = (landed = false) => {
+      if (finished) return;
+      finished = true;
+      if (setupRafId) {
+        cancelAnimationFrame(setupRafId);
+        setupRafId = 0;
+      }
+      if (layoutSyncRafId) {
+        cancelAnimationFrame(layoutSyncRafId);
+        layoutSyncRafId = 0;
+      }
+      cleanupTrackers?.();
+      cleanupTrackers = null;
 
-    rafId = requestAnimationFrame(() => {
+      if (state.activeSendFlight?.finish === finish) {
+        state.activeSendFlight = null;
+      }
+
+      if (!landed || state.disposed || !targetEl.isConnected || isReducedMotion()) {
+        if (landingRafId) {
+          cancelAnimationFrame(landingRafId);
+          landingRafId = 0;
+        }
+        releaseFlyingFlags();
+        disposeFlightLayer();
+        flushDeferredMount();
+        return;
+      }
+
+      // Frame L: reveal pre-rasterized real bubble underneath while flightEl still covers the exact landing spot.
+      // Hold footer actions invisible for 1 frame so tearing down the top compositor layer happens cleanly on Frame L+1.
+      const footerNodes = isBubble
+        ? collectUserStepFooterNodes(
+            turnRoot?.isConnected ? turnRoot : null,
+            targetEl,
+            [...externalFooterNodes]
+          )
+        : [];
+      for (const node of footerNodes) {
+        if (node?.style) node.style.opacity = '0';
+      }
+      releaseFlyingFlags();
+
+      landingRafId = requestAnimationFrame(() => {
+        landingRafId = 0;
+        disposeFlightLayer();
+        if (!state.disposed) {
+          for (const node of footerNodes) {
+            if (!node?.isConnected) continue;
+            node.style.opacity = '';
+            if (typeof node.animate === 'function') {
+              node.animate([
+                { opacity: 0 },
+                { opacity: 1 }
+              ], {
+                duration: 180,
+                delay: 20,
+                easing: 'cubic-bezier(0.2, 0.72, 0.24, 1)',
+                fill: 'backwards'
+              });
+            }
+          }
+          flushDeferredMount();
+        }
+      });
+    };
+
+    let markLayoutDirty = () => {};
+    state.activeSendFlight = {
+      finish,
+      syncExternalFooters,
+      markLayoutDirty: () => markLayoutDirty()
+    };
+
+    setupRafId = requestAnimationFrame(() => {
+      setupRafId = 0;
       if (finished || state.disposed || !targetEl.isConnected) {
         finish(false);
         return;
@@ -821,10 +920,16 @@
       const textOffsetY = Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : padTop;
       const originLeft = (pending.textRect?.left ?? pending.inputRect.left) - textOffsetX;
       const originTop = (pending.textRect?.top ?? pending.inputRect.top) - textOffsetY;
-      const dist = Math.hypot(bRect.left - originLeft, bRect.top - originTop);
+      const dx = originLeft - bRect.left;
+      const dy = originTop - bRect.top;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) {
+        finish(true);
+        return;
+      }
       const duration = isBubble
-        ? Math.max(320, Math.min(480, Math.round(270 + dist * 0.28)))
-        : Math.max(220, Math.min(360, Math.round(190 + dist * 0.25)));
+        ? Math.max(290, Math.min(440, Math.round(255 + dist * 0.25)))
+        : Math.max(210, Math.min(340, Math.round(180 + dist * 0.23)));
 
       const beforeStyle = getComputedStyle(targetEl, '::before');
       const useBeforeGlass = Boolean(
@@ -833,7 +938,6 @@
         && beforeStyle.content !== 'none'
         && (
           beforeStyle.backgroundImage !== 'none'
-          || (beforeStyle.backdropFilter && beforeStyle.backdropFilter !== 'none')
           || (beforeStyle.backgroundColor && beforeStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && beforeStyle.backgroundColor !== 'transparent')
         )
       );
@@ -841,16 +945,15 @@
       const combinedShadow = [bStyle.boxShadow, useBeforeGlass ? beforeStyle.boxShadow : '']
         .filter(s => s && s !== 'none')
         .join(', ') || 'none';
+      // Skip backdropFilter on the moving clone so compositor never re-blurs full-viewport backdrops every frame
       const bgEl = el('div', {
         className: 'aglg-send-flight-bg',
         style: {
           borderRadius: bStyle.borderRadius,
           background: glassSrc.background,
           boxShadow: combinedShadow,
-          backdropFilter: glassSrc.backdropFilter || 'none',
-          WebkitBackdropFilter: glassSrc.webkitBackdropFilter || glassSrc.backdropFilter || 'none',
           opacity: '0',
-          transform: 'scale(0.93)'
+          transform: 'scale(0.94)'
         }
       });
 
@@ -907,71 +1010,125 @@
         bodyEl.textContent = targetEl.textContent || pending.textSnippet || '';
       }
 
+      const stageEl = el('div', {
+        className: 'aglg-send-flight-stage',
+        style: {
+          transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`
+        }
+      }, bgEl, bodyEl);
+
+      let anchorX = bRect.left;
+      let anchorY = bRect.top;
+      let anchorW = bRect.width;
+      let anchorH = bRect.height;
+
       flightEl = el('div', {
         className: 'aglg-send-flight',
         'data-aglg-root': 'send-flight',
         'aria-hidden': 'true',
         style: {
-          width: `${bRect.width.toFixed(2)}px`,
-          height: `${bRect.height.toFixed(2)}px`,
-          transform: `translate3d(${originLeft.toFixed(2)}px, ${originTop.toFixed(2)}px, 0)`
+          width: `${anchorW.toFixed(2)}px`,
+          height: `${anchorH.toFixed(2)}px`,
+          transform: `translate3d(${anchorX.toFixed(2)}px, ${anchorY.toFixed(2)}px, 0)`
         }
-      }, bgEl, bodyEl);
+      }, stageEl);
       document.body.append(flightEl);
 
-      const startTime = performance.now();
-      let lastFlightW = bRect.width;
-      let lastFlightH = bRect.height;
-      const tick = now => {
-        if (finished || state.disposed || !targetEl.isConnected) {
-          finish(false);
-          return;
-        }
-        const curDest = targetEl.getBoundingClientRect();
-        syncExternalFooters();
-        const u = Math.min(1, (now - startTime) / duration);
-        const easeY = 1 - Math.pow(1 - u, 3.2);
-        const easeX = 1 - Math.pow(1 - u, 2.8);
+      if (typeof stageEl.animate !== 'function') {
+        finish(true);
+        return;
+      }
 
-        if (curDest.width > 0 && curDest.height > 0) {
-          if (Math.abs(curDest.width - lastFlightW) > 0.5) {
-            lastFlightW = curDest.width;
-            flightEl.style.width = `${curDest.width.toFixed(2)}px`;
-          }
-          if (Math.abs(curDest.height - lastFlightH) > 0.5) {
-            lastFlightH = curDest.height;
-            flightEl.style.height = `${curDest.height.toFixed(2)}px`;
-          }
-        }
-        const destX = curDest.width > 0 ? curDest.left : bRect.left;
-        const destY = curDest.height > 0 ? curDest.top : bRect.top;
+      const scroller = findEnclosingScrollParent(targetEl);
+      let baseScrollTop = scroller ? scroller.scrollTop : 0;
+      let baseScrollLeft = scroller ? scroller.scrollLeft : 0;
 
-        const x = originLeft + (destX - originLeft) * easeX;
-        const y = originTop + (destY - originTop) * easeY;
-        flightEl.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
-
-        if (u <= 0.42) {
-          bgEl.style.opacity = '0';
-          bgEl.style.transform = 'scale(0.93)';
-        } else {
-          const p = Math.min(1, (u - 0.42) / 0.54);
-          const bgEase = 1 - Math.pow(1 - p, 2.4);
-          const scale = 0.93 + 0.07 * bgEase;
-          bgEl.style.opacity = bgEase.toFixed(3);
-          bgEl.style.transform = `scale(${scale.toFixed(4)})`;
-          for (const extra of extraNodes) {
-            extra.style.opacity = bgEase.toFixed(3);
-          }
-        }
-
-        if (u >= 1) {
-          finish(true);
-          return;
-        }
-        rafId = requestAnimationFrame(tick);
+      const onPassiveScroll = () => {
+        if (finished || !flightEl || !scroller) return;
+        const dTop = scroller.scrollTop - baseScrollTop;
+        const dLeft = scroller.scrollLeft - baseScrollLeft;
+        flightEl.style.transform = `translate3d(${(anchorX - dLeft).toFixed(2)}px, ${(anchorY - dTop).toFixed(2)}px, 0)`;
       };
 
-      rafId = requestAnimationFrame(tick);
+      const recalibrateDest = () => {
+        layoutSyncRafId = 0;
+        if (finished || !flightEl || !targetEl.isConnected) return;
+        const cur = targetEl.getBoundingClientRect();
+        if (cur.width <= 0 || cur.height <= 0) return;
+        anchorX = cur.left;
+        anchorY = cur.top;
+        baseScrollTop = scroller ? scroller.scrollTop : 0;
+        baseScrollLeft = scroller ? scroller.scrollLeft : 0;
+        flightEl.style.transform = `translate3d(${anchorX.toFixed(2)}px, ${anchorY.toFixed(2)}px, 0)`;
+        if (Math.abs(cur.width - anchorW) > 0.5) {
+          anchorW = cur.width;
+          flightEl.style.width = `${anchorW.toFixed(2)}px`;
+        }
+        if (Math.abs(cur.height - anchorH) > 0.5) {
+          anchorH = cur.height;
+          flightEl.style.height = `${anchorH.toFixed(2)}px`;
+        }
+      };
+
+      markLayoutDirty = () => {
+        if (finished || layoutSyncRafId) return;
+        layoutSyncRafId = requestAnimationFrame(recalibrateDest);
+      };
+
+      let targetRo = null;
+      if (typeof ResizeObserver === 'function') {
+        let skippedInitialRo = false;
+        targetRo = new ResizeObserver(() => {
+          if (!skippedInitialRo) {
+            skippedInitialRo = true;
+            return;
+          }
+          markLayoutDirty();
+        });
+        targetRo.observe(targetEl);
+      }
+      scroller?.addEventListener('scroll', onPassiveScroll, { passive: true });
+      cleanupTrackers = () => {
+        scroller?.removeEventListener('scroll', onPassiveScroll);
+        targetRo?.disconnect();
+        targetRo = null;
+      };
+
+      // Launch pure GPU compositor trajectory immediately in the same frame
+      flightAnim = stageEl.animate([
+        { transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)` },
+        { transform: 'translate3d(0, 0, 0)' }
+      ], {
+        duration,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        fill: 'forwards'
+      });
+
+      bgAnim = bgEl.animate([
+        { opacity: 0, transform: 'scale(0.94)', offset: 0 },
+        { opacity: 0, transform: 'scale(0.94)', offset: 0.38 },
+        { opacity: 1, transform: 'scale(1)', offset: 1 }
+      ], {
+        duration,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'forwards'
+      });
+
+      for (const extra of extraNodes) {
+        if (typeof extra.animate === 'function') {
+          extraAnims.push(extra.animate([
+            { opacity: 0, offset: 0 },
+            { opacity: 0, offset: 0.38 },
+            { opacity: 1, offset: 1 }
+          ], {
+            duration,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'forwards'
+          }));
+        }
+      }
+
+      flightAnim.onfinish = () => finish(true);
     });
   }
 

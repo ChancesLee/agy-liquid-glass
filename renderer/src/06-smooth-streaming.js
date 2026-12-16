@@ -596,13 +596,23 @@
         return invokeRaw();
       }
       const now = performance.now();
+      const hasFreshSendSnap = (now - (state.lastUserSendIntentTs || 0)) < 700
+        || Boolean(state.activeSendFlight)
+        || (state.pendingSends?.length > 0 && state.pendingSends.some(p => p && (now - p.ts) < 700));
       if (
-        smoothStream.scrollbarDrag
+        hasFreshSendSnap
+        || smoothStream.scrollbarDrag
         || now <= smoothStream.userScrollUntil
         || !isHostGeneratingNow()
       ) {
         stopSmoothScrollRaf(true);
-        return invokeRaw();
+        const res = invokeRaw();
+        if (hasFreshSendSnap) {
+          smoothStream.virtualTop = getCurrentScrollerTop(scroller);
+          smoothStream.velocity = 0;
+          smoothStream.lastMaxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        }
+        return res;
       }
 
       const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);

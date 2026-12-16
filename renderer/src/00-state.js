@@ -306,6 +306,8 @@
     trackedQueuedItems: [],
     lastInteractedQueueCard: null,
     lastQueueActionTs: 0,
+    lastUserSendIntentTs: 0,
+    deferredMountAfterFlight: false,
     convSettledAt: performance.now(),
     lastTrackedConvUrl: '',
     lastFocusedComposer: null,

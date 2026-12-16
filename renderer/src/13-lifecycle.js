@@ -41,10 +41,12 @@
       teardownMountedUi();
       return;
     }
-    if (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) {
+    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || state.activeSendFlight) {
+      if (state.activeSendFlight) state.deferredMountAfterFlight = true;
       scheduleMount();
       return;
     }
+    state.deferredMountAfterFlight = false;
     mountComposerCapsules();
     mountGitBranchBar();
     if (typeof mountDraftTrays === 'function') mountDraftTrays();
@@ -86,7 +88,9 @@
 
   function scheduleMount() {
     if (state.disposed || state.mountTimer !== null) return;
-    const delayMs = (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) ? 320 : 250;
+    const isBusyMotion = Boolean(state.activeSendFlight)
+      || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling());
+    const delayMs = isBusyMotion ? 320 : 250;
     state.mountTimer = setTimeout(runMount, delayMs);
   }
 
@@ -566,8 +570,9 @@
       }
     }
 
-    if (hasAddedElements && state.activeSendFlight?.syncExternalFooters) {
-      state.activeSendFlight.syncExternalFooters();
+    if ((hasAddedElements || hasRemovedNodes) && state.activeSendFlight) {
+      if (hasAddedElements) state.activeSendFlight.syncExternalFooters?.();
+      state.activeSendFlight.markLayoutDirty?.();
     }
 
     if ((hasRemovedNodes || addedUserBubbles.length > 0) && state.trackedQueuedItems.length > 0) {
@@ -649,7 +654,10 @@
     }
     if (responseMarkdownRecords.length > 0) handleResponseMarkdownMutations(responseMarkdownRecords);
     if (agentResponseRecords.length > 0) handleAgentResponseMutations(agentResponseRecords);
-    if (needDialogSync) mountSettingsEnhancements();
+    if (needDialogSync) {
+      if (typeof scheduleSettingsEnhancements === 'function') scheduleSettingsEnhancements();
+      else mountSettingsEnhancements();
+    }
     if (needOrbsSync) mountThinkingOrbs();
     if (needFilePreviewSync) mountSidePanelFilePreviews();
     if (needScheduleMount) scheduleMount();
@@ -711,16 +719,55 @@
   cleanupFns.push(() => window.removeEventListener('focus', onWindowFocusGit));
 
   const SPECULAR_GLASS_SELECTOR = '.surface-composer-card, [role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), .aglg-popover, [data-testid="user-message-bubble"]';
+  let specularRafId = 0;
+  let pendingSpecularX = 0;
+  let pendingSpecularY = 0;
+  let pendingSpecularTarget = null;
+  let cachedSpecularSurf = null;
+  let cachedSpecularRect = null;
+  let cachedSpecularTs = 0;
+
+  const flushWhiteGlassSpecular = () => {
+    specularRafId = 0;
+    if (state.disposed || state.activeSendFlight) return;
+    const target = pendingSpecularTarget;
+    pendingSpecularTarget = null;
+    const surf = target?.closest?.(SPECULAR_GLASS_SELECTOR);
+    if (!surf || !surf.isConnected) return;
+    const now = performance.now();
+    if (surf !== cachedSpecularSurf || !cachedSpecularRect || (now - cachedSpecularTs) > 220) {
+      cachedSpecularSurf = surf;
+      cachedSpecularRect = surf.getBoundingClientRect();
+      cachedSpecularTs = now;
+    }
+    surf.style.setProperty('--aglg-mx', `${Math.round(pendingSpecularX - cachedSpecularRect.left)}px`);
+    surf.style.setProperty('--aglg-my', `${Math.round(pendingSpecularY - cachedSpecularRect.top)}px`);
+  };
+
   const onWhiteGlassPointerMove = e => {
-    if (state.disposed || document.documentElement.dataset.aglgColorMode !== 'white' || document.documentElement.dataset.aglgSpecular !== 'on') return;
-    const surf = e.target?.closest?.(SPECULAR_GLASS_SELECTOR);
-    if (!surf) return;
-    const rect = surf.getBoundingClientRect();
-    surf.style.setProperty('--aglg-mx', `${Math.round(e.clientX - rect.left)}px`);
-    surf.style.setProperty('--aglg-my', `${Math.round(e.clientY - rect.top)}px`);
+    if (
+      state.disposed
+      || state.activeSendFlight
+      || document.documentElement.dataset.aglgColorMode !== 'white'
+      || document.documentElement.dataset.aglgSpecular !== 'on'
+    ) {
+      return;
+    }
+    pendingSpecularX = e.clientX;
+    pendingSpecularY = e.clientY;
+    pendingSpecularTarget = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (!specularRafId && pendingSpecularTarget) {
+      specularRafId = requestAnimationFrame(flushWhiteGlassSpecular);
+    }
   };
   document.addEventListener('pointermove', onWhiteGlassPointerMove, { passive: true });
-  cleanupFns.push(() => document.removeEventListener('pointermove', onWhiteGlassPointerMove));
+  cleanupFns.push(() => {
+    document.removeEventListener('pointermove', onWhiteGlassPointerMove);
+    if (specularRafId) {
+      cancelAnimationFrame(specularRafId);
+      specularRafId = 0;
+    }
+  });
 
   window.addEventListener('pointerover', guardSidebarOverlayScrollbarEvent, { capture: true, passive: true });
   window.addEventListener('scroll', guardSidebarOverlayScrollbarEvent, { capture: true, passive: true });
@@ -750,7 +797,7 @@
         });
     }
     if (!isPluginUiActive()) return;
-    if (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) return;
+    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || state.activeSendFlight) return;
     if (isHostGeneratingNow() || state.trackedQueuedItems.length > 0) {
       scanVisibleQueueCards();
       if (state.trackedQueuedItems.length > 0) refreshTrackedQueuedItemRects();
