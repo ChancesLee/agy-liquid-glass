@@ -31,8 +31,11 @@ import {
 import {
   checkoutGitBranch,
   createGitBranch,
-  getGitBranchStatus
+  getGitBranchStatus,
+  getSmartCommitStatus,
+  startSmartCommitAndPush
 } from '../../lib/git.mjs';
+import { createUpdaterMonitor } from '../../lib/updater-progress.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, '..', '..');
@@ -42,6 +45,7 @@ migrateLegacyDataDir();
 const dataDir = defaultDataDir();
 const settingsStore = createSettingsStore(dataDir);
 const pricingCache = createPricingCache(dataDir);
+const updaterMonitor = createUpdaterMonitor();
 const appDataDir = getAppDataDir();
 const remoteSsh = isRemoteSshEnvironment();
 
@@ -50,6 +54,7 @@ const swarmClients = new Map(); // targetId -> { client, scriptId }
 const embedClients = new Map(); // targetId -> { client, scriptId }
 
 let lastRunningProjectsJson = '';
+let lastUpdateStatusKey = '';
 let polling = false;
 let stopping = false;
 let everConnectedDebugPort = false;
@@ -244,7 +249,7 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
     if (html.dataset.aglgOrigClass === undefined) {
       html.dataset.aglgOrigClass = html.className;
     }
-    if (${JSON.stringify(isWhite)}) {
+    if (${JSON.stringify(isGlass)}) {
       if (html.classList.contains('dark')) {
         html.classList.remove('dark');
         html.classList.add('light');
@@ -368,6 +373,15 @@ async function handleRpcMethod(method, params = {}) {
   if (method === 'git.createBranch') {
     return createGitBranch(appDataDir, params.conversationId || '', params.branch || '');
   }
+  if (method === 'git.smartCommit') {
+    return startSmartCommitAndPush(appDataDir, params.conversationId || '', { model: params.model || '' });
+  }
+  if (method === 'git.smartCommitStatus') {
+    return getSmartCommitStatus(appDataDir, params.conversationId || '', { jobId: params.jobId || '' });
+  }
+  if (method === 'updater.status') {
+    return updaterMonitor.getStatus();
+  }
 
   const currentSettings = settingsStore.get();
   if (method === 'telemetry.conversation') {
@@ -474,6 +488,13 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
 
 async function broadcastRunningProjects(payload) {
   const expr = `globalThis.__aglgApplyRunningProjects?.(${JSON.stringify(payload)});`;
+  for (const entry of hubClients.values()) {
+    void entry.client.send('Runtime.evaluate', { expression: expr }).catch(() => {});
+  }
+}
+
+async function broadcastUpdateStatus(payload) {
+  const expr = `globalThis.__aglgApplyUpdateStatus?.(${JSON.stringify(payload)});`;
   for (const entry of hubClients.values()) {
     void entry.client.send('Runtime.evaluate', { expression: expr }).catch(() => {});
   }
@@ -701,11 +722,26 @@ async function pollOnce() {
         lastRunningProjectsJson = runningJson;
         await broadcastRunningProjects(runningPayload);
       }
+      const updateStatus = updaterMonitor.getStatus();
+      const updateKey = JSON.stringify([
+        updateStatus.state,
+        updateStatus.version,
+        updateStatus.downloadedBytes,
+        updateStatus.totalBytes,
+        updateStatus.percent,
+        updateStatus.bytesPerSecond,
+        updateStatus.errorAt
+      ]);
+      if (updateKey !== lastUpdateStatusKey) {
+        lastUpdateStatusKey = updateKey;
+        await broadcastUpdateStatus(updateStatus);
+      }
       for (const entry of hubClients.values()) {
         void entry.client.send('Runtime.evaluate', { expression: 'globalThis.__aglgHeartbeat?.();' }, 2000).catch(() => {});
       }
     } else {
       lastRunningProjectsJson = '';
+      lastUpdateStatusKey = '';
     }
   } finally {
     polling = false;
