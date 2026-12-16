@@ -22,7 +22,7 @@
   pointer-events: none;
   line-height: 0;
   vertical-align: middle;
-  contain: layout paint style;
+  contain: style;
 }
 
 .aglg-orb-slot canvas {
@@ -531,12 +531,12 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] .overflow-y-a
   0% {
     opacity: 0;
     clip-path: inset(0 100% 0 0);
-    filter: blur(2px);
+    filter: blur(1.8px);
   }
   45% {
-    opacity: 0.72;
+    opacity: 0.78;
     clip-path: inset(0 0% 0 0);
-    filter: blur(0.6px);
+    filter: blur(0.4px);
   }
   100% {
     opacity: 1;

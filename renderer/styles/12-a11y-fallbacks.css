@@ -27,7 +27,7 @@
   [data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
   .md-code-surface,
   .aglg-pill,
-  .aglg-branch-trigger,
+  .aglg-branch-toolbar:not([data-aglg-merged="1"]) .aglg-branch-trigger,
   .aglg-popover,
   .aglg-dropdown-menu,
   .aglg-panel,
@@ -42,7 +42,9 @@
   .aglg-gallery-badge,
   .aglg-gallery-btn,
   .aglg-gallery-nav,
-  .aglg-gallery-strip {
+  .aglg-gallery-strip,
+  .aglg-heatmap-tip,
+  .aglg-att-drag-ghost {
     background: var(--studio-bg-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -78,7 +80,7 @@
   .aglg-dropdown-menu,
   .aglg-card,
   .aglg-pill,
-  .aglg-branch-trigger,
+  .aglg-branch-toolbar:not([data-aglg-merged="1"]) .aglg-branch-trigger,
   .aglg-file-menu,
   .aglg-office-preview,
   .aglg-fallback-drawer,
@@ -86,11 +88,29 @@
   .aglg-gallery-badge,
   .aglg-gallery-btn,
   .aglg-gallery-nav,
-  .aglg-gallery-strip {
+  .aglg-gallery-strip,
+  .aglg-heatmap-tip,
+  .aglg-att-drag-ghost {
     background: Canvas !important;
     color: CanvasText !important;
     border: 1px solid Highlight !important;
     box-shadow: none !important;
+  }
+
+  .aglg-heatmap-cell:not(.is-future) {
+    forced-color-adjust: none;
+    background: Canvas !important;
+    border: 1px solid CanvasText !important;
+  }
+
+  .aglg-heatmap-cell[data-level="1"],
+  .aglg-heatmap-cell[data-level="2"],
+  .aglg-heatmap-cell[data-level="3"],
+  .aglg-heatmap-cell[data-level="4"],
+  .aglg-weekly-bar.is-active {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    border-color: Highlight !important;
   }
 }
 
