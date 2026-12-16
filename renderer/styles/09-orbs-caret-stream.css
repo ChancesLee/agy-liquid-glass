@@ -445,43 +445,43 @@ html[data-aglg-color-mode="white"] .aglg-smooth-caret::before {
 
 html:not([data-aglg-glass="on"]) {
   --aglg-stream-ink: var(--foreground, #1f1e1c);
-  --aglg-stream-glow: color-mix(in oklab, var(--primary, #2563eb) 72%, #1d4ed8);
-  --aglg-stream-halo-1: color-mix(in srgb, var(--primary, #3b82f6) 36%, transparent);
-  --aglg-stream-halo-2: color-mix(in srgb, var(--primary, #60a5fa) 20%, transparent);
+  --aglg-stream-glow: #1e40af;
+  --aglg-stream-halo-1: rgb(59 130 246 / 28%);
+  --aglg-stream-halo-2: rgb(96 165 250 / 16%);
 }
 
 html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark),
 html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) {
   --aglg-stream-ink: var(--foreground, #e5e2dc);
-  --aglg-stream-glow: color-mix(in oklab, var(--primary, #7dd3fc) 56%, #dff4ff);
-  --aglg-stream-halo-1: color-mix(in srgb, var(--primary, #38bdf8) 52%, transparent);
-  --aglg-stream-halo-2: color-mix(in srgb, var(--primary, #bae6fd) 28%, transparent);
+  --aglg-stream-glow: #ffffff;
+  --aglg-stream-halo-1: rgb(216 228 248 / 50%);
+  --aglg-stream-halo-2: rgb(186 210 255 / 26%);
 }
 
-/* Warm Stone (light): vivid amber-gold core distinct from #f1efe9 ivory ink */
+/* Warm Stone (light): restrained warm champagne-ivory core */
 html[data-aglg-glass="on"] {
   --aglg-stream-ink: var(--studio-ink-body, #f1efe9);
-  --aglg-stream-glow: #ffd06b;
-  --aglg-stream-halo-1: rgb(255 184 56 / 64%);
-  --aglg-stream-halo-2: rgb(245 158 11 / 36%);
+  --aglg-stream-glow: #fff5dc;
+  --aglg-stream-halo-1: rgb(252 202 116 / 56%);
+  --aglg-stream-halo-2: rgb(245 178 86 / 32%);
 }
 
-/* Deep Charcoal (dark): crisp aurora ice-cyan distinct from Warm Stone gold */
+/* Deep Charcoal (dark): restrained moonlit amber-silver core */
 html[data-aglg-glass="on"][data-aglg-color-mode="dark"],
 html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]).dark,
 html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) body:is(.dark, .theme-dark) {
   --aglg-stream-ink: var(--studio-ink-body, #e5e2dc);
-  --aglg-stream-glow: #8ce0ff;
-  --aglg-stream-halo-1: rgb(56 189 248 / 56%);
-  --aglg-stream-halo-2: rgb(125 211 252 / 30%);
+  --aglg-stream-glow: #fff4df;
+  --aglg-stream-halo-1: rgb(238 198 138 / 50%);
+  --aglg-stream-halo-2: rgb(255 236 200 / 28%);
 }
 
-/* Crystal Glass (white): high-contrast prism cobalt on white ice */
+/* Crystal Glass (white): restrained sapphire cobalt core */
 html[data-aglg-glass="on"][data-aglg-color-mode="white"] {
   --aglg-stream-ink: var(--studio-ink-body, #111827);
-  --aglg-stream-glow: #2563eb;
-  --aglg-stream-halo-1: rgb(59 130 246 / 44%);
-  --aglg-stream-halo-2: rgb(96 165 250 / 26%);
+  --aglg-stream-glow: #1d4ed8;
+  --aglg-stream-halo-1: rgb(59 130 246 / 36%);
+  --aglg-stream-halo-2: rgb(96 165 250 / 22%);
 }
 
 /* Smooth Streaming Scroll Stabilization & 4 Selectable Streaming Paradigms */
@@ -582,12 +582,12 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   0% {
     opacity: 0;
     color: var(--aglg-stream-glow);
-    text-shadow: 0 0 13px var(--aglg-stream-halo-1), 0 0 4px var(--aglg-stream-halo-2);
+    text-shadow: 0 0 11px var(--aglg-stream-halo-1), 0 0 4px var(--aglg-stream-halo-2);
   }
-  38% {
+  30% {
     opacity: 1;
     color: var(--aglg-stream-glow);
-    text-shadow: 0 0 10px var(--aglg-stream-halo-1), 0 0 3px var(--aglg-stream-halo-2);
+    text-shadow: 0 0 9px var(--aglg-stream-halo-1), 0 0 3px var(--aglg-stream-halo-2);
   }
   100% {
     opacity: 1;
@@ -599,11 +599,11 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 @keyframes aglg-stream-liquid-preserve {
   0% {
     opacity: 0;
-    text-shadow: 0 0 12px var(--aglg-stream-halo-1), 0 0 4px var(--aglg-stream-halo-2);
+    text-shadow: 0 0 10px var(--aglg-stream-halo-1), 0 0 3px var(--aglg-stream-halo-2);
   }
-  38% {
+  32% {
     opacity: 1;
-    text-shadow: 0 0 9px var(--aglg-stream-halo-1);
+    text-shadow: 0 0 8px var(--aglg-stream-halo-1);
   }
   100% {
     opacity: 1;
@@ -615,11 +615,11 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   0% {
     opacity: 0;
     transform: translate3d(0, 4px, 0);
-    box-shadow: 0 0 18px var(--aglg-stream-halo-2);
+    box-shadow: 0 0 12px var(--aglg-stream-halo-2);
   }
-  42% {
+  32% {
     opacity: 1;
-    box-shadow: 0 0 10px var(--aglg-stream-halo-2);
+    box-shadow: 0 0 6px var(--aglg-stream-halo-2);
   }
   100% {
     opacity: 1;
@@ -643,13 +643,13 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   /* 1. Liquid Glow (default) */
   html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-liquid !important;
-    animation-duration: calc(860ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(620ms / var(--aglg-stream-speed, 1)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
   html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
     animation-name: aglg-stream-liquid-preserve !important;
-    animation-duration: calc(820ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(620ms / var(--aglg-stream-speed, 1)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
