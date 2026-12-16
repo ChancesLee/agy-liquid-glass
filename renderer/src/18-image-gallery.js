@@ -142,8 +142,12 @@
 
   function closeImageGallery(immediate = false) {
     const g = state.activeGallery;
-    if (!g) return;
+    if (!g) {
+      delete document.documentElement.dataset.aglgGalleryOpen;
+      return;
+    }
     state.activeGallery = null;
+    delete document.documentElement.dataset.aglgGalleryOpen;
     g.cleanup?.();
     const restoreEl = g.returnFocusEl;
     dismissAnimatedEl(g.el, {
@@ -171,9 +175,11 @@
     let swipeAccum = 0;
     let swipeOffset = 0;
     let swipeResetTimer = null;
-    let inertiaLockedUntil = 0;
-    let inertiaTriggerAt = 0;
-    let inertiaQuietTimer = null;
+    let gestureLocked = false;
+    let gestureLockAt = 0;
+    let gestureQuietTimer = null;
+    let lastWheelAbsX = 0;
+    let lastWheelSign = 0;
     let dragging = false;
     let didDrag = false;
     let dragStartX = 0;
@@ -508,72 +514,113 @@
       applyTransform();
     };
 
-    const unlockInertia = () => {
-      inertiaLockedUntil = 0;
-      clearTimeout(inertiaQuietTimer);
-      inertiaQuietTimer = null;
+    const unlockGesture = () => {
+      gestureLocked = false;
+      lastWheelAbsX = 0;
+      lastWheelSign = 0;
+      clearTimeout(gestureQuietTimer);
+      gestureQuietTimer = null;
+    };
+
+    const scheduleGestureQuietUnlock = () => {
+      clearTimeout(gestureQuietTimer);
+      gestureQuietTimer = setTimeout(unlockGesture, 170);
+    };
+
+    const lockGestureUntilQuiet = (now, absX, sign) => {
+      gestureLocked = true;
+      gestureLockAt = now;
+      lastWheelAbsX = absX;
+      lastWheelSign = sign;
+      scheduleGestureQuietUnlock();
     };
 
     const onWheel = ev => {
+      ev.preventDefault();
+      ev.stopPropagation();
+
       if (ev.ctrlKey) {
-        ev.preventDefault();
         const factor = Math.exp(-ev.deltaY * 0.008);
         setZoom(scale * factor);
         return;
       }
       if (scale > 1.01) {
-        ev.preventDefault();
         panX -= ev.deltaX;
         panY -= ev.deltaY;
         clampPan();
         applyTransform();
         return;
       }
+
       const absX = Math.abs(ev.deltaX);
       const absY = Math.abs(ev.deltaY);
-      if (absX > absY * 1.15 && absX > 1) {
-        ev.preventDefault();
-        const now = performance.now();
-        if (now < inertiaLockedUntil) {
-          clearTimeout(inertiaQuietTimer);
-          inertiaQuietTimer = setTimeout(unlockInertia, 260);
-          if (absX <= 3 && (now - inertiaTriggerAt) >= 180) {
-            unlockInertia();
-          }
+      const signX = Math.sign(ev.deltaX);
+      const now = performance.now();
+
+      if (gestureLocked) {
+        if (absX > 0.5) scheduleGestureQuietUnlock();
+        const accelReengage = (now - gestureLockAt) >= 240 && (
+          absX > Math.max(10, lastWheelAbsX * 1.9)
+          || (signX !== 0 && lastWheelSign !== 0 && signX !== lastWheelSign && absX >= 10)
+        );
+        if (!accelReengage) {
+          lastWheelAbsX = absX;
           return;
         }
+        unlockGesture();
+      }
 
-        swipeAccum += ev.deltaX;
-        let offset = -swipeAccum * 0.45;
-        if ((index === 0 && offset > 0) || (index === items.length - 1 && offset < 0)) {
-          offset *= 0.22;
-        }
-        swipeOffset = offset;
-        applyTransform();
+      if (absX < 2.5 || absX <= absY * 1.25) return;
 
+      if (swipeAccum !== 0 && signX !== 0 && signX !== Math.sign(swipeAccum)) {
+        swipeAccum = 0;
+      }
+      swipeAccum += ev.deltaX;
+
+      const atStartBoundary = index === 0 && swipeAccum < 0;
+      const atEndBoundary = index === items.length - 1 && swipeAccum > 0;
+      if (atStartBoundary || atEndBoundary) {
         clearTimeout(swipeResetTimer);
+        if (Math.abs(swipeAccum) >= 90) {
+          swipeAccum = 0;
+          swipeOffset = 0;
+          lockGestureUntilQuiet(now, absX, signX);
+          applyTransform({ animateSnap: true });
+          return;
+        }
+        const raw = -swipeAccum * 0.16;
+        swipeOffset = Math.sign(raw) * 24 * Math.tanh(Math.abs(raw) / 24);
+        applyTransform();
         swipeResetTimer = setTimeout(() => {
           swipeAccum = 0;
           swipeOffset = 0;
           if (overlayEl.isConnected) applyTransform({ animateSnap: true });
-        }, 110);
+        }, 150);
+        return;
+      }
 
-        if (Math.abs(swipeAccum) >= 68) {
-          const step = swipeAccum > 0 ? 1 : -1;
-          const target = index + step;
-          clearTimeout(swipeResetTimer);
-          swipeResetTimer = null;
-          swipeAccum = 0;
-          swipeOffset = 0;
-          inertiaTriggerAt = now;
-          inertiaLockedUntil = now + 650;
-          clearTimeout(inertiaQuietTimer);
-          inertiaQuietTimer = setTimeout(unlockInertia, 260);
-          if (target >= 0 && target < items.length) {
-            goTo(target, step);
-          } else {
-            applyTransform({ animateSnap: true });
-          }
+      swipeOffset = Math.max(-96, Math.min(96, -swipeAccum * 0.45));
+      applyTransform();
+
+      clearTimeout(swipeResetTimer);
+      swipeResetTimer = setTimeout(() => {
+        swipeAccum = 0;
+        swipeOffset = 0;
+        if (overlayEl.isConnected) applyTransform({ animateSnap: true });
+      }, 150);
+
+      if (Math.abs(swipeAccum) >= 72) {
+        const step = swipeAccum > 0 ? 1 : -1;
+        const target = index + step;
+        clearTimeout(swipeResetTimer);
+        swipeResetTimer = null;
+        swipeAccum = 0;
+        swipeOffset = 0;
+        lockGestureUntilQuiet(now, absX, signX);
+        if (target >= 0 && target < items.length) {
+          goTo(target, step);
+        } else {
+          applyTransform({ animateSnap: true });
         }
       }
     };
@@ -591,8 +638,11 @@
       window.removeEventListener('pointercancel', onPointerUp);
       overlayEl.removeEventListener('wheel', onWheel);
       clearTimeout(swipeResetTimer);
-      clearTimeout(inertiaQuietTimer);
+      clearTimeout(gestureQuietTimer);
       clearTimeout(copyTimer);
+      if (!state.activeGallery) {
+        delete document.documentElement.dataset.aglgGalleryOpen;
+      }
     };
 
     state.activeGallery = {
@@ -607,6 +657,7 @@
     };
 
     renderSlide(0);
+    document.documentElement.dataset.aglgGalleryOpen = '1';
     document.body.append(overlayEl);
     requestAnimationFrame(() => {
       if (overlayEl.isConnected) overlayEl.focus({ preventScroll: true });
