@@ -1198,15 +1198,100 @@
     return findProjectMapInfo(state.runningProjects, label);
   }
 
+  function getActiveVisibleConversationIds() {
+    const ids = new Set();
+    if (document.hidden) return ids;
+    const addUuid = raw => {
+      if (typeof raw !== 'string') return;
+      const m = raw.match(UUID_RE);
+      if (m?.[0]) ids.add(m[0]);
+    };
+    for (const elNode of document.querySelectorAll('[data-aglg-root="composer"], [data-aglg-root="branch-bar"]')) {
+      addUuid(elNode.dataset?.convId);
+    }
+    addUuid(`${location.pathname}${location.search}${location.hash}`);
+    for (const scopeEl of document.querySelectorAll('[data-main-content-body="true"] [data-conversation-id]')) {
+      addUuid(scopeEl.getAttribute?.('data-conversation-id'));
+    }
+    return ids;
+  }
+
+  function markActiveConversationsViewed() {
+    if (document.hidden || !state.locallyViewedConvMs) return;
+    const now = Date.now();
+    for (const cid of getActiveVisibleConversationIds()) {
+      setBoundedMapEntry(state.locallyViewedConvMs, cid, now, 64);
+    }
+  }
+
+  function getActiveConversationTitles(activeIds) {
+    const titles = new Set();
+    for (const cid of activeIds) {
+      const title = String(state.convCache?.get(cid)?.title || '').trim().toLowerCase();
+      if (title) titles.add(title);
+    }
+    return titles;
+  }
+
   function findUnreadProjectInfo(label) {
-    const source = state.hasHostUnreadProjects ? state.unreadProjects : state.localUnreadProjects;
-    return findProjectMapInfo(source, label);
+    markActiveConversationsViewed();
+    if (!state.hasHostUnreadProjects) {
+      return findProjectMapInfo(state.localUnreadProjects, label);
+    }
+    const raw = findProjectMapInfo(state.unreadProjects, label);
+    if (!raw || raw.count <= 0) return null;
+
+    const activeIds = getActiveVisibleConversationIds();
+    if (Array.isArray(raw.items)) {
+      const remaining = raw.items.filter(entry => {
+        if (!entry?.id) return false;
+        if (activeIds.has(entry.id)) return false;
+        const viewedAt = state.locallyViewedConvMs.get(entry.id) || 0;
+        if (viewedAt > 0 && viewedAt >= ((Number(entry.modifiedMs) || 0) - 500)) return false;
+        return true;
+      });
+      return remaining.length > 0 ? { ...raw, count: remaining.length } : null;
+    }
+
+    if (Array.isArray(raw.ids)) {
+      const remaining = raw.ids.filter(id => id && !activeIds.has(id) && !state.locallyViewedConvMs.has(id));
+      return remaining.length > 0 ? { ...raw, count: remaining.length } : null;
+    }
+
+    if (activeIds.size > 0) {
+      let matchedActive = 0;
+      const activeTitles = getActiveConversationTitles(activeIds);
+      if (Array.isArray(raw.titles) && raw.titles.length > 0 && activeTitles.size > 0) {
+        for (const t of raw.titles) {
+          if (activeTitles.has(String(t || '').trim().toLowerCase())) {
+            matchedActive += 1;
+          }
+        }
+      }
+      if (matchedActive === 0 && raw.count === 1 && label) {
+        const lowerLabel = label.toLowerCase();
+        for (const cid of activeIds) {
+          const repoName = state.gitBranchCache?.get(cid)?.repoName;
+          if (typeof repoName === 'string' && repoName.toLowerCase() === lowerLabel) {
+            matchedActive = 1;
+            break;
+          }
+        }
+      }
+      if (matchedActive > 0) {
+        const effectiveCount = raw.count - matchedActive;
+        return effectiveCount > 0 ? { ...raw, count: effectiveCount } : null;
+      }
+    }
+
+    return raw;
   }
 
   globalThis.__aglgApplyRunningProjects = payload => {
     if (state.disposed) return;
     state.runningProjectsRpcUnsupported = false;
     state.receivedRunningProjectsPush = true;
+    markActiveConversationsViewed();
     const prevRunning = state.runningProjects || {};
     const nextRunning = payload && typeof payload.projects === 'object' && payload.projects !== null
       ? payload.projects
@@ -1226,6 +1311,8 @@
       }
     } else if (runningChanged) {
       // Fallback for an un-restarted older sidecar: track running->finished transitions on collapsed folders
+      const activeIds = getActiveVisibleConversationIds();
+      const activeTitles = activeIds.size > 0 ? getActiveConversationTitles(activeIds) : new Set();
       for (const [label, prevInfo] of Object.entries(prevRunning)) {
         const prevCount = Number(prevInfo?.count) || 0;
         if (prevCount <= 0) continue;
@@ -1236,9 +1323,36 @@
         const collapsedHeader = Array.from(document.querySelectorAll('button[data-testid="project-header"]'))
           .find(b => !b.closest('.aglg-shell') && ((b.getAttribute('data-project-label') || b.querySelector('[data-testid="project-header-name"]')?.textContent || '').trim().toLowerCase() === label.toLowerCase()));
         if (collapsedHeader && collapsedHeader.getAttribute('aria-expanded') === 'false') {
-          const prevLocal = Number(findProjectMapInfo(state.localUnreadProjects, label)?.count) || 0;
-          state.localUnreadProjects[label] = { count: Math.max(prevLocal, delta) };
-          unreadChanged = true;
+          let activeMatches = 0;
+          if (activeIds.size > 0) {
+            if (Array.isArray(prevInfo?.ids)) {
+              for (const id of prevInfo.ids) {
+                if (activeIds.has(id)) activeMatches += 1;
+              }
+            } else {
+              if (Array.isArray(prevInfo?.titles) && activeTitles.size > 0) {
+                for (const t of prevInfo.titles) {
+                  if (activeTitles.has(String(t || '').trim().toLowerCase())) activeMatches += 1;
+                }
+              }
+              if (activeMatches === 0 && label) {
+                const lowerLabel = label.toLowerCase();
+                for (const cid of activeIds) {
+                  const repoName = state.gitBranchCache?.get(cid)?.repoName;
+                  if (typeof repoName === 'string' && repoName.toLowerCase() === lowerLabel) {
+                    activeMatches += 1;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          const effectiveDelta = delta - activeMatches;
+          if (effectiveDelta > 0) {
+            const prevLocal = Number(findProjectMapInfo(state.localUnreadProjects, label)?.count) || 0;
+            state.localUnreadProjects[label] = { count: Math.max(prevLocal, effectiveDelta) };
+            unreadChanged = true;
+          }
         }
       }
     }
@@ -1473,6 +1587,7 @@
     }
 
     // Collapsed project folder Unread/Completed Dots
+    markActiveConversationsViewed();
     syncExpandedProjectUnreadFromDom();
     for (const slot of document.querySelectorAll('[data-aglg-root="unread-project"]')) {
       const container = slot.closest('[data-testid="project-header-container"]');

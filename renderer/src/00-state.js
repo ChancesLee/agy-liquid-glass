@@ -307,6 +307,7 @@
     unreadProjectsJson: '{}',
     hasHostUnreadProjects: false,
     localUnreadProjects: {},
+    locallyViewedConvMs: new Map(),
     lastRunningProjectsFetchMs: 0,
     receivedRunningProjectsPush: false,
     runningProjectsRpcUnsupported: false,

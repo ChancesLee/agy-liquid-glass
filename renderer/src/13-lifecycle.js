@@ -122,6 +122,7 @@
       state.trackedQueuedItems = [];
       state.lastInteractedQueueCard = null;
       void refreshActiveGitBranch(true);
+      if (typeof mountThinkingOrbs === 'function') mountThinkingOrbs();
     }
     const mainBody = document.querySelector('[data-main-content-body="true"]');
     const stepCount = mainBody
@@ -826,6 +827,7 @@
       state.lastHeartbeatTs = Date.now();
       state.missedHeartbeats = 0;
       void refreshActiveGitBranch(false);
+      if (typeof mountThinkingOrbs === 'function') mountThinkingOrbs();
     }
   };
   document.addEventListener('visibilitychange', onVisibilityHeartbeat);
