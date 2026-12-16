@@ -148,6 +148,12 @@
       attDragSuppressClickUntil = performance.now() + 280;
       if (commit && drag.targetSlot !== drag.fromSlot) {
         commitAttachmentReorder(drag.container, drag.fromSlot, drag.targetSlot);
+        requestAnimationFrame(() => {
+          if (!state.disposed) mountAttachmentRefBadges();
+        });
+        setTimeout(() => {
+          if (!state.disposed) mountAttachmentRefBadges();
+        }, 120);
       }
     }
   }
@@ -179,7 +185,7 @@
     ghost.setAttribute('data-aglg-root', 'att-drag-ghost');
     ghost.removeAttribute('data-tooltip-id');
     ghost.removeAttribute('data-aglg-att-dragging');
-    for (const rem of ghost.querySelectorAll('[data-testid="input-attachment-remove"]')) {
+    for (const rem of ghost.querySelectorAll('[data-testid="input-attachment-remove"], [data-aglg-root="att-ref-btn"]')) {
       rem.remove();
     }
     ghost.style.left = `${Math.round(rect.left)}px`;
@@ -193,6 +199,7 @@
   const onAttDragStart = e => {
     if (!isPluginUiActive()) return;
     const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (targetEl?.closest?.('[data-aglg-root="att-ref-btn"]')) return;
     const attEl = targetEl?.closest?.('.surface-composer-card [data-testid="input-attachment"]');
     if (!attEl) return;
     const container = attEl.parentElement;
@@ -209,7 +216,7 @@
     if (!isPluginUiActive() || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
     if (!targetEl || targetEl.closest?.('[data-aglg-root]')) return;
-    if (targetEl.closest?.('[data-testid="input-attachment-remove"]')) return;
+    if (targetEl.closest?.('[data-testid="input-attachment-remove"], [data-aglg-root="att-ref-btn"]')) return;
 
     const attEl = targetEl.closest?.('.surface-composer-card [data-testid="input-attachment"]');
     if (!attEl) return;
@@ -305,3 +312,167 @@
   document.addEventListener('keydown', onAttKeyDown, true);
   cleanupFns.push(() => document.removeEventListener('keydown', onAttKeyDown, true));
   cleanupFns.push(() => cleanupAttachmentDrag({ commit: false }));
+
+  // ---------------------------------------------------------------------------
+  // Click-to-Insert "如图 N 所示" Badge on Composer Image Attachments
+  // ---------------------------------------------------------------------------
+  const composerLastCaretRanges = new WeakMap();
+  const COMPOSER_EDITABLE_IN_CARD_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], [contenteditable="true"], textarea';
+
+  function saveCaretRangeForEditable(editable) {
+    if (!editable || !editable.isConnected || !editable.isContentEditable) return;
+    const sel = window.getSelection?.();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (!editable.contains(range.startContainer) || !editable.contains(range.endContainer)) return;
+    composerLastCaretRanges.set(editable, range.cloneRange());
+  }
+
+  const onTrackComposerCaret = () => {
+    if (state.disposed) return;
+    const active = document.activeElement;
+    if (!active || !active.closest?.('.surface-composer-card')) return;
+    if (active.isContentEditable) {
+      saveCaretRangeForEditable(active);
+    }
+  };
+  document.addEventListener('selectionchange', onTrackComposerCaret);
+  document.addEventListener('keyup', onTrackComposerCaret, true);
+  document.addEventListener('mouseup', onTrackComposerCaret, true);
+  document.addEventListener('input', onTrackComposerCaret, true);
+  cleanupFns.push(() => {
+    document.removeEventListener('selectionchange', onTrackComposerCaret);
+    document.removeEventListener('keyup', onTrackComposerCaret, true);
+    document.removeEventListener('mouseup', onTrackComposerCaret, true);
+    document.removeEventListener('input', onTrackComposerCaret, true);
+  });
+
+  function isRangeInside(range, root) {
+    if (!range || !root) return false;
+    try {
+      return Boolean(
+        range.startContainer?.isConnected
+        && range.endContainer?.isConnected
+        && root.contains(range.startContainer)
+        && root.contains(range.endContainer)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function insertAttachmentRefAtCaret(card, index) {
+    const editable = card?.querySelector?.(COMPOSER_EDITABLE_IN_CARD_SELECTOR);
+    if (!editable || !editable.isConnected) return false;
+
+    const refText = `如图 ${index} 所示`;
+
+    if (editable.tagName === 'TEXTAREA' || editable.tagName === 'INPUT') {
+      return insertTextInEditable(editable, refText);
+    }
+
+    const sel = window.getSelection?.();
+    const curHasLiveRange = Boolean(
+      document.activeElement === editable
+      && sel
+      && sel.rangeCount > 0
+      && isRangeInside(sel.getRangeAt(0), editable)
+    );
+    const savedRange = composerLastCaretRanges.get(editable);
+
+    if (!curHasLiveRange) {
+      editable.focus({ preventScroll: true });
+      if (sel) {
+        sel.removeAllRanges();
+        if (isRangeInside(savedRange, editable)) {
+          try {
+            sel.addRange(savedRange.cloneRange());
+          } catch {}
+        }
+        if (sel.rangeCount === 0 || !isRangeInside(sel.getRangeAt(0), editable)) {
+          const endRange = document.createRange();
+          endRange.selectNodeContents(editable);
+          endRange.collapse(false);
+          sel.addRange(endRange);
+        }
+      }
+    }
+
+    const inserted = insertTextInEditable(editable, refText);
+    if (inserted) {
+      requestAnimationFrame(() => {
+        if (state.disposed) return;
+        saveCaretRangeForEditable(editable);
+        if (typeof scheduleSmoothCaret === 'function' && typeof caretEntries !== 'undefined' && caretEntries.has(editable)) {
+          scheduleSmoothCaret(editable);
+        }
+      });
+    }
+    return inserted;
+  }
+
+  function isImageAttachmentNode(attEl) {
+    if (!attEl?.isConnected) return false;
+    const img = attEl.querySelector('img');
+    if (!img) return false;
+    return img.dataset?.testid !== 'user-message-video-preview';
+  }
+
+  function mountAttachmentRefBadges() {
+    if (!isPluginUiActive()) {
+      for (const btn of document.querySelectorAll('[data-aglg-root="att-ref-btn"]')) btn.remove();
+      return;
+    }
+
+    for (const btn of document.querySelectorAll('[data-aglg-root="att-ref-btn"]')) {
+      const attEl = btn.closest('[data-testid="input-attachment"]');
+      if (!attEl || !attEl.closest('.surface-composer-card') || !isImageAttachmentNode(attEl)) {
+        btn.remove();
+      }
+    }
+
+    for (const card of document.querySelectorAll('.surface-composer-card')) {
+      const imgAtts = [];
+      for (const attEl of card.querySelectorAll('[data-testid="input-attachment"]')) {
+        if (isImageAttachmentNode(attEl)) imgAtts.push(attEl);
+      }
+
+      imgAtts.forEach((attEl, idx) => {
+        const num = idx + 1;
+        const label = String(num);
+        const tip = `点击在光标处插入「如图 ${num} 所示」`;
+        let btn = attEl.querySelector(':scope > [data-aglg-root="att-ref-btn"]');
+        if (!btn) {
+          btn = el('button', {
+            type: 'button',
+            className: 'aglg-att-ref-btn no-focus-ring',
+            'data-aglg-root': 'att-ref-btn',
+            'data-att-index': String(num),
+            title: tip,
+            'aria-label': tip,
+            onPointerdown: ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+            },
+            onMousedown: ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+            },
+            onClick: ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              const curCard = btn.closest('.surface-composer-card') || card;
+              const curIdx = Number(btn.dataset.attIndex) || num;
+              insertAttachmentRefAtCaret(curCard, curIdx);
+            }
+          }, label);
+          attEl.append(btn);
+        } else {
+          if (btn.dataset.attIndex !== String(num)) btn.dataset.attIndex = String(num);
+          if (btn.textContent !== label) btn.textContent = label;
+          if (btn.title !== tip) btn.title = tip;
+          if (btn.getAttribute('aria-label') !== tip) btn.setAttribute('aria-label', tip);
+        }
+      });
+    }
+  }

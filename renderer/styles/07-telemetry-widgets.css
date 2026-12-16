@@ -1610,7 +1610,7 @@ html[data-aglg-color-mode="white"] .aglg-gallery-img {
   -webkit-user-drag: none;
 }
 
-.surface-composer-card :has(> [data-testid="input-attachment"] ~ [data-testid="input-attachment"]) > [data-testid="input-attachment"] [data-testid="input-attachment-remove"] {
+.surface-composer-card :has(> [data-testid="input-attachment"] ~ [data-testid="input-attachment"]) > [data-testid="input-attachment"] :is([data-testid="input-attachment-remove"], [data-aglg-root="att-ref-btn"]) {
   cursor: pointer;
 }
 
@@ -1647,6 +1647,101 @@ html[data-aglg-att-reordering="1"],
 html[data-aglg-att-reordering="1"] * {
   cursor: grabbing !important;
   user-select: none !important;
+}
+
+/* Enlarge Composer Image Attachment Thumbnails for Easier Preview vs. Badge Click */
+.surface-composer-card :has(> [data-testid="input-attachment"] img:not([data-testid="user-message-video-preview"])) {
+  gap: 10px !important;
+  padding: 8px 10px !important;
+}
+
+.surface-composer-card [data-testid="input-attachment"]:has(img:not([data-testid="user-message-video-preview"])) {
+  border-radius: 9px !important;
+}
+
+.surface-composer-card [data-testid="input-attachment"]:has(img:not([data-testid="user-message-video-preview"])) > [data-testid="input-attachment-open"] {
+  display: block !important;
+  width: 52px !important;
+  height: 52px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  overflow: hidden !important;
+}
+
+.surface-composer-card [data-testid="input-attachment"] img:not([data-testid="user-message-video-preview"]) {
+  display: block !important;
+  width: 52px !important;
+  height: 52px !important;
+  object-fit: cover !important;
+  border-radius: 8px !important;
+}
+
+/* Composer Image Attachment Click-to-Insert Reference Badge */
+.surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn {
+  position: absolute;
+  left: -4px;
+  bottom: -4px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4.5px;
+  margin: 0;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 999px;
+  background: rgb(28 25 22 / 82%);
+  backdrop-filter: blur(6px) saturate(140%);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
+  color: #FCFBF8;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    border-color var(--motion-short) var(--motion-ease),
+    transform var(--motion-press) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease);
+}
+
+.surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:hover,
+.surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:focus-visible {
+  background: rgb(16 14 12 / 94%);
+  border-color: rgb(255 255 255 / 46%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 34%);
+  transform: scale(1.08);
+  outline: none;
+}
+
+.surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:active {
+  transform: scale(0.92);
+}
+
+html[data-aglg-color-mode="white"] .surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn,
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]):not(.dark) body:not(.dark):not(.theme-dark) .surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn {
+  background: rgb(255 255 255 / 92%);
+  border-color: rgb(15 23 42 / 22%);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 14%);
+  color: #0F172A;
+}
+
+html[data-aglg-color-mode="white"] .surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:hover,
+html[data-aglg-color-mode="white"] .surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:focus-visible,
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]):not(.dark) body:not(.dark):not(.theme-dark) .surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:hover,
+html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]):not(.dark) body:not(.dark):not(.theme-dark) .surface-composer-card [data-testid="input-attachment"] > .aglg-att-ref-btn:focus-visible {
+  background: #FFFFFF;
+  border-color: rgb(15 23 42 / 36%);
+  box-shadow: 0 2px 6px rgb(15 23 42 / 20%);
 }
 
 /* Native Auto-Updater Download Progress Overlay */

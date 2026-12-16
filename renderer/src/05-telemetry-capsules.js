@@ -430,28 +430,179 @@
     }
   }
 
-  function setComposerInputText(inputEl, text) {
+  function findLexicalCommand(ed, typeName) {
+    if (!ed?._commands) return null;
+    for (const cmd of ed._commands.keys()) {
+      if (cmd?.type === typeName || String(cmd) === typeName) return cmd;
+    }
+    return null;
+  }
+
+  function insertTextInEditable(inputEl, text) {
     if (!inputEl) return false;
+    const str = String(text ?? '');
     if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT') {
+      inputEl.focus({ preventScroll: true });
+      try {
+        if (typeof inputEl.setRangeText === 'function') {
+          const start = inputEl.selectionStart ?? inputEl.value.length;
+          const end = inputEl.selectionEnd ?? start;
+          inputEl.setRangeText(str, start, end, 'end');
+          inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        }
+      } catch {}
       const proto = inputEl.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      if (setter) setter.call(inputEl, text);
-      else inputEl.value = text;
+      if (setter) setter.call(inputEl, `${inputEl.value || ''}${str}`);
+      else inputEl.value = `${inputEl.value || ''}${str}`;
       inputEl.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }
     if (inputEl.isContentEditable) {
       inputEl.focus({ preventScroll: true });
+      const ed = inputEl.__lexicalEditor;
+      if (ed && typeof ed.dispatchCommand === 'function') {
+        const ctiCmd = findLexicalCommand(ed, 'CONTROLLED_TEXT_INSERTION_COMMAND');
+        if (ctiCmd && ed.dispatchCommand(ctiCmd, str)) {
+          return true;
+        }
+      }
       try {
-        document.execCommand('selectAll', false, null);
-        const inserted = document.execCommand('insertText', false, text);
-        if (inserted) return true;
+        if (document.execCommand('insertText', false, str)) return true;
       } catch {}
-      inputEl.textContent = text;
-      inputEl.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      inputEl.dispatchEvent(new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: str
+      }));
       return true;
     }
     return false;
+  }
+
+  function clearEditableInput(inputEl) {
+    if (!inputEl) return false;
+    if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT') {
+      const proto = inputEl.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(inputEl, '');
+      else inputEl.value = '';
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    if (inputEl.isContentEditable) {
+      inputEl.focus({ preventScroll: true });
+      const ed = inputEl.__lexicalEditor;
+      if (ed && typeof ed.dispatchCommand === 'function') {
+        const clearCmd = findLexicalCommand(ed, 'CLEAR_EDITOR_COMMAND');
+        if (clearCmd) {
+          ed.dispatchCommand(clearCmd, undefined);
+          return true;
+        }
+      }
+      try {
+        document.execCommand('selectAll', false, null);
+        if (document.execCommand('delete', false, null)) return true;
+      } catch {}
+      return false;
+    }
+    return false;
+  }
+
+  function setComposerInputText(inputEl, text) {
+    clearEditableInput(inputEl);
+    return insertTextInEditable(inputEl, text);
+  }
+
+  function hasCompactSlashPill(inputEl) {
+    if (!inputEl) return false;
+    const ed = inputEl.__lexicalEditor;
+    if (ed && typeof ed.getEditorState === 'function') {
+      try {
+        const json = ed.getEditorState().toJSON();
+        const walk = node => {
+          if (!node || typeof node !== 'object') return false;
+          if (node.type === 'contextScopeItemMention' || node.type === 'beautifulMention') {
+            const val = String(node.value || '').toLowerCase();
+            const rawData = String(node.data?.data || '').toLowerCase();
+            if (val === 'compact' || rawData.includes('"compact"')) return true;
+          }
+          if (Array.isArray(node.children)) {
+            for (const ch of node.children) {
+              if (walk(ch)) return true;
+            }
+          }
+          return false;
+        };
+        if (walk(json?.root)) return true;
+      } catch {}
+    }
+    for (const m of inputEl.querySelectorAll?.('[data-beautiful-mention], [data-lexical-beautiful-mention]') || []) {
+      const t = (m.textContent || '').trim().toLowerCase();
+      if (t === '/compact' || t === 'compact') return true;
+    }
+    return false;
+  }
+
+  function findCompactSlashOption() {
+    const opts = document.querySelectorAll('[id^="typeahead-item-"], [role="listbox"] [role="option"]');
+    for (const opt of opts) {
+      if (opt.closest?.('[data-aglg-root]')) continue;
+      const r = opt.getBoundingClientRect?.();
+      if (!r || r.width <= 0 || r.height <= 0) continue;
+      const cur = (opt.textContent || '').replace(/\s+/g, ' ').trim();
+      const orig = getI18nOriginalText(opt).replace(/\s+/g, ' ').trim();
+      if (
+        /^\s*\/?compact\b/i.test(cur)
+        || /^\s*\/?compact\b/i.test(orig)
+        || /Compact the conversation/i.test(cur)
+        || /Compact the conversation/i.test(orig)
+      ) {
+        return opt;
+      }
+    }
+    return null;
+  }
+
+  function selectCompactSlashOption(optEl, inputEl) {
+    if (!optEl) return false;
+    if (typeof getReactFiber === 'function') {
+      const targets = [optEl, ...Array.from(optEl.children || [])];
+      for (const elNode of targets) {
+        const fiber = getReactFiber(elNode);
+        for (let f = fiber, d = 0; f && d < 6; f = f.return, d++) {
+          const selectAndClose = f.memoizedProps?.selectAndClose;
+          if (typeof selectAndClose === 'function') {
+            selectAndClose();
+            return true;
+          }
+        }
+      }
+    }
+    const clickTarget = optEl.querySelector('button, [role="button"]') || optEl.firstElementChild || optEl;
+    clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    if (!hasCompactSlashPill(inputEl)) {
+      dispatchEnterOnInput(inputEl);
+    }
+    return true;
+  }
+
+  function waitNextFrame() {
+    return new Promise(resolve => requestAnimationFrame(() => resolve()));
+  }
+
+  async function waitUntilCondition(predicate, timeoutMs = 900, stepMs = 45) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      if (state.disposed) return null;
+      const res = predicate();
+      if (res) return res;
+      await new Promise(resolve => setTimeout(resolve, stepMs));
+    }
+    return predicate() || null;
   }
 
   function dispatchEnterOnInput(inputEl) {
@@ -502,32 +653,53 @@
         return;
       }
       const currentText = readEditableText(input).trim();
-      if (currentText && currentText !== '/compact') {
+      if (currentText && currentText !== '/compact' && !hasCompactSlashPill(input)) {
         showToast('输入框有未发送内容，请先清空后再一键压缩', true);
         return;
       }
-      if (!setComposerInputText(input, '/compact')) {
-        showToast('无法写入 /compact 指令', true);
+
+      if (!hasCompactSlashPill(input)) {
+        if (!clearEditableInput(input)) {
+          showToast('无法清空当前输入框', true);
+          return;
+        }
+        await waitNextFrame();
+        if (state.disposed) return;
+        if (!insertTextInEditable(input, '/compact')) {
+          showToast('无法写入 /compact 指令', true);
+          return;
+        }
+        const optEl = await waitUntilCondition(() => hasCompactSlashPill(input) || findCompactSlashOption(), 900, 40);
+        if (state.disposed) return;
+        if (optEl && optEl !== true) {
+          selectCompactSlashOption(optEl, input);
+        }
+        await waitUntilCondition(() => hasCompactSlashPill(input), 600, 40);
+        if (state.disposed) return;
+      }
+
+      if (!hasCompactSlashPill(input)) {
+        clearEditableInput(input);
+        showToast('未检测到原生 /compact 斜杠菜单，请在输入框输入 /compact 后从菜单点选', true);
         return;
       }
 
-      setTimeout(() => {
-        if (state.disposed) return;
-        const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-        if (sendBtn) {
-          sendBtn.click();
-          return;
-        }
+      await waitNextFrame();
+      if (state.disposed) return;
+
+      const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+      if (sendBtn) {
+        sendBtn.click();
+      } else {
         dispatchEnterOnInput(input);
-        setTimeout(() => {
-          if (state.disposed) return;
-          if (readEditableText(input).trim()) {
-            const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-            if (btnRetry) btnRetry.click();
-            else dispatchEnterOnInput(input);
-          }
-        }, 90);
-      }, 60);
+        await new Promise(resolve => setTimeout(resolve, 90));
+        if (state.disposed) return;
+        if (hasCompactSlashPill(input) || readEditableText(input).trim()) {
+          const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+          if (btnRetry) btnRetry.click();
+          else dispatchEnterOnInput(input);
+        }
+      }
     }
 
     state.compactJobs.set(key, {
