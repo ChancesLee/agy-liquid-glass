@@ -6,6 +6,7 @@
   const WIDGET_STYLE_ID = 'agy-liquid-glass-widgets-style';
   const WIDGET_SPLIT_MARKER = '/* === AGLG_WIDGETS_START === */';
   const THEME_STORAGE_KEY = 'aglg.themeMode';
+  const UI_STYLE_STORAGE_KEY = 'aglg.uiStyle';
   const GLASS_OPTICS_STORAGE_KEY = 'aglg.glassOptics';
   const ORBS_STORAGE_KEY = 'aglg.orbsSettings';
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
@@ -30,6 +31,14 @@
       if (v === 'auto' || v === 'glass' || v === 'light' || v === 'dark') return v;
     } catch {}
     return 'auto';
+  }
+
+  function readStoredUiStyle() {
+    try {
+      const v = localStorage.getItem(UI_STYLE_STORAGE_KEY);
+      if (v === 'flat') return 'flat';
+    } catch {}
+    return 'default';
   }
 
   function sanitizeGlassOptics(raw) {
@@ -205,6 +214,7 @@
       localizeHostUi: readStoredLocalizeHostUi(),
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
+      uiStyle: readStoredUiStyle(),
       backdropIntensity: 100,
       glassRefraction: storedGlassOptics.glassRefraction,
       glassDispersion: storedGlassOptics.glassDispersion,

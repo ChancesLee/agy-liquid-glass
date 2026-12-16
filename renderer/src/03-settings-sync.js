@@ -323,6 +323,7 @@
     delete document.documentElement.dataset.aglgSmoothStream;
     delete document.documentElement.dataset.aglgStreamStyle;
     delete document.documentElement.dataset.aglgColorMode;
+    delete document.documentElement.dataset.aglgUiStyle;
     delete document.documentElement.dataset.aglgGlassStyle;
     delete document.documentElement.dataset.aglgSpecular;
     delete document.documentElement.dataset.aglgDashboard;
@@ -404,6 +405,8 @@
     const streamSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8));
     document.documentElement.style.setProperty('--aglg-stream-speed', String(streamSpeed));
     document.documentElement.dataset.aglgColorMode = colorMode;
+    const uiStyle = state.settings.uiStyle === 'flat' ? 'flat' : 'default';
+    document.documentElement.dataset.aglgUiStyle = uiStyle;
     if (glassStyle) {
       document.documentElement.dataset.aglgGlassStyle = glassStyle;
     } else {
@@ -453,6 +456,15 @@
         }
       }
     });
+  }
+
+  function setUiStyle(style) {
+    const clean = style === 'flat' ? 'flat' : 'default';
+    state.settings.uiStyle = clean;
+    try { localStorage.setItem(UI_STYLE_STORAGE_KEY, clean); } catch {}
+    syncStyleTags();
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ uiStyle: clean });
   }
 
   function setGlassOptics(patch = {}, { commit = true } = {}) {
@@ -636,6 +648,7 @@
     state.missedHeartbeats = 0;
     const prevSettings = state.settings;
     const prevThemeMode = prevSettings.themeMode;
+    const prevUiStyle = prevSettings.uiStyle;
     const prevLayoutRefinement = prevSettings.layoutRefinementEnabled;
     const prevSmoothStreaming = prevSettings.smoothStreamingEnabled;
     const prevStreamConfig = sanitizeSmoothStreamingConfig(prevSettings);
@@ -652,6 +665,11 @@
     const merged = { ...prevSettings, ...nextSettings };
     if (!nextSettings.themeMode) {
       merged.themeMode = prevThemeMode || readStoredThemeMode();
+    }
+    if (!nextSettings.uiStyle) {
+      merged.uiStyle = prevUiStyle || readStoredUiStyle();
+    } else {
+      merged.uiStyle = nextSettings.uiStyle === 'flat' ? 'flat' : 'default';
     }
     if (nextSettings.layoutRefinementEnabled === undefined) {
       merged.layoutRefinementEnabled = prevLayoutRefinement;
@@ -715,6 +733,9 @@
 
     if (!state.pendingSettingKeys.has('themeMode')) {
       try { localStorage.setItem(THEME_STORAGE_KEY, merged.themeMode); } catch {}
+    }
+    if (!state.pendingSettingKeys.has('uiStyle')) {
+      try { localStorage.setItem(UI_STYLE_STORAGE_KEY, merged.uiStyle); } catch {}
     }
     if (!['glassRefraction', 'glassDispersion', 'glassBlur', 'glassSpecular'].some(k => state.pendingSettingKeys.has(k))) {
       writeStoredGlassOptics(merged);
