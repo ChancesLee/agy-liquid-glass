@@ -47,6 +47,7 @@
     }
     mountComposerCapsules();
     mountGitBranchBar();
+    if (typeof mountDraftTrays === 'function') mountDraftTrays();
     mountForkBannerTray();
     mountSidebarEntry();
     mountSidebarScrollState();
@@ -770,8 +771,28 @@
       if (!state.liveQuota.loading && now - (state.liveQuota.fetchedAt || 0) >= 15_000 && typeof fetchLiveQuota === 'function') {
         void fetchLiveQuota(false);
       }
+      if (state.dashboardOpen && typeof loadDashboardData === 'function') {
+        void loadDashboardData({ silent: true });
+      }
     } else if (now - state.lastTelemetryFetchMs >= (isRunning ? 2000 : 6000)) {
       void refreshActiveTelemetry(false);
+    }
+    if (
+      state.dashboardOpen
+      && !turnJustFinished
+      && typeof loadDashboardData === 'function'
+      && now - (state.lastDashboardFetchMs || 0) >= (isRunning ? 6000 : 15_000)
+    ) {
+      void loadDashboardData({ silent: true });
+    }
+    if (
+      state.dashboardOpen
+      && state.activeTab === 'quota'
+      && !state.liveQuota.loading
+      && (!state.liveQuota.fetchedAt || now - state.liveQuota.fetchedAt >= 30_000)
+      && typeof fetchLiveQuota === 'function'
+    ) {
+      void fetchLiveQuota(false);
     }
     if (now - state.lastGitFetchMs >= 10_000) {
       void refreshActiveGitBranch(false);

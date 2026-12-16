@@ -84,15 +84,24 @@
     if (state.settings.localizeHostUi) {
       if (/^Gemini Models$/i.test(clean)) return 'Gemini 模型';
       if (/^Claude (?:and|&) GPT Models$/i.test(clean)) return 'Claude 和 GPT 模型';
+      if (/^Argon Models$/i.test(clean)) return 'Argon 模型';
     }
     return clean;
+  }
+
+  function formatQuotaPercent(pctNum) {
+    if (pctNum == null || !Number.isFinite(pctNum)) return null;
+    if (pctNum >= 99.95) return '100%';
+    const rounded1 = Math.round(pctNum * 10) / 10;
+    return Number.isInteger(rounded1) ? `${rounded1}%` : `${rounded1.toFixed(1)}%`;
   }
 
   function pickActiveFiveHourQuota(groupEl, convId) {
     const groups = state.liveQuota?.groups;
     if (!Array.isArray(groups) || !groups.length) return null;
     const triggerEl = groupEl?.closest?.('.surface-composer-card')?.querySelector?.('[data-testid="model-selector-trigger"]');
-    const modelText = String(triggerEl?.textContent || state.convCache.get(convId || '__latest__')?.modelName || '');
+    const origTriggerText = triggerEl ? getI18nOriginalText(triggerEl) : '';
+    const modelText = String(origTriggerText || triggerEl?.textContent || state.convCache.get(convId || '__latest__')?.modelName || '');
     let matched = null;
     if (/claude|opus|sonnet|haiku|gpt/i.test(modelText)) {
       matched = groups.find(g => /claude|gpt/i.test(g.displayName));
@@ -365,7 +374,8 @@
             const pctNum = frac == null ? null : frac * 100;
             const tone = pctNum == null ? 'ok' : pctNum < 10 ? 'err' : pctNum < 25 ? 'warn' : 'ok';
             const isWeekly = bucket.window === 'weekly';
-            const pctText = pctNum == null ? '-' : `剩余 ${Math.round(pctNum)}%`;
+            const fmtPct = formatQuotaPercent(pctNum);
+            const pctText = fmtPct == null ? '-' : `剩余 ${fmtPct}`;
             return el('div', { className: 'aglg-quota-pop-row' },
               el('div', { className: 'aglg-quota-pop-left' },
                 el('div', { className: 'aglg-quota-pop-name' }, isWeekly ? '周限额' : '5 小时限额'),
@@ -385,6 +395,8 @@
 
     if (q.notice) {
       popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, q.notice));
+    } else if (q.fetchedAt) {
+      popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, `更新于 ${fmtTime(q.fetchedAt)}`));
     }
   }
 
@@ -495,18 +507,53 @@
     if (inputEl.isContentEditable) {
       inputEl.focus({ preventScroll: true });
       const ed = inputEl.__lexicalEditor;
+      const isEmptyNow = () => (
+        !(inputEl.textContent || '').replace(/[\u200B\u200C\u200D\uFEFF\n\s]/g, '')
+        && !inputEl.querySelector?.('bdi, img, button, [data-lexical-decorator="true"]')
+      );
+      if (ed && typeof ed.update === 'function') {
+        try {
+          ed.update(() => {
+            const stateObj = typeof ed.getEditorState === 'function' ? ed.getEditorState() : ed._editorState;
+            const rootNode = stateObj?._nodeMap?.get?.('root');
+            const root = typeof rootNode?.getWritable === 'function' ? rootNode.getWritable() : null;
+            if (root && typeof root.clear === 'function') {
+              root.setDirection?.(null);
+              root.clear();
+              const ParagraphCls = ed._nodes?.get?.('paragraph')?.klass;
+              if (typeof ParagraphCls === 'function') {
+                const p = new ParagraphCls();
+                root.append(p);
+                p.select?.();
+              }
+            }
+          }, { discrete: true });
+        } catch {}
+        if (isEmptyNow()) return true;
+      }
       if (ed && typeof ed.dispatchCommand === 'function') {
-        const clearCmd = findLexicalCommand(ed, 'CLEAR_EDITOR_COMMAND');
-        if (clearCmd) {
-          ed.dispatchCommand(clearCmd, undefined);
-          return true;
-        }
+        const selectAllCmd = findLexicalCommand(ed, 'SELECT_ALL_COMMAND');
+        const removeTextCmd = findLexicalCommand(ed, 'REMOVE_TEXT_COMMAND');
+        const deleteCharCmd = findLexicalCommand(ed, 'DELETE_CHARACTER_COMMAND');
+        try {
+          const sel = window.getSelection?.();
+          if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(inputEl);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } catch {}
+        if (selectAllCmd) ed.dispatchCommand(selectAllCmd, new KeyboardEvent('keydown', { key: 'a', metaKey: true }));
+        if (removeTextCmd) ed.dispatchCommand(removeTextCmd, null);
+        if (!isEmptyNow() && deleteCharCmd) ed.dispatchCommand(deleteCharCmd, false);
+        if (isEmptyNow()) return true;
       }
       try {
         document.execCommand('selectAll', false, null);
-        if (document.execCommand('delete', false, null)) return true;
+        if (document.execCommand('delete', false, null) && isEmptyNow()) return true;
       } catch {}
-      return false;
+      return isEmptyNow();
     }
     return false;
   }
@@ -853,7 +900,13 @@
       el('div', { className: 'aglg-pop-row' },
         el('span', { className: 'aglg-pop-label' }, '累计输入 / 缓存 / 输出'),
         el('span', { className: 'aglg-pop-val' }, `${fmtTokens(sp.totalInputTokens)} / ${fmtTokens(sp.totalCacheReadTokens)} / ${fmtTokens(sp.totalOutputTokens)}`)
-      )
+      ),
+      sp.totalThinkingTokens > 0
+        ? el('div', { className: 'aglg-pop-row' },
+            el('span', { className: 'aglg-pop-label' }, '其中思维 Token'),
+            el('span', { className: 'aglg-pop-val' }, fmtTokens(sp.totalThinkingTokens))
+          )
+        : null
     );
 
     if (sp.recentSpeeds?.length > 1) {

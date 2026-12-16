@@ -112,12 +112,82 @@
     return { weeklyStartMs: primaryStart, weeklyPoolStarts: Object.keys(poolStarts).length ? poolStarts : null };
   }
 
-  async function loadDashboardData() {
+  function dashboardDataSig(d) {
+    if (!d || typeof d !== 'object') return '';
+    const ov = d.overview || {};
+    const topReq = d.requests?.[0];
+    const pools = d.quotaPools || {};
+    const poolSig = ['gemini', 'claude', 'argon']
+      .map(k => `${pools[k]?.requests || 0}:${pools[k]?.totalTokens || 0}:${pools[k]?.startMs || 0}`)
+      .join(',');
+    return [
+      d.range || '',
+      d.rangeStartMs || 0,
+      ov.requests || 0,
+      ov.totalInputTokens || 0,
+      ov.totalCacheReadTokens || 0,
+      ov.totalOutputTokens || 0,
+      ov.avgSpeed ?? '',
+      Number(ov.totalUsd || 0).toFixed(4),
+      topReq?.id || '',
+      topReq?.timestampMs || 0,
+      d.pricing?.checkedAt || '',
+      poolSig
+    ].join('|');
+  }
+
+  function isUserEditingDashboardInputs() {
+    if (state.activeDropdown) return true;
+    const active = document.activeElement;
+    if (!active || !state.shellEl?.contains?.(active)) return false;
+    return active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || Boolean(active.isContentEditable);
+  }
+
+  async function loadDashboardData({ silent = false } = {}) {
+    if (state.disposed) return;
+    if (silent) {
+      if (!state.dashboardOpen || state.dashboardLoading || state.dashboardSilentRefreshing || state.pricingRefreshing) {
+        return;
+      }
+      state.dashboardSilentRefreshing = true;
+      state.lastDashboardFetchMs = Date.now();
+      try {
+        if (!state.liveQuota.groups.length && !state.liveQuota.loading) {
+          await fetchLiveQuota(false).catch(() => {});
+        }
+        const { weeklyStartMs, weeklyPoolStarts } = getLiveWeeklyWindows();
+        const nextData = await callHost('telemetry.dashboard', {
+          range: state.range,
+          weeklyStartMs,
+          weeklyPoolStarts
+        });
+        if (state.disposed || !nextData) return;
+        const prevSig = dashboardDataSig(state.dashboardData);
+        const nextSig = dashboardDataSig(nextData);
+        state.dashboardData = nextData;
+        state.dashboardError = '';
+        if (
+          state.dashboardOpen
+          && prevSig !== nextSig
+          && state.activeTab !== 'settings'
+          && !isUserEditingDashboardInputs()
+        ) {
+          renderDashboardViewportOnly();
+        }
+      } catch {
+        // Silent refresh never overwrites existing view with transient errors
+      } finally {
+        state.dashboardSilentRefreshing = false;
+      }
+      return;
+    }
+
     state.dashboardLoading = true;
     state.dashboardError = '';
+    state.lastDashboardFetchMs = Date.now();
     renderDashboard();
     try {
-      if (state.range === 'weeklyQuota' && !state.liveQuota.groups.length) {
+      if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
         await fetchLiveQuota(false).catch(() => {});
       }
       const { weeklyStartMs, weeklyPoolStarts } = getLiveWeeklyWindows();
@@ -130,6 +200,7 @@
       state.dashboardError = err?.message || '读取本地遥测失败';
     } finally {
       state.dashboardLoading = false;
+      state.lastDashboardFetchMs = Date.now();
       if (state.dashboardOpen) renderDashboard();
     }
   }
@@ -233,9 +304,22 @@
       const groups = normalizeQuotaGroups(rawGroups);
       if (!groups.length) throw new Error('暂未获取到实时额度数据');
 
+      const prevHadGroups = state.liveQuota.groups.length > 0;
       state.liveQuota.groups = groups;
       state.liveQuota.fetchedAt = Number(reply?.fetchedAt) || Date.now();
       state.liveQuota.error = '';
+      if (
+        state.dashboardOpen
+        && (!prevHadGroups || state.dashboardData?.rangeWindow?.source === 'rolling-7d')
+        && !state.dashboardLoading
+        && !state.dashboardSilentRefreshing
+      ) {
+        queueMicrotask(() => {
+          if (!state.disposed && state.dashboardOpen) {
+            void loadDashboardData({ silent: true });
+          }
+        });
+      }
     } catch (err) {
       if (!state.liveQuota.groups.length) {
         state.liveQuota.error = err?.message || '读取 Antigravity 额度失败';
@@ -424,9 +508,6 @@
       })
       .catch(() => {});
     void loadDashboardData();
-    if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
-      void fetchLiveQuota(false);
-    }
     if (state.activeTab === 'settings' && !state.agyCli.checked) {
       void fetchAgyCliStatus(false);
     }
@@ -942,7 +1023,11 @@
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-muted' }, '思维 Token'),
           el('div', { className: 'aglg-kpi-value' }, fmtTokens(ov.totalThinkingTokens)),
-          el('div', { className: 'aglg-kpi-sub' }, `输出 ${fmtTokens(ov.totalOutputTokens)} · 共 ${data.models.length} 个模型`)
+          el('div', { className: 'aglg-kpi-sub' },
+            ov.totalOutputTokens > 0
+              ? `占总输出 ${Math.round(((ov.totalThinkingTokens || 0) / ov.totalOutputTokens) * 100)}% · 正文 ${fmtTokens(Math.max(0, ov.totalOutputTokens - (ov.totalThinkingTokens || 0)))}`
+              : `含于总输出内 · 共 ${data.models.length} 个模型`
+          )
         )
       ),
       renderTokenActivityCard(data),
@@ -1007,7 +1092,12 @@
     const bodyWrapEl = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
     const reqErrCount = allReqs.filter(r => r.error || r.retries > 0).length;
     const reqOkCount = allReqs.length - reqErrCount;
-    const contextSummaryEl = el('span', null, `共 ${allReqs.length}${allReqs.length >= 1000 ? '+' : ''} 条请求 · 正常 ${reqOkCount} · 异常 ${reqErrCount}`);
+    const totalReqCount = Number(data.requestsTotal) || allReqs.length;
+    const isTruncated = Boolean(data.requestsTruncated) || totalReqCount > allReqs.length;
+    const summaryPrefix = isTruncated
+      ? `共 ${totalReqCount} 条请求（列表载入最新 ${allReqs.length} 条）`
+      : `共 ${allReqs.length} 条请求`;
+    const contextSummaryEl = el('span', null, `${summaryPrefix} · 正常 ${reqOkCount} · 异常 ${reqErrCount}`);
 
     const refreshListOnly = () => {
       const q = state.searchFilter.trim().toLowerCase();
@@ -1028,7 +1118,9 @@
         return true;
       });
 
-      headTitleEl.textContent = `请求事件（${filtered.length} 条${allReqs.length >= 1000 ? '+' : ''}）`;
+      headTitleEl.textContent = isTruncated
+        ? `请求事件（${filtered.length} / 最新 ${allReqs.length} 条）`
+        : `请求事件（${filtered.length} 条）`;
 
       const chips = [];
       const addChip = (label, onClear) => {
@@ -1340,7 +1432,10 @@
           el('div', { className: 'aglg-card-head' },
             el('h3', { className: 'aglg-card-title' }, group.displayName),
             localStat && localStat.requests > 0
-              ? el('span', { className: 'aglg-muted' }, `本轮 ${localStat.requests} 次 · ${fmtTokens(localStat.totalTokens)} · ${fmtMoney(localStat.totalUsd)}`)
+              ? el('span', {
+                  className: 'aglg-muted',
+                  title: '基于当前设备本地 SQLite 会话记录统计（不含其他设备或独立 CLI 消耗）'
+                }, `本机本轮 ${localStat.requests} 次 · ${fmtTokens(localStat.totalTokens)} · ${fmtMoney(localStat.totalUsd)}`)
               : null
           ),
           el('div', { className: 'aglg-grid-2' },
@@ -1565,7 +1660,14 @@
               el('td', null,
                 el('div', { className: 'aglg-price-model' },
                   el('span', { className: 'aglg-price-model-name', title: row.displayName }, row.displayName),
-                  row.isCustom ? el('span', { className: 'aglg-badge', 'data-tone': 'info' }, '自定义') : null
+                  row.isCustom
+                    ? el('span', { className: 'aglg-badge', 'data-tone': 'info' }, '自定义')
+                    : (row.above200k
+                        ? el('span', {
+                            className: 'aglg-badge',
+                            title: `单次上下文 > 200K 时自动按阶梯价计费：输入 $${row.above200k.inputPerM} / 缓存 $${row.above200k.cacheReadPerM} / 输出 $${row.above200k.outputPerM} (USD / 1M)`
+                          }, '>200K 阶梯')
+                        : null)
                 )
               ),
               ...cellEls.map(c => el('td', null, c)),

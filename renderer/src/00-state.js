@@ -16,7 +16,7 @@
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
-  const USD_TO_CNY = 6.7;
+  const USD_TO_CNY = 7.25;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const VALID_ORB_STATES = new Set([
     'working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping',
@@ -242,6 +242,8 @@
     range: 'weeklyQuota',
     dashboardData: null,
     dashboardLoading: false,
+    dashboardSilentRefreshing: false,
+    lastDashboardFetchMs: 0,
     dashboardError: '',
     pricingRefreshing: false,
     pricingError: '',
