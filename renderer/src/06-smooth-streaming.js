@@ -33,7 +33,70 @@
   let sidebarScrollCleanup = null;
   let sidebarScrollSync = null;
 
+  const MAIN_SIDEBAR_ROOT_SELECTOR = 'div.bg-sidebar[role="navigation"]:not(.agy-dialog *), aside.bg-sidebar[role="navigation"]:not(.agy-dialog *), [data-sidebar="sidebar"]:not(.agy-dialog *)';
+  const MAIN_SIDEBAR_SCROLLER_SELECTOR = '[data-sidebar-scroll-container="true"]:not(.agy-dialog *), [data-testid="conversation-list-sidebar"]:not(.agy-dialog *)';
+  let lastSuppressedSidebarRoot = null;
+  let lastSuppressedSidebarScroller = null;
+
+  function clearSidebarScrollbarSuppression() {
+    lastSuppressedSidebarRoot = null;
+    lastSuppressedSidebarScroller = null;
+    for (const node of document.querySelectorAll('[data-aglg-hide-scrollbar]')) {
+      delete node.dataset.aglgHideScrollbar;
+      node.removeAttribute('data-native-scrollbar');
+    }
+    for (const node of document.querySelectorAll('[data-aglg-scrollbar-none]')) {
+      delete node.dataset.aglgScrollbarNone;
+      node.classList.remove('scrollbar-none');
+    }
+  }
+
+  function syncSidebarScrollbarSuppression() {
+    if (!isPluginUiActive() || document.documentElement.dataset.aglgGlass !== 'on') {
+      clearSidebarScrollbarSuppression();
+      return;
+    }
+    const sidebarRoot = document.querySelector(MAIN_SIDEBAR_ROOT_SELECTOR);
+    if (sidebarRoot && !sidebarRoot.hasAttribute('data-native-scrollbar')) {
+      sidebarRoot.setAttribute('data-native-scrollbar', '');
+      sidebarRoot.dataset.aglgHideScrollbar = '1';
+    }
+    lastSuppressedSidebarRoot = sidebarRoot || null;
+
+    const scrollers = document.querySelectorAll(MAIN_SIDEBAR_SCROLLER_SELECTOR);
+    let primaryScroller = null;
+    for (const scroller of scrollers) {
+      if (!primaryScroller) primaryScroller = scroller;
+      if (!scroller.classList.contains('scrollbar-none')) {
+        scroller.classList.add('scrollbar-none');
+        scroller.dataset.aglgScrollbarNone = '1';
+        try {
+          scroller.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+        } catch {}
+      }
+    }
+    lastSuppressedSidebarScroller = primaryScroller;
+  }
+
+  function guardSidebarOverlayScrollbarEvent(e) {
+    if (state.disposed || !isPluginUiActive() || document.documentElement.dataset.aglgGlass !== 'on') return;
+    if (
+      lastSuppressedSidebarRoot?.isConnected
+      && lastSuppressedSidebarRoot.hasAttribute('data-native-scrollbar')
+      && lastSuppressedSidebarScroller?.isConnected
+      && lastSuppressedSidebarScroller.classList.contains('scrollbar-none')
+    ) {
+      return;
+    }
+    const targetEl = e?.target?.nodeType === 1 ? e.target : null;
+    if (!targetEl) return;
+    if (targetEl.closest?.(MAIN_SIDEBAR_ROOT_SELECTOR) || targetEl.closest?.(MAIN_SIDEBAR_SCROLLER_SELECTOR)) {
+      syncSidebarScrollbarSuppression();
+    }
+  }
+
   function mountSidebarScrollState() {
+    syncSidebarScrollbarSuppression();
     if (!isPluginUiActive()) {
       if (sidebarScrollCleanup) {
         sidebarScrollCleanup();
@@ -286,12 +349,15 @@
     fluidWatchTimer: 0,
     fluidCursorEl: null,
     fluidCursorHideTimer: 0,
+    pacerLastBatchTs: 0,
+    pacerEmaMsPerTok: 26,
+    pacerDrainGraceUntil: 0,
     nativeGet: null,
     nativeSet: null
   };
 
   const VALID_SMOOTH_STREAM_STYLES = new Set(['editorial', 'curtain', 'liquid', 'fluid']);
-  const FLUID_TRAIL_OPACITIES = [0.32, 0.52, 0.70, 0.84, 0.94];
+  const FLUID_TRAIL_OPACITIES = [0.36, 0.54, 0.72, 0.86, 0.95];
 
   function getSmoothStreamStyle() {
     const raw = state.settings.smoothStreamingStyle;
@@ -793,6 +859,9 @@
     stopFluidWatch();
     smoothStream.fluidLastEmitTs = 0;
     smoothStream.fluidLastSpan = null;
+    smoothStream.pacerLastBatchTs = 0;
+    smoothStream.pacerEmaMsPerTok = 26;
+    smoothStream.pacerDrainGraceUntil = 0;
     while (smoothStream.fluidQueue.length) {
       const sp = smoothStream.fluidQueue.shift();
       if (sp?.isConnected) {
@@ -808,6 +877,47 @@
       }
     }
     hideFluidCursor({ remove: immediate });
+  }
+
+  function recordPacerBatchArrival(now, count) {
+    if (smoothStream.pacerLastBatchTs > 0 && count > 0) {
+      const dt = now - smoothStream.pacerLastBatchTs;
+      if (dt >= 16 && dt <= 1600) {
+        const sample = Math.max(8, Math.min(72, dt / count));
+        smoothStream.pacerEmaMsPerTok = smoothStream.pacerEmaMsPerTok * 0.72 + sample * 0.28;
+      }
+    }
+    smoothStream.pacerLastBatchTs = now;
+  }
+
+  function shouldPreserveTokenColor(elNode) {
+    return Boolean(
+      elNode.tagName === 'CODE'
+      || elNode.tagName === 'A'
+      || elNode.tagName === 'BUTTON'
+      || elNode.tagName === 'BDI'
+      || elNode.closest?.('code, a, button.inline-pill, [data-uri]')
+    );
+  }
+
+  function isPhraseBoundarySpan(sp) {
+    return /[，。！？；：、,.!?;:\n]\s*$/.test(sp?.textContent || '');
+  }
+
+  function revealPacedSpan(sp, style) {
+    if (!sp?.isConnected) return;
+    sp.style.removeProperty('opacity');
+    if (style === 'editorial') {
+      const dur = scaleStreamMs(420, 140);
+      sp.style.animation = `aglg-stream-editorial-tail ${dur}ms cubic-bezier(0.16, 1, 0.3, 1) both`;
+    } else if (style === 'curtain') {
+      const dur = scaleStreamMs(480, 160);
+      sp.style.animation = `aglg-stream-curtain-sweep ${dur}ms cubic-bezier(0.22, 1, 0.36, 1) both`;
+    } else {
+      const dur = scaleStreamMs(660, 220);
+      const kfName = shouldPreserveTokenColor(sp) ? 'aglg-stream-liquid-preserve' : 'aglg-stream-liquid';
+      sp.style.animation = `${kfName} ${dur}ms cubic-bezier(0.22, 1, 0.36, 1) both`;
+    }
   }
 
   function startFluidWatch() {
@@ -853,9 +963,39 @@
 
   function tickFluidQueue(now) {
     smoothStream.fluidRafId = 0;
-    if (!isSmoothStreamingActive() || getSmoothStreamStyle() !== 'fluid' || !isHostStrictlyGeneratingNow()) {
+    if (!isSmoothStreamingActive()) {
       flushFluidStream();
       return;
+    }
+
+    const style = getSmoothStreamStyle();
+    if (style !== 'fluid') {
+      if (smoothStream.fluidCursorEl?.dataset?.visible === '1') {
+        hideFluidCursor();
+      }
+      while (smoothStream.fluidTrail.length) {
+        const old = smoothStream.fluidTrail.shift();
+        if (old?.isConnected) {
+          old.style.removeProperty('opacity');
+          old.style.removeProperty('transition');
+        }
+      }
+    }
+
+    const strictlyGen = isHostStrictlyGeneratingNow();
+    if (!strictlyGen) {
+      if (smoothStream.fluidQueue.length === 0) {
+        flushFluidStream();
+        return;
+      }
+      if (smoothStream.pacerDrainGraceUntil === 0) {
+        smoothStream.pacerDrainGraceUntil = now + 220;
+      } else if (now > smoothStream.pacerDrainGraceUntil) {
+        flushFluidStream();
+        return;
+      }
+    } else {
+      smoothStream.pacerDrainGraceUntil = 0;
     }
 
     if (smoothStream.fluidSettleTimer) {
@@ -864,51 +1004,77 @@
     }
     stopFluidWatch();
 
-    const baseInterval = scaleStreamMs(24, 8);
+    const speed = getSmoothStreamSpeed();
     const qLen = smoothStream.fluidQueue.length;
-    const effectiveInterval = qLen > 24
-      ? Math.max(4, Math.round(baseInterval * Math.max(0.35, 24 / qLen)))
-      : baseInterval;
+    const baseTokMs = Math.max(11, Math.min(44, smoothStream.pacerEmaMsPerTok)) / speed;
+
+    let effectiveInterval;
+    if (!strictlyGen) {
+      effectiveInterval = 8;
+    } else {
+      const waterFactor = qLen <= 6
+        ? (1.48 - (qLen / 6) * 0.38)
+        : (qLen <= 24 ? 1.0 : Math.max(0.32, 24 / qLen));
+      effectiveInterval = style === 'editorial'
+        ? Math.max(26, Math.round(baseTokMs * 2.8 * waterFactor))
+        : Math.max(7, Math.round(baseTokMs * waterFactor));
+    }
 
     if (!smoothStream.fluidLastEmitTs) {
       smoothStream.fluidLastEmitTs = now - effectiveInterval;
     }
 
-    let emittedLast = null;
     if (now - smoothStream.fluidLastEmitTs >= effectiveInterval) {
       smoothStream.fluidLastEmitTs = now;
-      const emitCount = qLen > 48 ? 2 : 1;
-      const transMs = scaleStreamMs(120, 45);
-      for (let k = 0; k < emitCount && smoothStream.fluidQueue.length; k++) {
-        const sp = smoothStream.fluidQueue.shift();
-        if (!sp?.isConnected) continue;
-        sp.style.transition = `opacity ${transMs}ms linear`;
-        smoothStream.fluidTrail.push(sp);
-        emittedLast = sp;
-      }
-
-      // 清理已断连节点并更新最后 5 词的渐进透明度尾翼
-      smoothStream.fluidTrail = smoothStream.fluidTrail.filter(node => node?.isConnected);
-      while (smoothStream.fluidTrail.length > FLUID_TRAIL_OPACITIES.length) {
-        const oldest = smoothStream.fluidTrail.shift();
-        if (oldest?.isConnected) {
-          oldest.style.removeProperty('opacity');
-          oldest.style.removeProperty('transition');
+      if (style === 'editorial') {
+        const maxPhrase = (!strictlyGen || qLen > 36) ? 6 : 4;
+        for (let k = 0; k < maxPhrase && smoothStream.fluidQueue.length; k++) {
+          const sp = smoothStream.fluidQueue.shift();
+          revealPacedSpan(sp, 'editorial');
+          if (isPhraseBoundarySpan(sp)) break;
         }
-      }
-      const trailLen = smoothStream.fluidTrail.length;
-      for (let i = 0; i < trailLen; i++) {
-        const distFromEnd = trailLen - 1 - i;
-        smoothStream.fluidTrail[i].style.opacity = String(FLUID_TRAIL_OPACITIES[distFromEnd]);
-      }
-      if (emittedLast) {
-        positionFluidCursorAtSpan(emittedLast);
+      } else if (style === 'fluid') {
+        let emittedLast = null;
+        const emitCount = !strictlyGen ? 3 : (qLen > 56 ? 2 : 1);
+        const transMs = scaleStreamMs(110, 40);
+        for (let k = 0; k < emitCount && smoothStream.fluidQueue.length; k++) {
+          const sp = smoothStream.fluidQueue.shift();
+          if (!sp?.isConnected) continue;
+          sp.style.transition = `opacity ${transMs}ms linear`;
+          smoothStream.fluidTrail.push(sp);
+          emittedLast = sp;
+        }
+
+        smoothStream.fluidTrail = smoothStream.fluidTrail.filter(node => node?.isConnected);
+        while (smoothStream.fluidTrail.length > FLUID_TRAIL_OPACITIES.length) {
+          const oldest = smoothStream.fluidTrail.shift();
+          if (oldest?.isConnected) {
+            oldest.style.removeProperty('opacity');
+            oldest.style.removeProperty('transition');
+          }
+        }
+        const trailLen = smoothStream.fluidTrail.length;
+        for (let i = 0; i < trailLen; i++) {
+          const distFromEnd = trailLen - 1 - i;
+          smoothStream.fluidTrail[i].style.opacity = String(FLUID_TRAIL_OPACITIES[distFromEnd]);
+        }
+        if (emittedLast) {
+          positionFluidCursorAtSpan(emittedLast);
+        }
+      } else {
+        const emitCount = !strictlyGen ? 4 : (qLen > 56 ? 3 : qLen > 32 ? 2 : 1);
+        for (let k = 0; k < emitCount && smoothStream.fluidQueue.length; k++) {
+          const sp = smoothStream.fluidQueue.shift();
+          revealPacedSpan(sp, style);
+        }
       }
     }
 
     if (smoothStream.fluidQueue.length > 0) {
       smoothStream.fluidRafId = requestAnimationFrame(tickFluidQueue);
-    } else {
+    } else if (!strictlyGen) {
+      flushFluidStream();
+    } else if (style === 'fluid') {
       settleFluidTrail();
     }
   }
@@ -989,7 +1155,14 @@
       return;
     }
     if (getSmoothStreamStyle() !== 'fluid') {
-      flushFluidStream({ immediate: true });
+      hideFluidCursor({ remove: true });
+      while (smoothStream.fluidTrail.length) {
+        const old = smoothStream.fluidTrail.shift();
+        if (old?.isConnected) {
+          old.style.removeProperty('opacity');
+          old.style.removeProperty('transition');
+        }
+      }
     }
     mountSmoothScroller();
   }
@@ -1399,13 +1572,6 @@
 
     const newSpans = [];
     const spanSeen = new Set();
-    const shouldPreserveTokenColor = elNode => Boolean(
-      elNode.tagName === 'CODE'
-      || elNode.tagName === 'A'
-      || elNode.tagName === 'BUTTON'
-      || elNode.tagName === 'BDI'
-      || elNode.closest?.('code, a, button.inline-pill, [data-uri]')
-    );
     const considerToken = elNode => {
       if (!elNode || elNode.nodeType !== 1) return;
       const isPillBtn = elNode.tagName === 'BUTTON' && elNode.classList?.contains('inline-pill');
@@ -1471,25 +1637,15 @@
     const streamStyle = getSmoothStreamStyle();
 
     const pacedBlockParents = new Set();
-    const newBlockParents = [];
     if (newSpans.length > 0) {
       for (const sp of newSpans) {
         const blk = sp.closest?.('p, li, h1, h2, h3, h4, h5, h6, blockquote');
         if (blk) {
-          if (!pacedBlockParents.has(blk)) {
-            pacedBlockParents.add(blk);
-            if (!smoothStream.animatedBlocks.has(blk)) {
-              newBlockParents.push(blk);
-            }
-          }
+          pacedBlockParents.add(blk);
           const blkAnim = blk.style?.animation || '';
           const blkAnimName = blk.style?.animationName || '';
           if (blkAnim.includes('fade-in') || blkAnimName === 'fade-in') {
-            if ((streamStyle === 'editorial' || streamStyle === 'curtain') && !smoothStream.animatedBlocks.has(blk)) {
-              blk.style.removeProperty('animation');
-            } else {
-              blk.style.animation = 'none';
-            }
+            blk.style.animation = 'none';
           }
         }
       }
@@ -1515,93 +1671,19 @@
     }
 
     if (newSpans.length > 0) {
-      if (streamStyle === 'editorial') {
-        const blockDur = scaleStreamMs(480, 160);
-        const blockStep = scaleStreamMs(110, 40);
-        const blockCap = scaleStreamMs(380, 140);
-        const tailDur = scaleStreamMs(360, 120);
-        if (newBlockParents.length > 0) {
-          smoothStream.blockHorizon = Math.max(now, smoothStream.blockHorizon);
-          newBlockParents.forEach((blk, idx) => {
-            smoothStream.animatedBlocks.add(blk);
-            const delayMs = Math.max(0, Math.round((smoothStream.blockHorizon + idx * blockStep) - now));
-            playTimedClassAnimation(blk, 'aglg-stream-editorial', blockDur, delayMs);
-          });
-          smoothStream.blockHorizon = Math.min(now + blockCap, smoothStream.blockHorizon + newBlockParents.length * blockStep);
-        }
-        for (const sp of newSpans) {
-          smoothStream.pacedSpans.add(sp);
-          const blk = sp.closest?.('p, li, h1, h2, h3, h4, h5, h6, blockquote');
-          if (blk && blk.classList.contains('aglg-stream-editorial')) {
-            sp.style.animation = 'none';
-          } else {
-            sp.style.animation = `aglg-stream-editorial-tail ${tailDur}ms cubic-bezier(0.16, 1, 0.3, 1) both`;
-          }
-        }
-      } else if (streamStyle === 'curtain') {
-        const blockDur = scaleStreamMs(680, 220);
-        const blockStep = scaleStreamMs(140, 50);
-        const blockCap = scaleStreamMs(460, 160);
-        if (newBlockParents.length > 0) {
-          smoothStream.blockHorizon = Math.max(now, smoothStream.blockHorizon);
-          newBlockParents.forEach((blk, idx) => {
-            smoothStream.animatedBlocks.add(blk);
-            const delayMs = Math.max(0, Math.round((smoothStream.blockHorizon + idx * blockStep) - now));
-            playTimedClassAnimation(blk, 'aglg-stream-curtain', blockDur, delayMs);
-          });
-          smoothStream.blockHorizon = Math.min(now + blockCap, smoothStream.blockHorizon + newBlockParents.length * blockStep);
-        }
-        const tokDur = scaleStreamMs(520, 180);
-        const tokCap = scaleStreamMs(420, 150);
-        const tokStep = scaleStreamMs(18, 6);
-        smoothStream.wordHorizon = Math.max(now, smoothStream.wordHorizon);
-        let tokAnimatedIdx = 0;
-        for (const sp of newSpans) {
-          smoothStream.pacedSpans.add(sp);
-          const blk = sp.closest?.('p, li, h1, h2, h3, h4, h5, h6, blockquote');
-          if (blk && blk.classList.contains('aglg-stream-curtain')) {
-            sp.style.animation = 'none';
-          } else {
-            const revealAt = smoothStream.wordHorizon + tokAnimatedIdx * tokStep;
-            const delayMs = Math.max(0, Math.round(revealAt - now));
-            sp.style.animation = `aglg-stream-curtain-sweep ${tokDur}ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both`;
-            tokAnimatedIdx += 1;
-          }
-        }
-        if (tokAnimatedIdx > 0) {
-          smoothStream.wordHorizon = Math.min(now + tokCap, smoothStream.wordHorizon + tokAnimatedIdx * tokStep);
-        }
-      } else if (streamStyle === 'fluid') {
-        if (smoothStream.fluidSettleTimer) {
-          clearTimeout(smoothStream.fluidSettleTimer);
-          smoothStream.fluidSettleTimer = 0;
-        }
-        stopFluidWatch();
-        for (const sp of newSpans) {
-          smoothStream.pacedSpans.add(sp);
-          sp.style.animation = 'none';
-          sp.style.opacity = '0';
-          smoothStream.fluidQueue.push(sp);
-        }
-        startFluidRaf();
-      } else {
-        const dur = scaleStreamMs(700, 240);
-        const cap = scaleStreamMs(380, 140);
-        const minStep = scaleStreamMs(8, 4);
-        const maxStep = scaleStreamMs(20, 7);
-        smoothStream.wordHorizon = Math.max(now, smoothStream.wordHorizon);
-        const backlog = smoothStream.wordHorizon - now;
-        const stepMs = Math.max(minStep, Math.min(maxStep, (cap - Math.min(cap * 0.6, backlog)) / Math.max(1, newSpans.length)));
-        for (let i = 0; i < newSpans.length; i++) {
-          const sp = newSpans[i];
-          smoothStream.pacedSpans.add(sp);
-          const revealAt = smoothStream.wordHorizon + i * stepMs;
-          const delayMs = Math.max(0, Math.round(revealAt - now));
-          const kfName = shouldPreserveTokenColor(sp) ? 'aglg-stream-liquid-preserve' : 'aglg-stream-liquid';
-          sp.style.animation = `${kfName} ${dur}ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both`;
-        }
-        smoothStream.wordHorizon = Math.min(now + cap, smoothStream.wordHorizon + newSpans.length * stepMs);
+      if (smoothStream.fluidSettleTimer) {
+        clearTimeout(smoothStream.fluidSettleTimer);
+        smoothStream.fluidSettleTimer = 0;
       }
+      stopFluidWatch();
+      recordPacerBatchArrival(now, newSpans.length);
+      for (const sp of newSpans) {
+        smoothStream.pacedSpans.add(sp);
+        sp.style.animation = 'none';
+        sp.style.opacity = '0';
+        smoothStream.fluidQueue.push(sp);
+      }
+      startFluidRaf();
     }
 
     if (!targets.length) return;

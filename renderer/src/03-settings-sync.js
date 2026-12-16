@@ -210,7 +210,8 @@
     state.toastEl = null;
 
     for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
-    for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) node.remove();
+    if (typeof removeBranchBars === 'function') removeBranchBars();
+    else for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) node.remove();
     state.gitBranchCache.clear();
     for (const node of document.querySelectorAll('[data-aglg-mounted]')) delete node.dataset.aglgMounted;
 
@@ -227,6 +228,9 @@
       sidebarScrollCleanup = null;
       sidebarScrollSync = null;
       observedSidebarScroller = null;
+    }
+    if (typeof clearSidebarScrollbarSuppression === 'function') {
+      clearSidebarScrollbarSuppression();
     }
     for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
       delete scroller.dataset.aglgScrolled;
@@ -268,12 +272,16 @@
     }
 
     if (typeof cleanupSettingsEnhancements === 'function') cleanupSettingsEnhancements();
+    if (typeof teardownUpdaterProgress === 'function') teardownUpdaterProgress();
 
+    if (typeof closeImageGallery === 'function') closeImageGallery(true);
+    delete document.documentElement.dataset.aglgGalleryOpen;
     for (const node of document.querySelectorAll('[data-aglg-root="office-preview"]')) node.remove();
     for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) delete node.dataset.aglgPreviewReplaced;
     for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) delete node.dataset.aglgFileClickable;
 
     state.pendingSends = [];
+    state.recentSentFlights = [];
     state.trackedQueuedItems = [];
     state.lastInteractedQueueCard = null;
     state.lastQueueActionTs = 0;
@@ -359,6 +367,9 @@
     const glassStyle = state.settings.themeMode === 'glass' ? 'refract' : '';
 
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
+    if (typeof syncSidebarScrollbarSuppression === 'function') {
+      syncSidebarScrollbarSuppression();
+    }
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
     document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'liquid';

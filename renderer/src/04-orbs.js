@@ -981,18 +981,30 @@
     orbPaintFrame(ctx, frameFn(entry.size, tSec, opts), dark, tint);
   }
 
+  function isOrbRectVisible(canvas) {
+    if (!canvas?.isConnected) return false;
+    const r = canvas.getBoundingClientRect?.();
+    if (!r || r.width <= 0 || r.height <= 0) return false;
+    return r.bottom >= -48 && r.top <= window.innerHeight + 48 && r.right >= -48 && r.left <= window.innerWidth + 48;
+  }
+
   function updateOrbScheduler() {
     if (state.disposed) {
       if (orbRaf) { cancelAnimationFrame(orbRaf); orbRaf = 0; }
       return;
     }
+    const nowCheck = performance.now();
     for (const entry of [...orbInstances]) {
       if (!entry.mounted && entry.canvas.isConnected) {
         entry.mounted = true;
         orbIo?.observe?.(entry.canvas);
-      } else if (entry.mounted && !entry.canvas.isConnected) {
+      } else if ((entry.mounted && !entry.canvas.isConnected) || (!entry.mounted && (nowCheck - (entry.createdAt || 0)) > 1500 && !entry.canvas.isConnected)) {
         orbIo?.unobserve?.(entry.canvas);
         orbInstances.delete(entry);
+        continue;
+      }
+      if (entry.canvas.isConnected && !entry.visible && isOrbRectVisible(entry.canvas)) {
+        entry.visible = true;
       }
     }
     if (orbReduced || document.hidden) {
@@ -1095,7 +1107,8 @@
       size,
       orbState: INTERNAL_ORB_STATES.has(orbState) ? orbState : 'working',
       visible: true,
-      mounted: false
+      mounted: false,
+      createdAt: performance.now()
     };
     canvas.__aglgOrbEntry = entry;
     orbInstances.add(entry);
@@ -1106,17 +1119,30 @@
         entry.mounted = true;
         orbIo?.observe?.(canvas);
         updateOrbScheduler();
-      } else {
-        orbInstances.delete(entry);
       }
     });
     return {
       canvas,
       setState(nextState) {
+        if (canvas.isConnected) {
+          if (!orbInstances.has(entry)) {
+            orbInstances.add(entry);
+            entry.mounted = true;
+            orbIo?.observe?.(canvas);
+          }
+          if (!entry.visible && isOrbRectVisible(canvas)) {
+            entry.visible = true;
+          }
+        }
         const clean = INTERNAL_ORB_STATES.has(nextState) ? nextState : 'working';
-        if (entry.orbState === clean) return;
+        const changed = entry.orbState !== clean;
         entry.orbState = clean;
-        if (orbReduced || !entry.visible) paintOrbEntry(entry, performance.now());
+        if (changed && (orbReduced || !entry.visible)) {
+          paintOrbEntry(entry, performance.now());
+        }
+        if (entry.visible && !orbRaf && !orbReduced && !document.hidden) {
+          updateOrbScheduler();
+        }
       },
       destroy() {
         orbIo?.unobserve?.(canvas);

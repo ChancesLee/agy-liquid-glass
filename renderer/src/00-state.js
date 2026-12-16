@@ -14,6 +14,7 @@
   const VALID_STREAM_STYLES = new Set(['editorial', 'curtain', 'liquid', 'fluid']);
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
+  const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
   const USD_TO_CNY = 6.7;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const VALID_ORB_STATES = new Set([
@@ -172,6 +173,21 @@
     } catch {}
   }
 
+  function readStoredGitCommitModel() {
+    try {
+      const v = String(localStorage.getItem(GIT_COMMIT_MODEL_STORAGE_KEY) || '').trim();
+      if (v) return v;
+    } catch {}
+    return 'gemini-4-hydrogen-low';
+  }
+
+  function writeStoredGitCommitModel(modelId) {
+    try {
+      const clean = String(modelId || '').trim();
+      if (clean) localStorage.setItem(GIT_COMMIT_MODEL_STORAGE_KEY, clean);
+    } catch {}
+  }
+
   const storedOrbs = readStoredOrbsSettings();
   const storedGlassOptics = readStoredGlassOptics();
   const storedSmoothStreamingConfig = readStoredSmoothStreamingConfig();
@@ -211,6 +227,9 @@
     },
     convCache: new Map(),
     gitBranchCache: new Map(),
+    gitCommitModel: readStoredGitCommitModel(),
+    gitCommitJobs: new Map(),
+    compactJobs: new Map(),
     gitRpcUnsupported: false,
     lastGitFetchMs: 0,
     activePopover: null, // { kind: 'context'|'speed'|'quota'|'branch', anchorEl, convId, el }
@@ -218,6 +237,7 @@
     activeGallery: null,
     dashboardOpen: false,
     activeTab: 'overview',
+    activityMode: 'daily',
     range: 'weeklyQuota',
     dashboardData: null,
     dashboardLoading: false,
@@ -269,6 +289,7 @@
     receivedRunningProjectsPush: false,
     runningProjectsRpcUnsupported: false,
     pendingSends: [],
+    recentSentFlights: [],
     trackedQueuedItems: [],
     lastInteractedQueueCard: null,
     lastQueueActionTs: 0,
@@ -280,6 +301,12 @@
     activeFallbackDrawer: null,
     lastClickedFile: null,
     pendingSearchForUri: null,
+    updateStatus: null,
+    updatePollTimer: null,
+    updateFetching: false,
+    updateRpcBackoffUntil: 0,
+    updateSessionStartedAt: Date.now(),
+    lastUpdateErrorToastAt: 0,
     toastEl: null,
     toastTimer: null
   };

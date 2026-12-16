@@ -141,6 +141,70 @@
     return false;
   }
 
+  function isFlightTextMatch(a, b) {
+    const s1 = String(a || '').trim();
+    const s2 = String(b || '').trim();
+    if (!s1 || !s2) return false;
+    if (s1.length === 1 || s2.length === 1) return s1 === s2;
+    const p1 = s1.slice(0, Math.min(28, s1.length));
+    const p2 = s2.slice(0, Math.min(28, s2.length));
+    return s2.includes(p1) || s1.includes(p2);
+  }
+
+  function recordSentFlightFingerprint(pending, bubbleEl) {
+    const now = performance.now();
+    const list = (state.recentSentFlights || []).filter(item => (now - item.ts) < 2500);
+    const bubbleSnippet = bubbleEl ? normalizeFlightText(bubbleEl.textContent || '') : '';
+    const hasBubbleAtt = Boolean(bubbleEl?.querySelector?.('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    list.push({
+      textSnippet: bubbleSnippet || pending?.textSnippet || '',
+      hasAttachment: Boolean(hasBubbleAtt || pending?.hasAttachment),
+      sourceCardEl: pending?.sourceCardEl || null,
+      sourceKind: pending?.sourceKind || '',
+      ts: now
+    });
+    while (list.length > 10) list.shift();
+    state.recentSentFlights = list;
+  }
+
+  function isRecentlyFlownForText(textSnippet, hasAttachment, sourceCardEl = null) {
+    const now = performance.now();
+    const list = (state.recentSentFlights || []).filter(item => (now - item.ts) < 2500);
+    state.recentSentFlights = list;
+    for (const item of list) {
+      if (sourceCardEl && item.sourceCardEl === sourceCardEl) return true;
+      if (textSnippet && item.textSnippet && isFlightTextMatch(textSnippet, item.textSnippet)) return true;
+      if (!textSnippet && !item.textSnippet && hasAttachment && item.hasAttachment) return true;
+    }
+    return false;
+  }
+
+  function clearConsumedQueueTracking(pending, bubbleEl) {
+    const cardEl = pending?.sourceCardEl || null;
+    const snippet = (bubbleEl ? normalizeFlightText(bubbleEl.textContent || '') : '') || pending?.textSnippet || '';
+    const hasAtt = Boolean(pending?.hasAttachment || bubbleEl?.querySelector?.('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+    const matchesTarget = (entryCardEl, entrySnippet, entryHasAtt) => {
+      if (cardEl && entryCardEl === cardEl) return true;
+      if (snippet && entrySnippet && isFlightTextMatch(snippet, entrySnippet)) return true;
+      if (!snippet && !entrySnippet && hasAtt && entryHasAtt) return true;
+      return false;
+    };
+    state.trackedQueuedItems = (state.trackedQueuedItems || []).filter(item =>
+      !matchesTarget(item?.el || null, item?.textSnippet || '', item?.hasAttachment)
+    );
+    if (state.lastInteractedQueueCard) {
+      const lic = state.lastInteractedQueueCard;
+      if (matchesTarget(lic.el || null, lic.textSnippet || '', lic.hasAttachment)) {
+        state.lastInteractedQueueCard = null;
+      }
+    }
+    state.pendingSends = (state.pendingSends || []).filter(p => {
+      if (cardEl && p?.sourceCardEl === cardEl) return false;
+      if (p?.sourceKind === 'queue-card' && matchesTarget(p.sourceCardEl || null, p.textSnippet || '', p.hasAttachment)) return false;
+      return true;
+    });
+  }
+
   function pushPendingSend(entry) {
     if (!entry) return;
     const list = state.pendingSends;
@@ -383,7 +447,9 @@
         const curHasAtt = Boolean(item.el.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
         // React index-keyed lists can update a card node in place when the top item dequeues
         if (item.textSnippet && curText && curText !== item.textSnippet) {
-          capturePendingFromQueueCard(null, 'dequeue', item);
+          if (!isRecentlyFlownForText(item.textSnippet, item.hasAttachment, item.el)) {
+            capturePendingFromQueueCard(null, 'dequeue', item);
+          }
           item.textSnippet = curText;
           item.hasAttachment = curHasAtt;
           item.ts = now;
@@ -397,12 +463,14 @@
       } else {
         const rect = item.lastRect;
         if (rect && rect.width > 0 && rect.height > 0 && rect.bottom >= -40 && rect.top <= window.innerHeight + 40) {
-          const alreadyPending = state.pendingSends.some(p =>
-            p.sourceCardEl === item.el
-            || (p.sourceKind === 'queue-card' && (now - p.ts) < 500 && p.textSnippet === item.textSnippet && p.hasAttachment === item.hasAttachment)
-          );
-          if (!alreadyPending) {
-            capturePendingFromQueueCard(null, 'dequeue', item);
+          if (!isRecentlyFlownForText(item.textSnippet, item.hasAttachment, item.el)) {
+            const alreadyPending = state.pendingSends.some(p =>
+              p.sourceCardEl === item.el
+              || (p.sourceKind === 'queue-card' && (now - p.ts) < 15000 && p.textSnippet === item.textSnippet && p.hasAttachment === item.hasAttachment)
+            );
+            if (!alreadyPending) {
+              capturePendingFromQueueCard(null, 'dequeue', item);
+            }
           }
         }
       }

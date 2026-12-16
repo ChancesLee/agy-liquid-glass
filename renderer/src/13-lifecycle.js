@@ -22,6 +22,7 @@
     mountSettingsEnhancements();
     mountAttachmentClickability();
     mountSidePanelFilePreviews();
+    if (typeof mountUpdaterProgress === 'function') mountUpdaterProgress();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
@@ -115,6 +116,11 @@
   cleanupFns.push(() => document.removeEventListener('pointerdown', onDocPointerDown, true));
 
   const onDocClick = e => {
+    if (typeof isAttachmentDragSuppressingClick === 'function' && isAttachmentDragSuppressingClick()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (typeof tryOpenMultiImageGalleryFromClick === 'function' && tryOpenMultiImageGalleryFromClick(e)) {
       return;
     }
@@ -127,7 +133,12 @@
         closeFileMenu();
       }
     }
-    if (state.activePopover && !state.activePopover.el.contains(e.target) && !state.activePopover.anchorEl.contains(e.target)) {
+    if (
+      state.activePopover
+      && !state.activePopover.el.contains(e.target)
+      && !state.activePopover.anchorEl.contains(e.target)
+      && !state.activeDropdown?.menuEl?.contains(e.target)
+    ) {
       closePopover();
     }
     if (state.activeDropdown && !state.activeDropdown.menuEl.contains(e.target) && !state.activeDropdown.triggerEl.contains(e.target)) {
@@ -523,7 +534,9 @@
       const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
       const lastGlobalBubble = allBubbles[allBubbles.length - 1];
       for (const candidate of addedUserBubbles) {
-        let pending = matchPendingForBubble(candidate, candidate === lastGlobalBubble)
+        if (candidate.dataset.aglgFlown === '1') continue;
+        const directPending = matchPendingForBubble(candidate, candidate === lastGlobalBubble);
+        let pending = directPending
           || matchTrackedQueueItemForBubble(candidate)
           || matchInteractedQueueCardForBubble(candidate);
         if (
@@ -539,6 +552,18 @@
           pending = buildSyntheticQueueOriginPending(candidate);
         }
         if (pending) {
+          const bSnippet = normalizeFlightText(candidate.textContent || '');
+          const bHasAtt = Boolean(candidate.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
+          if (
+            (!directPending || pending.sourceKind === 'queue-card')
+            && isRecentlyFlownForText(bSnippet || pending.textSnippet, bHasAtt || pending.hasAttachment, pending.sourceCardEl)
+          ) {
+            clearConsumedQueueTracking(pending, candidate);
+            continue;
+          }
+          candidate.dataset.aglgFlown = '1';
+          recordSentFlightFingerprint(pending, candidate);
+          clearConsumedQueueTracking(pending, candidate);
           state.activeSendFlight?.finish?.(false);
           state.activeSendFlight = null;
           clearStaleFlyingAttrs();
@@ -653,6 +678,13 @@
   document.addEventListener('pointermove', onWhiteGlassPointerMove, { passive: true });
   cleanupFns.push(() => document.removeEventListener('pointermove', onWhiteGlassPointerMove));
 
+  window.addEventListener('pointerover', guardSidebarOverlayScrollbarEvent, { capture: true, passive: true });
+  window.addEventListener('scroll', guardSidebarOverlayScrollbarEvent, { capture: true, passive: true });
+  cleanupFns.push(() => {
+    window.removeEventListener('pointerover', guardSidebarOverlayScrollbarEvent, { capture: true });
+    window.removeEventListener('scroll', guardSidebarOverlayScrollbarEvent, { capture: true });
+  });
+
   const pollTimer = setInterval(() => {
     if (state.disposed || document.hidden) return;
     const now = Date.now();
@@ -712,6 +744,9 @@
     if (!state.receivedRunningProjectsPush || now - state.lastRunningProjectsFetchMs >= 30_000) {
       void refreshRunningProjects();
     }
+    if (typeof updateOrbScheduler === 'function' && !document.hidden) {
+      updateOrbScheduler();
+    }
   }, 2000);
   cleanupFns.push(() => clearInterval(pollTimer));
 
@@ -730,6 +765,8 @@
       exitSnapshotRaf = 0;
     }
     teardownMountedUi();
+    if (typeof stopAllGitCommitPolls === 'function') stopAllGitCommitPolls();
+    if (typeof stopAllCompactPolls === 'function') stopAllCompactPolls();
     orbIo?.disconnect?.();
     orbInstances.clear();
     globalThis.__aglgI18n?.dispose?.();
@@ -751,6 +788,7 @@
     delete globalThis.__aglgApplyCss;
     delete globalThis.__aglgApplySettings;
     delete globalThis.__aglgApplyRunningProjects;
+    delete globalThis.__aglgApplyUpdateStatus;
     delete globalThis.__aglgResolve;
     delete globalThis.__aglgHeartbeat;
     delete globalThis.__aglgDispose;
