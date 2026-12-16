@@ -1226,7 +1226,7 @@
           ev.stopPropagation();
           saveCurrentToDrafts(composerEl);
         }
-      }, '+ 暂存当前'));
+      }, '暂存当前'));
     }
     if (list.length > 0) {
       const queueTip = submitInfo?.isRunning
@@ -1236,7 +1236,7 @@
           : '发送草稿箱中的第 1 条任务';
       headerActions.append(el('button', {
         type: 'button',
-        className: 'aglg-draft-mini-btn aglg-draft-mini-btn-accent',
+        className: 'aglg-draft-mini-btn aglg-draft-mini-btn-queue',
         disabled: draftQueueingInProgress || sendableCount === 0,
         title: queueTip,
         onClick: ev => {
@@ -1279,24 +1279,33 @@
         }
         tags.push(formatDraftRelativeTime(draft.createdAt));
 
-        const metaRow = el('div', { className: 'aglg-draft-item-meta' },
-          ...tags.map(t => el('span', { className: 'aglg-draft-tag' }, t))
-        );
+        const metaRow = el('div', { className: 'aglg-draft-item-meta' }, tags.join(' · '));
 
-        const itemEl = el('div', { className: 'aglg-draft-item' },
+        const itemEl = el('div', {
+          className: 'aglg-draft-item',
+          role: 'button',
+          tabIndex: 0,
+          title: hasContent ? '点击与当前输入互换' : '点击恢复到输入框',
+          onClick: ev => {
+            if (ev.target?.closest?.('.aglg-draft-del-btn')) return;
+            ev.stopPropagation();
+            restoreDraftAt(composerEl, draft.id);
+          },
+          onKeyDown: ev => {
+            if (ev.target !== itemEl) return;
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              ev.stopPropagation();
+              restoreDraftAt(composerEl, draft.id);
+            }
+          }
+        },
           el('div', { className: 'aglg-draft-item-main' },
             el('div', { className: 'aglg-draft-item-preview', title: previewText }, previewText),
             metaRow
           ),
           el('div', { className: 'aglg-draft-item-ops' },
-            el('button', {
-              type: 'button',
-              className: 'aglg-draft-restore-btn',
-              onClick: ev => {
-                ev.stopPropagation();
-                restoreDraftAt(composerEl, draft.id);
-              }
-            }, hasContent ? '互换' : '恢复'),
+            el('span', { className: 'aglg-draft-restore-hint', 'aria-hidden': 'true' }, hasContent ? '互换' : '恢复'),
             el('button', {
               type: 'button',
               className: 'aglg-draft-del-btn',
