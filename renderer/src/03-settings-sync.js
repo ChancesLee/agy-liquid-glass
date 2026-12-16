@@ -212,6 +212,8 @@
     for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
     if (typeof removeBranchBars === 'function') removeBranchBars();
     else for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) node.remove();
+    if (typeof removeDraftTrays === 'function') removeDraftTrays();
+    else for (const node of document.querySelectorAll('[data-aglg-root="draft-tray"], [data-aglg-root="draft-popover"]')) node.remove();
     state.gitBranchCache.clear();
     for (const node of document.querySelectorAll('[data-aglg-mounted]')) delete node.dataset.aglgMounted;
 

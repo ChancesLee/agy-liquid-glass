@@ -247,7 +247,7 @@ body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] 
   box-shadow: var(--studio-glass-edge);
 }
 
-.surface-composer-card > :not(.absolute):not([data-testid="input-card-drag-highlight"]):not([data-aglg-root="branch-bar"]) {
+.surface-composer-card > :not(.absolute):not([data-testid="input-card-drag-highlight"]):not([data-aglg-root="branch-bar"]):not([data-aglg-root="draft-tray"]) {
   position: relative;
   z-index: 1;
 }

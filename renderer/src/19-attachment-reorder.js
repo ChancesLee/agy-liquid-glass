@@ -316,8 +316,13 @@
   // ---------------------------------------------------------------------------
   // Click-to-Insert "如图 N 所示" Badge on Composer Image Attachments
   // ---------------------------------------------------------------------------
-  const composerLastCaretRanges = new WeakMap();
-  const COMPOSER_EDITABLE_IN_CARD_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], [contenteditable="true"], textarea';
+  var composerLastCaretRanges = new WeakMap();
+  var COMPOSER_EDITABLE_IN_CARD_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], [contenteditable="true"], textarea';
+
+  function getComposerEditableSelector() {
+    return COMPOSER_EDITABLE_IN_CARD_SELECTOR
+      || 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], [contenteditable="true"], textarea';
+  }
 
   function saveCaretRangeForEditable(editable) {
     if (!editable || !editable.isConnected || !editable.isContentEditable) return;
@@ -325,6 +330,7 @@
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
     if (!editable.contains(range.startContainer) || !editable.contains(range.endContainer)) return;
+    if (!composerLastCaretRanges) composerLastCaretRanges = new WeakMap();
     composerLastCaretRanges.set(editable, range.cloneRange());
   }
 
@@ -362,7 +368,7 @@
   }
 
   function insertAttachmentRefAtCaret(card, index) {
-    const editable = card?.querySelector?.(COMPOSER_EDITABLE_IN_CARD_SELECTOR);
+    const editable = card?.querySelector?.(getComposerEditableSelector());
     if (!editable || !editable.isConnected) return false;
 
     const refText = `如图 ${index} 所示`;
@@ -378,7 +384,7 @@
       && sel.rangeCount > 0
       && isRangeInside(sel.getRangeAt(0), editable)
     );
-    const savedRange = composerLastCaretRanges.get(editable);
+    const savedRange = composerLastCaretRanges?.get?.(editable);
 
     if (!curHasLiveRange) {
       editable.focus({ preventScroll: true });
@@ -476,3 +482,730 @@
       });
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Composer Multi-Draft Left-Attached Tray (Scheme B)
+  // ---------------------------------------------------------------------------
+  var AGLG_DRAFT_STORAGE_KEY = 'aglg-composer-drafts-v1';
+  var AGLG_MAX_DRAFT_SCOPES = 10;
+  var AGLG_MAX_DRAFTS_PER_SCOPE = 10;
+  var draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map());
+  var draftComposerListeners = new WeakSet();
+  var activeDraftPopover = null; // { popEl, composerEl, anchorBtn, scopeKey }
+
+  function getDraftStore() {
+    return draftStore || (draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map()));
+  }
+
+  function getDraftComposerListeners() {
+    return draftComposerListeners || (draftComposerListeners = new WeakSet());
+  }
+
+  function loadPersistedDraftsMap() {
+    try {
+      const raw = localStorage.getItem(AGLG_DRAFT_STORAGE_KEY || 'aglg-composer-drafts-v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function persistScopeDrafts(scopeKey, list) {
+    try {
+      const maxPerScope = AGLG_MAX_DRAFTS_PER_SCOPE || 10;
+      const maxScopes = AGLG_MAX_DRAFT_SCOPES || 10;
+      const all = loadPersistedDraftsMap();
+      if (!list || list.length === 0) {
+        delete all[scopeKey];
+      } else {
+        all[scopeKey] = list.slice(0, maxPerScope).map(d => ({
+          id: d.id,
+          createdAt: d.createdAt,
+          plainText: d.plainText || '',
+          mentionCount: d.mentionCount || 0,
+          imageCount: d.imageCount || 0,
+          fileCount: d.fileCount || 0,
+          textOnlyFallback: true
+        }));
+      }
+      const keys = Object.keys(all);
+      if (keys.length > maxScopes) {
+        keys.sort((a, b) => {
+          const ta = all[a]?.[0]?.createdAt || 0;
+          const tb = all[b]?.[0]?.createdAt || 0;
+          return tb - ta;
+        });
+        for (const oldKey of keys.slice(maxScopes)) {
+          delete all[oldKey];
+        }
+      }
+      localStorage.setItem(AGLG_DRAFT_STORAGE_KEY || 'aglg-composer-drafts-v1', JSON.stringify(all));
+    } catch {}
+  }
+
+  function getDraftsForScope(scopeKey) {
+    const store = getDraftStore();
+    if (store.has(scopeKey)) {
+      return store.get(scopeKey);
+    }
+    const persisted = loadPersistedDraftsMap();
+    const list = Array.isArray(persisted[scopeKey]) ? persisted[scopeKey].map(d => ({ ...d, media: [] })) : [];
+    store.set(scopeKey, list);
+    return list;
+  }
+
+  function setDraftsForScope(scopeKey, list) {
+    const store = getDraftStore();
+    const trimmed = list.slice(0, AGLG_MAX_DRAFTS_PER_SCOPE || 10);
+    store.set(scopeKey, trimmed);
+    persistScopeDrafts(scopeKey, trimmed);
+    return trimmed;
+  }
+
+  function resolveComposerDraftBinding(composerEl) {
+    if (!composerEl || !composerEl.isConnected) return null;
+    const card = composerEl.classList?.contains('surface-composer-card')
+      ? composerEl
+      : (composerEl.querySelector('.surface-composer-card') || composerEl);
+    const editable = card?.querySelector?.(getComposerEditableSelector());
+    if (!editable || !editable.isConnected) return null;
+
+    let scopeKey = '';
+    let mediaState = null;
+    let mediaDispatch = null;
+    let mediaRef = null;
+    let mediaSetter = null;
+
+    if (typeof getReactFiber === 'function') {
+      let fiber = getReactFiber(card);
+      for (let d = 0; fiber && d < 24; d++, fiber = fiber.return) {
+        const props = fiber.memoizedProps;
+        if (props && typeof props === 'object' && ('draftScopeKey' in props || 'cascadeId' in props)) {
+          scopeKey = String(props.draftScopeKey || props.cascadeId || '');
+          let h = fiber.memoizedState;
+          const hooks = [];
+          for (let i = 0; h && i < 140; i++, h = h.next) {
+            hooks.push(h);
+          }
+          let fallbackState = null;
+          let fallbackDispatch = null;
+          let fallbackRef = null;
+          let fallbackSetter = null;
+          for (let i = 0; i < hooks.length - 2; i++) {
+            const h0 = hooks[i];
+            const h1 = hooks[i + 1];
+            const h2 = hooks[i + 2];
+            if (
+              h0.queue && typeof h0.queue.dispatch === 'function' && Array.isArray(h0.memoizedState)
+              && h1.memoizedState && typeof h1.memoizedState === 'object' && 'current' in h1.memoizedState && Array.isArray(h1.memoizedState.current)
+              && Array.isArray(h2.memoizedState) && typeof h2.memoizedState[0] === 'function' && Array.isArray(h2.memoizedState[1]) && h2.memoizedState[1].length === 0
+            ) {
+              let fnSrc = '';
+              try { fnSrc = String(h2.memoizedState[0]); } catch {}
+              if (fnSrc.includes('.current') || h1.memoizedState.current === h0.memoizedState) {
+                mediaState = h0.memoizedState;
+                mediaDispatch = h0.queue.dispatch;
+                mediaRef = h1.memoizedState;
+                mediaSetter = h2.memoizedState[0];
+                break;
+              }
+              if (!fallbackSetter) {
+                fallbackState = h0.memoizedState;
+                fallbackDispatch = h0.queue.dispatch;
+                fallbackRef = h1.memoizedState;
+                fallbackSetter = h2.memoizedState[0];
+              }
+            }
+          }
+          if (!mediaSetter && fallbackSetter) {
+            mediaState = fallbackState;
+            mediaDispatch = fallbackDispatch;
+            mediaRef = fallbackRef;
+            mediaSetter = fallbackSetter;
+          }
+          if (scopeKey) break;
+        }
+      }
+    }
+
+    if (!scopeKey) {
+      const ctxGroup = composerEl.querySelector('[data-aglg-root="composer"][data-conv-id]');
+      scopeKey = ctxGroup?.dataset?.convId || location.pathname || '__default__';
+    }
+
+    return {
+      composerEl,
+      card,
+      editable,
+      scopeKey,
+      getMedia: () => {
+        if (Array.isArray(mediaRef?.current) && mediaRef.current.length > 0) return mediaRef.current.slice();
+        if (Array.isArray(mediaState) && mediaState.length > 0) return mediaState.slice();
+        return [];
+      },
+      setMedia: arr => {
+        const next = Array.isArray(arr) ? arr.slice() : [];
+        if (typeof mediaSetter === 'function') {
+          mediaSetter(next);
+        }
+        if (next.length === 0 && typeof mediaDispatch === 'function' && (!mediaRef?.current || mediaRef.current.length === 0)) {
+          mediaDispatch(next);
+        }
+      }
+    };
+  }
+
+  function collectMentionLabels(editorJson) {
+    const labels = [];
+    const walk = node => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'contextScopeItemMention' || node.type === 'beautifulMention') {
+        const label = String(node.value || node.trigger || '').trim();
+        if (label) labels.push(label);
+      }
+      if (Array.isArray(node.children)) {
+        for (const ch of node.children) walk(ch);
+      }
+    };
+    walk(editorJson?.root);
+    return labels;
+  }
+
+  function countMediaKinds(media) {
+    let imageCount = 0;
+    let fileCount = 0;
+    for (const m of media || []) {
+      const mime = String(m?.mimeType || '').toLowerCase();
+      if (mime.startsWith('image/')) imageCount += 1;
+      else fileCount += 1;
+    }
+    return { imageCount, fileCount };
+  }
+
+  function hasComposerContent(binding) {
+    if (!binding) return false;
+    if (binding.getMedia().length > 0) return true;
+    const { editable } = binding;
+    const ed = editable.__lexicalEditor;
+    if (ed && typeof ed.getEditorState === 'function') {
+      try {
+        const es = ed.getEditorState();
+        if (typeof es.isEmpty === 'function' && !es.isEmpty()) {
+          const json = typeof es.toJSON === 'function' ? es.toJSON() : null;
+          if (collectMentionLabels(json).length > 0) return true;
+        }
+      } catch {}
+    }
+    const stripped = (editable.textContent || '').replace(/[\u200B\u200C\u200D\uFEFF\s]/g, '');
+    if (stripped.length > 0) return true;
+    return Boolean(editable.querySelector?.('bdi, img, button, [data-lexical-decorator="true"]'));
+  }
+
+  function captureDraftSnapshot(binding) {
+    const { editable } = binding;
+    const ed = editable.__lexicalEditor;
+    let editorState = null;
+    let editorJson = null;
+    let plainText = '';
+    if (ed && typeof ed.getEditorState === 'function') {
+      try {
+        const cur = ed.getEditorState();
+        editorState = typeof cur.clone === 'function' ? cur.clone() : cur;
+        editorJson = typeof cur.toJSON === 'function' ? cur.toJSON() : null;
+      } catch {}
+    }
+    if (editable.tagName === 'TEXTAREA' || editable.tagName === 'INPUT') {
+      plainText = editable.value || '';
+    } else {
+      plainText = (editable.innerText || editable.textContent || '').replace(/\u200B/g, '').trimEnd();
+    }
+    const mentions = collectMentionLabels(editorJson);
+    const media = binding.getMedia();
+    const { imageCount, fileCount } = countMediaKinds(media);
+    return {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+      editorState,
+      editorJson,
+      plainText,
+      mentionCount: mentions.length,
+      media,
+      imageCount,
+      fileCount,
+      textOnlyFallback: false
+    };
+  }
+
+  function formatDraftSummary(draft) {
+    const parts = [];
+    if ((draft.plainText || '').replace(/[\u200B\s]/g, '').length > 0) parts.push('文本');
+    if (draft.mentionCount > 0) parts.push(`${draft.mentionCount} 个引用`);
+    if (draft.imageCount > 0) parts.push(`${draft.imageCount} 张图`);
+    if (draft.fileCount > 0) parts.push(`${draft.fileCount} 个文件`);
+    return parts.join(' + ') || '草稿内容';
+  }
+
+  function formatDraftRelativeTime(ts) {
+    const diffSec = Math.max(0, Math.round((Date.now() - Number(ts || 0)) / 1000));
+    if (diffSec < 60) return '刚刚';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} 分钟前`;
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return `${diffHour} 小时前`;
+    return `${Math.floor(diffHour / 24)} 天前`;
+  }
+
+  function clearComposerState(binding) {
+    const { editable } = binding;
+    if (editable.tagName === 'TEXTAREA' || editable.tagName === 'INPUT') {
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(editable), 'value')?.set;
+      if (setter) setter.call(editable, '');
+      else editable.value = '';
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      clearEditableInput(editable);
+    }
+    binding.setMedia([]);
+    requestAnimationFrame(() => {
+      if (state.disposed) return;
+      mountAttachmentRefBadges();
+      if (typeof scheduleSmoothCaret === 'function' && typeof caretEntries !== 'undefined' && caretEntries.has(editable)) {
+        scheduleSmoothCaret(editable);
+      }
+    });
+  }
+
+  function applyDraftSnapshot(binding, draft) {
+    const { editable } = binding;
+    const ed = editable.__lexicalEditor;
+    if (draft.editorState && ed && typeof ed.setEditorState === 'function') {
+      try {
+        const cloned = typeof draft.editorState.clone === 'function' ? draft.editorState.clone() : draft.editorState;
+        ed.setEditorState(cloned);
+        editable.focus({ preventScroll: true });
+      } catch {
+        setComposerInputText(editable, draft.plainText || '');
+      }
+    } else if (draft.plainText) {
+      setComposerInputText(editable, draft.plainText);
+    } else {
+      clearEditableInput(editable);
+    }
+    binding.setMedia(Array.isArray(draft.media) ? draft.media : []);
+    requestAnimationFrame(() => {
+      if (state.disposed) return;
+      mountAttachmentRefBadges();
+      if (typeof scheduleSmoothCaret === 'function' && typeof caretEntries !== 'undefined' && caretEntries.has(editable)) {
+        scheduleSmoothCaret(editable);
+      }
+    });
+    setTimeout(() => {
+      if (!state.disposed) mountAttachmentRefBadges();
+    }, 120);
+  }
+
+  function syncDraftTrayEl(trayEl, binding) {
+    if (!trayEl || !binding) return;
+    const list = getDraftsForScope(binding.scopeKey);
+    const hasContent = hasComposerContent(binding);
+    const count = list.length;
+
+    trayEl.dataset.hasDrafts = count > 0 ? '1' : '0';
+    const saveBtn = trayEl.querySelector('.aglg-draft-btn-save');
+    if (saveBtn) {
+      saveBtn.dataset.empty = hasContent ? '0' : '1';
+      saveBtn.setAttribute('aria-disabled', hasContent ? 'false' : 'true');
+    }
+    const listBtn = trayEl.querySelector('.aglg-draft-btn-list');
+    const countEl = trayEl.querySelector('.aglg-draft-count');
+    if (listBtn && countEl) {
+      const label = count > 9 ? '9+' : String(count);
+      countEl.hidden = count === 0;
+      if (countEl.textContent !== label) countEl.textContent = label;
+      const expanded = Boolean(activeDraftPopover && activeDraftPopover.composerEl === binding.composerEl);
+      listBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    }
+  }
+
+  function syncAllDraftTrays() {
+    for (const trayEl of document.querySelectorAll('[data-aglg-root="draft-tray"]')) {
+      const card = trayEl.closest('.surface-composer-card');
+      const binding = resolveComposerDraftBinding(card);
+      if (binding) syncDraftTrayEl(trayEl, binding);
+    }
+  }
+
+  function closeDraftPopover(immediate = false) {
+    if (!activeDraftPopover) return;
+    const pop = activeDraftPopover;
+    activeDraftPopover = null;
+    pop.anchorBtn?.setAttribute('aria-expanded', 'false');
+    if (typeof dismissAnimatedEl === 'function') {
+      dismissAnimatedEl(pop.popEl, { immediate, durationMs: 140 });
+    } else {
+      pop.popEl?.remove();
+    }
+  }
+
+  function positionDraftPopover(popEl, anchorEl, composerEl) {
+    if (!popEl || !anchorEl?.isConnected) return;
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const cardRect = composerEl?.isConnected ? composerEl.getBoundingClientRect() : anchorRect;
+    const pw = popEl.offsetWidth || 320;
+    const ph = popEl.offsetHeight || 200;
+    const margin = 12;
+    let left = cardRect.left;
+    if (left + pw > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - pw - margin);
+    }
+    left = Math.max(margin, left);
+    let top = cardRect.top - ph - 8;
+    if (top < margin) {
+      top = Math.min(window.innerHeight - ph - margin, cardRect.bottom + 8);
+    }
+    popEl.style.left = `${Math.round(left)}px`;
+    popEl.style.top = `${Math.round(Math.max(margin, top))}px`;
+  }
+
+  function saveCurrentToDrafts(composerEl) {
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) return false;
+    if (!hasComposerContent(binding)) {
+      if (typeof showToast === 'function') showToast('输入框暂无可暂存的内容', false);
+      return false;
+    }
+    const snap = captureDraftSnapshot(binding);
+    const list = getDraftsForScope(binding.scopeKey).slice();
+    list.unshift(snap);
+    setDraftsForScope(binding.scopeKey, list);
+    clearComposerState(binding);
+    syncAllDraftTrays();
+    if (activeDraftPopover && activeDraftPopover.composerEl === binding.card) {
+      renderDraftPopoverContent();
+    }
+    if (typeof showToast === 'function') {
+      showToast(`已暂存到草稿箱（${formatDraftSummary(snap)}）`, false);
+    }
+    return true;
+  }
+
+  function restoreDraftAt(composerEl, draftId) {
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) return false;
+    const list = getDraftsForScope(binding.scopeKey).slice();
+    const idx = list.findIndex(d => d.id === draftId);
+    if (idx < 0) return false;
+
+    const target = list[idx];
+    const hadContent = hasComposerContent(binding);
+    if (hadContent) {
+      const currentSnap = captureDraftSnapshot(binding);
+      list.splice(idx, 1, currentSnap);
+    } else {
+      list.splice(idx, 1);
+    }
+    setDraftsForScope(binding.scopeKey, list);
+    applyDraftSnapshot(binding, target);
+    syncAllDraftTrays();
+    closeDraftPopover();
+    if (typeof showToast === 'function') {
+      showToast(
+        hadContent
+          ? `已互换草稿（${formatDraftSummary(target)}）`
+          : `已恢复草稿（${formatDraftSummary(target)}）`,
+        false
+      );
+    }
+    return true;
+  }
+
+  function deleteDraftAt(composerEl, draftId) {
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) return false;
+    const list = getDraftsForScope(binding.scopeKey).filter(d => d.id !== draftId);
+    setDraftsForScope(binding.scopeKey, list);
+    syncAllDraftTrays();
+    if (activeDraftPopover && activeDraftPopover.composerEl === binding.card) {
+      renderDraftPopoverContent();
+    }
+    return true;
+  }
+
+  function clearAllDrafts(composerEl) {
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) return;
+    setDraftsForScope(binding.scopeKey, []);
+    syncAllDraftTrays();
+    closeDraftPopover();
+    if (typeof showToast === 'function') showToast('已清空当前会话草稿箱', false);
+  }
+
+  function renderDraftPopoverContent() {
+    if (!activeDraftPopover) return;
+    const { popEl, composerEl, anchorBtn } = activeDraftPopover;
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) {
+      closeDraftPopover(true);
+      return;
+    }
+
+    const list = getDraftsForScope(binding.scopeKey);
+    const hasContent = hasComposerContent(binding);
+    popEl.innerHTML = '';
+
+    const headerActions = el('div', { className: 'aglg-draft-pop-actions' });
+    if (hasContent) {
+      headerActions.append(el('button', {
+        type: 'button',
+        className: 'aglg-draft-mini-btn',
+        onClick: ev => {
+          ev.stopPropagation();
+          saveCurrentToDrafts(composerEl);
+        }
+      }, '+ 暂存当前'));
+    }
+    if (list.length > 0) {
+      headerActions.append(el('button', {
+        type: 'button',
+        className: 'aglg-draft-mini-btn aglg-draft-mini-btn-muted',
+        onClick: ev => {
+          ev.stopPropagation();
+          clearAllDrafts(composerEl);
+        }
+      }, '清空'));
+    }
+
+    const head = el('div', { className: 'aglg-pop-head' },
+      el('div', { className: 'aglg-draft-pop-title-group' },
+        el('span', { className: 'aglg-pop-title' }, '草稿箱'),
+        el('span', { className: 'aglg-pop-sub' }, `${list.length} 条`)
+      ),
+      headerActions
+    );
+    popEl.append(head);
+
+    if (list.length === 0) {
+      popEl.append(el('div', { className: 'aglg-draft-empty' }, '暂无草稿，点击左侧「+」可先暂存当前输入与附件'));
+    } else {
+      const listEl = el('div', { className: 'aglg-draft-list' });
+      for (const draft of list) {
+        const previewText = (draft.plainText || '').replace(/\s+/g, ' ').trim() || '（仅附件 / 引用草稿）';
+        const tags = [];
+        if (draft.mentionCount > 0) tags.push(`${draft.mentionCount} @引用`);
+        if (draft.imageCount > 0) tags.push(`${draft.imageCount} 图`);
+        if (draft.fileCount > 0) tags.push(`${draft.fileCount} 文件`);
+        if (draft.textOnlyFallback && (draft.imageCount > 0 || draft.fileCount > 0)) {
+          tags.push('重启后仅保留文字');
+        }
+        tags.push(formatDraftRelativeTime(draft.createdAt));
+
+        const metaRow = el('div', { className: 'aglg-draft-item-meta' },
+          ...tags.map(t => el('span', { className: 'aglg-draft-tag' }, t))
+        );
+
+        const itemEl = el('div', { className: 'aglg-draft-item' },
+          el('div', { className: 'aglg-draft-item-main' },
+            el('div', { className: 'aglg-draft-item-preview', title: previewText }, previewText),
+            metaRow
+          ),
+          el('div', { className: 'aglg-draft-item-ops' },
+            el('button', {
+              type: 'button',
+              className: 'aglg-draft-restore-btn',
+              onClick: ev => {
+                ev.stopPropagation();
+                restoreDraftAt(composerEl, draft.id);
+              }
+            }, hasContent ? '互换' : '恢复'),
+            el('button', {
+              type: 'button',
+              className: 'aglg-draft-del-btn',
+              title: '删除此草稿',
+              'aria-label': '删除此草稿',
+              onClick: ev => {
+                ev.stopPropagation();
+                deleteDraftAt(composerEl, draft.id);
+              }
+            }, '×')
+          )
+        );
+        listEl.append(itemEl);
+      }
+      popEl.append(listEl);
+    }
+
+    requestAnimationFrame(() => {
+      if (activeDraftPopover?.popEl === popEl) {
+        positionDraftPopover(popEl, anchorBtn, binding.card);
+      }
+    });
+  }
+
+  function openDraftPopover(composerEl, anchorBtn) {
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) return;
+    if (activeDraftPopover && activeDraftPopover.composerEl === binding.card) {
+      closeDraftPopover();
+      return;
+    }
+    if (typeof closePopover === 'function') closePopover(true);
+    if (typeof closeDropdown === 'function') closeDropdown(true);
+    if (typeof closeBranchMenu === 'function') closeBranchMenu(true);
+    closeDraftPopover(true);
+
+    const popEl = el('div', {
+      className: 'aglg-popover aglg-draft-popover',
+      'data-aglg-root': 'draft-popover',
+      role: 'dialog',
+      'aria-label': '草稿箱',
+      onPointerdown: ev => ev.stopPropagation(),
+      onClick: ev => ev.stopPropagation()
+    });
+    document.body.append(popEl);
+    anchorBtn?.setAttribute('aria-expanded', 'true');
+    activeDraftPopover = { popEl, composerEl: binding.card, anchorBtn, scopeKey: binding.scopeKey };
+    renderDraftPopoverContent();
+    positionDraftPopover(popEl, anchorBtn, binding.card);
+  }
+
+  function buildDraftSaveSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: '14', height: '14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M8 3.2v9.6M3.2 8h9.6' })
+    );
+  }
+
+  function buildDraftBoxSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: '13.5', height: '13.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M2.2 9.2h3.1l1 1.7h3.4l1-1.7h3.1' }),
+      svgEl('path', { d: 'M3.6 3.5h8.8l1.4 5.7v3a1.3 1.3 0 0 1-1.3 1.3h-9A1.3 1.3 0 0 1 2.2 12.2v-3l1.4-5.7z' })
+    );
+  }
+
+  function mountDraftTrays() {
+    if (!isPluginUiActive()) {
+      removeDraftTrays();
+      return;
+    }
+
+    for (const tray of document.querySelectorAll('[data-aglg-root="draft-tray"]')) {
+      const parentCard = tray.parentElement;
+      if (!parentCard || !parentCard.classList?.contains('surface-composer-card') || !parentCard.isConnected) {
+        tray.remove();
+      }
+    }
+
+    for (const card of document.querySelectorAll('.surface-composer-card')) {
+      const binding = resolveComposerDraftBinding(card);
+      if (!binding) continue;
+
+      if (!getDraftComposerListeners().has(card)) {
+        getDraftComposerListeners().add(card);
+        const onEditSignal = () => {
+          const t = card.querySelector(':scope > [data-aglg-root="draft-tray"]');
+          const b = resolveComposerDraftBinding(card);
+          if (t && b) syncDraftTrayEl(t, b);
+        };
+        card.addEventListener('input', onEditSignal, true);
+      }
+
+      let tray = card.querySelector(':scope > [data-aglg-root="draft-tray"]');
+      if (!tray) {
+        const saveBtn = el('button', {
+          type: 'button',
+          className: 'aglg-draft-btn aglg-draft-btn-save no-focus-ring',
+          title: '暂存当前内容到草稿（含文字、@引用与附件）',
+          'aria-label': '暂存当前内容到草稿',
+          onPointerdown: ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          },
+          onMousedown: ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          },
+          onClick: ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            saveCurrentToDrafts(card);
+          }
+        }, buildDraftSaveSvg());
+
+        const countEl = el('span', { className: 'aglg-draft-count', hidden: true });
+        const listBtn = el('button', {
+          type: 'button',
+          className: 'aglg-draft-btn aglg-draft-btn-list no-focus-ring',
+          title: '打开草稿箱（可恢复或与当前内容互换）',
+          'aria-label': '打开草稿箱',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': 'false',
+          onPointerdown: ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          },
+          onMousedown: ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          },
+          onClick: ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openDraftPopover(card, listBtn);
+          }
+        }, buildDraftBoxSvg(), countEl);
+
+        tray = el('div', {
+          className: 'aglg-draft-tray',
+          'data-aglg-root': 'draft-tray',
+          'data-aglg-placement': 'left'
+        }, saveBtn, listBtn);
+        card.prepend(tray);
+      }
+
+      const mainBody = card.closest('[data-main-content-body="true"]');
+      const cardRect = card.getBoundingClientRect();
+      const mainRect = mainBody?.getBoundingClientRect();
+      const leftGutter = mainRect ? (cardRect.left - mainRect.left) : cardRect.left;
+      const placement = leftGutter < 42 ? 'top-left' : 'left';
+      if (tray.dataset.aglgPlacement !== placement) {
+        tray.dataset.aglgPlacement = placement;
+      }
+
+      syncDraftTrayEl(tray, binding);
+    }
+
+    if (activeDraftPopover && !activeDraftPopover.composerEl?.isConnected) {
+      closeDraftPopover(true);
+    }
+  }
+
+  function removeDraftTrays() {
+    closeDraftPopover(true);
+    for (const node of document.querySelectorAll('[data-aglg-root="draft-tray"], [data-aglg-root="draft-popover"]')) {
+      node.remove();
+    }
+  }
+
+  const onDraftGlobalPointerDown = ev => {
+    if (!activeDraftPopover) return;
+    const t = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
+    if (t?.closest?.('[data-aglg-root="draft-popover"], [data-aglg-root="draft-tray"]')) return;
+    closeDraftPopover();
+  };
+  const onDraftGlobalKeyDown = ev => {
+    if (ev.key === 'Escape' && activeDraftPopover) {
+      closeDraftPopover();
+    }
+  };
+  document.addEventListener('pointerdown', onDraftGlobalPointerDown, true);
+  document.addEventListener('keydown', onDraftGlobalKeyDown, true);
+  cleanupFns.push(() => {
+    document.removeEventListener('pointerdown', onDraftGlobalPointerDown, true);
+    document.removeEventListener('keydown', onDraftGlobalKeyDown, true);
+    removeDraftTrays();
+  });
