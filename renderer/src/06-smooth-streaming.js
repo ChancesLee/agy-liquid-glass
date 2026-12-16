@@ -67,6 +67,11 @@
     let primaryScroller = null;
     for (const scroller of scrollers) {
       if (!primaryScroller) primaryScroller = scroller;
+      const scrollerParent = scroller.parentElement;
+      if (scrollerParent && scrollerParent !== sidebarRoot && !scrollerParent.classList.contains('scrollbar-none')) {
+        scrollerParent.classList.add('scrollbar-none');
+        scrollerParent.dataset.aglgScrollbarNone = '1';
+      }
       if (!scroller.classList.contains('scrollbar-none')) {
         scroller.classList.add('scrollbar-none');
         scroller.dataset.aglgScrollbarNone = '1';
@@ -331,6 +336,7 @@
     lastConvId: '',
     lastPathname: typeof location !== 'undefined' ? location.pathname : '',
     convSwitchedAt: 0,
+    needsRouteSnapshot: false,
     blockHorizon: 0,
     stepHorizon: 0,
     animatedBlocks: new WeakSet(),
@@ -850,10 +856,11 @@
     smoothStream.lastPathname = curPath;
     if (activeConvId) smoothStream.lastConvId = activeConvId;
     smoothStream.convSwitchedAt = performance.now();
+    smoothStream.needsRouteSnapshot = true;
     smoothStream.lastGeneratingTs = 0;
     smoothStream.blockHorizon = 0;
     smoothStream.stepHorizon = 0;
-    snapshotExistingMarkdownRoots();
+    clearStreamExitGhosts();
     clearGpuGlide({ bakeIntoScrollTop: false });
     return true;
   }
@@ -867,9 +874,10 @@
     const scroller = getActiveMainScroller();
     if (!routeSwitched && scroller !== smoothStream.scroller) {
       smoothStream.convSwitchedAt = performance.now();
+      smoothStream.needsRouteSnapshot = true;
       smoothStream.blockHorizon = 0;
       smoothStream.stepHorizon = 0;
-      snapshotExistingMarkdownRoots();
+      clearStreamExitGhosts();
       clearGpuGlide({ bakeIntoScrollTop: false });
     }
     if (!scroller) {
@@ -1069,20 +1077,17 @@
     smoothStream.lastStreamMutationTs = now;
 
     if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
-      for (const rec of records) {
-        for (const node of rec.addedNodes || []) {
-          if (node.nodeType !== 1 || node.closest?.('[data-aglg-root]')) continue;
-          smoothStream.seenAgentNodes.add(node);
-          for (const desc of node.querySelectorAll?.('[data-step-rows] > *, [data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]') || []) {
-            smoothStream.seenAgentNodes.add(desc);
-          }
-        }
-      }
       return;
     }
 
     const generatingNow = isHostGeneratingNow();
     if (!generatingNow) {
+      return;
+    }
+
+    if (smoothStream.needsRouteSnapshot) {
+      smoothStream.needsRouteSnapshot = false;
+      snapshotExistingMarkdownRoots();
       return;
     }
 
@@ -1263,6 +1268,11 @@
     }
 
     if (!isHostStrictlyGeneratingNow()) {
+      return;
+    }
+    if (smoothStream.needsRouteSnapshot) {
+      smoothStream.needsRouteSnapshot = false;
+      snapshotExistingMarkdownRoots();
       return;
     }
 

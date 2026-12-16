@@ -918,16 +918,13 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 /* Hide visual scrollbar on the main left sidebar (native & custom ScrollArea) while keeping scrolling functional */
 :is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(
   [data-sidebar-scroll-container="true"],
-  [data-sidebar-scroll-container="true"] *,
-  div:has(> [data-sidebar-scroll-container="true"]),
+  [data-aglg-scrollbar-none="1"],
+  [data-aglg-hide-scrollbar="1"],
   [data-testid="conversation-list-sidebar"],
-  [data-testid="conversation-list-sidebar"] *,
   [data-sidebar="sidebar"],
-  [data-sidebar="sidebar"] *,
   div.bg-sidebar,
-  div.bg-sidebar *,
   aside.bg-sidebar,
-  aside.bg-sidebar *
+  :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"]) :is(.overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport])
 ) {
   scrollbar-width: none !important;
   scrollbar-color: transparent transparent !important;
@@ -936,16 +933,13 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 
 :is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(
   [data-sidebar-scroll-container="true"],
-  [data-sidebar-scroll-container="true"] *,
-  div:has(> [data-sidebar-scroll-container="true"]),
+  [data-aglg-scrollbar-none="1"],
+  [data-aglg-hide-scrollbar="1"],
   [data-testid="conversation-list-sidebar"],
-  [data-testid="conversation-list-sidebar"] *,
   [data-sidebar="sidebar"],
-  [data-sidebar="sidebar"] *,
   div.bg-sidebar,
-  div.bg-sidebar *,
   aside.bg-sidebar,
-  aside.bg-sidebar *
+  :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"]) :is(.overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport])
 )::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
@@ -955,19 +949,19 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 
 :is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(
   [data-sidebar-scroll-container="true"],
-  [data-sidebar-scroll-container="true"] *,
+  [data-aglg-scrollbar-none="1"],
+  [data-aglg-hide-scrollbar="1"],
   [data-testid="conversation-list-sidebar"],
-  [data-testid="conversation-list-sidebar"] *,
+  [data-sidebar="sidebar"],
   div.bg-sidebar,
-  div.bg-sidebar *,
   aside.bg-sidebar,
-  aside.bg-sidebar *
+  :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"]) :is(.overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport])
 )::-webkit-scrollbar-thumb {
   display: none !important;
   background: transparent !important;
 }
 
-:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"], div:has(> [data-sidebar-scroll-container="true"])) :is(
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"], [data-aglg-hide-scrollbar="1"], [data-aglg-scrollbar-none="1"]) :is(
   [data-overlay-scrollbar-track],
   [data-testid="overlay-scrollbar"],
   [role="scrollbar"],
@@ -985,21 +979,22 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 }
 
 /* Restore normal subtle scrollbar inside the Settings modal sidebar (.agy-dialog .bg-sidebar) */
-html body[data-agy-theme] .agy-dialog .bg-sidebar,
-html body[data-agy-theme] .agy-dialog .bg-sidebar * {
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar,
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar :is([data-sidebar-scroll-container="true"], .overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport]) {
   scrollbar-width: auto !important;
   scrollbar-color: auto !important;
+  -ms-overflow-style: auto !important;
 }
 
-html body[data-agy-theme] .agy-dialog .bg-sidebar::-webkit-scrollbar,
-html body[data-agy-theme] .agy-dialog .bg-sidebar *::-webkit-scrollbar {
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar::-webkit-scrollbar,
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar :is([data-sidebar-scroll-container="true"], .overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport])::-webkit-scrollbar {
   display: block !important;
   width: 6px !important;
   height: 6px !important;
 }
 
-html body[data-agy-theme] .agy-dialog .bg-sidebar::-webkit-scrollbar-thumb,
-html body[data-agy-theme] .agy-dialog .bg-sidebar *::-webkit-scrollbar-thumb {
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar::-webkit-scrollbar-thumb,
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar :is([data-sidebar-scroll-container="true"], .overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport])::-webkit-scrollbar-thumb {
   display: block !important;
   background: var(--studio-line) !important;
 }
