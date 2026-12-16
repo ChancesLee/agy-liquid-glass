@@ -1143,9 +1143,9 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
   left: 0 !important;
   top: 14px !important;
   z-index: 15 !important;
-  width: auto !important;
+  width: 28px !important;
   max-width: 28px !important;
-  max-height: 152px !important;
+  max-height: 156px !important;
   border: 0 !important;
   border-radius: 0 11px 11px 0 !important;
   overflow: hidden !important;
@@ -1162,24 +1162,27 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
 
 [data-aglg-fork-banner="1"] > div,
 [data-testid="fork-banner-deleted-parent"] > div {
-  width: auto !important;
+  width: 100% !important;
   max-width: none !important;
   margin: 0 !important;
-  padding: 8px 5px !important;
+  padding: 8px 4px !important;
+  box-sizing: border-box !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
+  justify-content: center !important;
   gap: 5px !important;
   writing-mode: vertical-rl !important;
   text-orientation: mixed !important;
   font-size: 11px !important;
-  line-height: 1.15 !important;
-  max-height: 152px !important;
+  line-height: 1 !important;
+  max-height: 156px !important;
   overflow: hidden !important;
   white-space: nowrap !important;
 }
 
 :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) svg {
+  display: block !important;
   width: 13px !important;
   height: 13px !important;
   flex-shrink: 0 !important;
@@ -1187,22 +1190,36 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
 }
 
 :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) > div > :not(svg) {
-  max-height: 112px !important;
+  min-height: 0 !important;
+  max-height: 116px !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
 }
 
-:is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) button {
-  display: inline !important;
+:is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) :is(button, a) {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
   padding: 0 !important;
   margin: 0 !important;
   border: 0 !important;
   background: transparent !important;
   color: inherit !important;
   font: inherit !important;
-  line-height: inherit !important;
-  max-height: 92px !important;
+  line-height: 1 !important;
+  min-height: 0 !important;
+  max-height: 98px !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+:is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) :is(button, a) > :not(svg) {
+  min-height: 0 !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
