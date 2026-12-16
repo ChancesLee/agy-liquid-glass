@@ -9,6 +9,35 @@
     return '';
   }
 
+  const EMPTY_CONV_TELEMETRY = Object.freeze({
+    conversationId: '',
+    title: '新会话',
+    modelName: '',
+    context: Object.freeze({
+      usedTokens: 0,
+      maxTokens: 512_000,
+      percent: 0,
+      categories: Object.freeze([]),
+      estimated: true,
+      compacted: false,
+      preCompactPercent: null,
+      compactionCount: 0,
+      source: 'empty'
+    }),
+    speed: Object.freeze({
+      latestTokPerSec: null,
+      avgTokPerSec: null,
+      latestTtftMs: null,
+      cacheHitRate: 0,
+      totalInputTokens: 0,
+      totalCacheReadTokens: 0,
+      totalOutputTokens: 0,
+      totalThinkingTokens: 0,
+      requestCount: 0,
+      recentSpeeds: Object.freeze([])
+    })
+  });
+
   // ---------------------------------------------------------------------------
   // Figure 1: Composer Telemetry Capsules (Context Ring & tok/s)
   // ---------------------------------------------------------------------------
@@ -101,7 +130,7 @@
     if (!Array.isArray(groups) || !groups.length) return null;
     const triggerEl = groupEl?.closest?.('.surface-composer-card')?.querySelector?.('[data-testid="model-selector-trigger"]');
     const origTriggerText = triggerEl ? getI18nOriginalText(triggerEl) : '';
-    const modelText = String(origTriggerText || triggerEl?.textContent || state.convCache.get(convId || '__latest__')?.modelName || '');
+    const modelText = String(origTriggerText || triggerEl?.textContent || (convId ? state.convCache.get(convId)?.modelName : '') || '');
     let matched = null;
     if (/claude|opus|sonnet|haiku|gpt/i.test(modelText)) {
       matched = groups.find(g => /claude|gpt/i.test(g.displayName));
@@ -778,7 +807,11 @@
   }
 
   async function triggerContextCompact(anchorEl, convId) {
-    const key = convId || '__latest__';
+    if (!convId) {
+      showToast('当前为新会话，暂无可压缩上下文', true);
+      return;
+    }
+    const key = convId;
     const existing = state.compactJobs.get(key);
     if (existing?.status === 'running') return;
 
@@ -935,8 +968,8 @@
       renderQuotaPopoverContent(popEl);
       return;
     }
-    const key = convId || '__latest__';
-    const data = state.convCache.get(key);
+    const isNewConv = !convId;
+    const data = isNewConv ? EMPTY_CONV_TELEMETRY : state.convCache.get(convId);
     if (!data) {
       popEl.append(el('div', { className: 'aglg-muted' }, '正在读取本地会话遥测...'));
       return;
@@ -944,11 +977,11 @@
 
     if (kind === 'context') {
       const ctx = data.context;
-      const compactJob = state.compactJobs.get(key);
+      const compactJob = isNewConv ? null : state.compactJobs.get(convId);
       const isCompacting = compactJob?.status === 'running';
       const isCompactDone = compactJob?.status === 'done' && (Date.now() - (compactJob.finishedAt || 0) < 12_000);
       if (compactJob?.status === 'done' && !isCompactDone) {
-        state.compactJobs.delete(key);
+        state.compactJobs.delete(convId);
       }
 
       const pctText = ctx.compacted ? `≈${ctx.percent.toFixed(1)}%` : `${ctx.percent.toFixed(1)}%`;
@@ -968,8 +1001,8 @@
         type: 'button',
         className: 'aglg-ctx-compact-btn no-focus-ring',
         'data-state': compactState,
-        disabled: isCompacting || isCompactDone,
-        title: '一键压缩上下文 (/compact)',
+        disabled: isNewConv || isCompacting || isCompactDone || !(ctx.usedTokens > 0),
+        title: (isNewConv || !(ctx.usedTokens > 0)) ? '暂无可压缩的上下文' : '一键压缩上下文 (/compact)',
         'aria-label': '一键压缩上下文',
         onClick: ev => {
           ev.stopPropagation();
@@ -1002,7 +1035,7 @@
           );
         }
       } else {
-        popEl.append(el('div', { className: 'aglg-muted' }, '当前会话暂无分段上下文详情'));
+        popEl.append(el('div', { className: 'aglg-muted' }, isNewConv ? '新会话发送首条消息后显示上下文明细' : '当前会话暂无分段上下文详情'));
       }
       if (ctx.compacted) {
         const preHint = ctx.preCompactPercent != null ? `（原 ${ctx.preCompactPercent}% → 约 ${ctx.percent}%）` : '';
@@ -1275,7 +1308,13 @@
   }
 
   function updateComposerGroup(group, convId) {
-    const data = state.convCache.get(convId || '__latest__');
+    const normalizedConvId = convId || '';
+    const cached = normalizedConvId ? state.convCache.get(normalizedConvId) : null;
+    const convChanged = group.dataset.renderedConvId !== normalizedConvId;
+    const data = normalizedConvId ? (cached || (convChanged ? EMPTY_CONV_TELEMETRY : null)) : EMPTY_CONV_TELEMETRY;
+    if (convChanged) {
+      group.dataset.renderedConvId = normalizedConvId;
+    }
     const ctxBtn = group.querySelector('[data-aglg-pill="context"]');
     const speedBtn = group.querySelector('[data-aglg-pill="speed"]');
     const quotaBtn = group.querySelector('[data-aglg-pill="quota"]');
@@ -1465,18 +1504,16 @@
       const cid = group.dataset.convId || '';
       if (cid) convIds.add(cid);
     }
-    if (!convIds.size) convIds.add('');
 
     let changed = false;
     for (const cid of convIds) {
       try {
         const data = await callHost('telemetry.conversation', { conversationId: cid });
         if (data) {
-          const key = cid || '__latest__';
-          const prevSig = telemetrySig(state.convCache.get(key));
+          const prevSig = telemetrySig(state.convCache.get(cid));
           const nextSig = telemetrySig(data);
           if (prevSig !== nextSig) changed = true;
-          setBoundedMapEntry(state.convCache, key, data, 64);
+          setBoundedMapEntry(state.convCache, cid, data, 64);
           if (data.conversationId) setBoundedMapEntry(state.convCache, data.conversationId, data, 64);
         }
       } catch {}
