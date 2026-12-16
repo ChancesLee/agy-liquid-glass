@@ -29,6 +29,29 @@
 
 ## 安装与卸载
 
+**前置条件**：已安装 **Antigravity 2.0**、**Node.js >= 22.13**（需位于系统 `PATH` 中）与 **Git**。
+
+### 一键安装（推荐）
+
+**macOS / Linux**：
+
+```bash
+curl -fsSL https://gitee.com/lee4cloud/agy-liquid-glass/raw/main/install.sh | sh
+```
+
+> 如需在安装时停用旧版 `agy-powertools`，可附加参数：`curl -fsSL https://gitee.com/lee4cloud/agy-liquid-glass/raw/main/install.sh | sh -s -- --disable-powertools`
+> 一键卸载：`curl -fsSL https://gitee.com/lee4cloud/agy-liquid-glass/raw/main/install.sh | sh -s -- --uninstall`
+
+**Windows（PowerShell）**：
+
+```powershell
+irm https://gitee.com/lee4cloud/agy-liquid-glass/raw/main/install.ps1 | iex
+```
+
+> 一键卸载：`& ([scriptblock]::Create((irm https://gitee.com/lee4cloud/agy-liquid-glass/raw/main/install.ps1))) -Uninstall`
+
+### 手动安装 / 本地开发
+
 ```bash
 # 普通用户安装（默认复制独立副本到 ~/.gemini/config/plugins/vantage，可选 --disable-powertools）
 node scripts/install.mjs --disable-powertools
