@@ -9,7 +9,6 @@ body[data-agy-theme] .agy-dialog {
   outline: none !important;
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 18px 46px rgb(24 21 18 / 26%), var(--studio-glass-hairline) !important;
   color: var(--studio-ink-body) !important;
-  will-change: transform, opacity;
   animation: aglg-glass-modal-in 210ms var(--motion-spring) backwards;
 }
 
@@ -227,7 +226,6 @@ body[data-agy-theme] .agy-overlay[data-ending-style] > :is([role="menu"]:not(.ag
   position: relative;
   z-index: 1;
   transform-origin: var(--transform-origin, top center);
-  will-change: transform, opacity;
   transition:
     opacity 150ms var(--motion-ease),
     transform 190ms var(--motion-spring);
