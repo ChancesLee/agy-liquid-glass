@@ -277,8 +277,16 @@
     if (typeof closeImageGallery === 'function') closeImageGallery(true);
     delete document.documentElement.dataset.aglgGalleryOpen;
     for (const node of document.querySelectorAll('[data-aglg-root="office-preview"]')) node.remove();
+    for (const node of document.querySelectorAll('[data-aglg-root="att-ref-btn"]')) node.remove();
     for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) delete node.dataset.aglgPreviewReplaced;
     for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) delete node.dataset.aglgFileClickable;
+    for (const node of document.querySelectorAll('[data-aglg-fork-banner]')) {
+      delete node.dataset.aglgForkBanner;
+      if (node.dataset.aglgForkAutoTitle === '1') {
+        delete node.dataset.aglgForkAutoTitle;
+        node.removeAttribute('title');
+      }
+    }
 
     state.pendingSends = [];
     state.recentSentFlights = [];

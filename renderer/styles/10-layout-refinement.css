@@ -1136,3 +1136,173 @@ html[data-aglg-layout="on"] .agy-dialog [data-aglg-search-miss="1"] {
   display: none !important;
 }
 
+/* 5.5.6 Forked-from Conversation Banner -> Compact Left-Edge Attached Tray */
+[data-aglg-fork-banner="1"],
+[data-testid="fork-banner-deleted-parent"] {
+  position: absolute !important;
+  left: 0 !important;
+  top: 14px !important;
+  z-index: 15 !important;
+  width: auto !important;
+  max-width: 28px !important;
+  max-height: 152px !important;
+  border: 0 !important;
+  border-radius: 0 11px 11px 0 !important;
+  overflow: hidden !important;
+  color: var(--muted-foreground, var(--studio-ink-body)) !important;
+  background: var(--background, rgb(244 245 247 / 92%)) !important;
+  box-shadow:
+    0 0 0 0.5px var(--border, rgb(15 23 42 / 14%)),
+    2px 4px 12px rgb(15 23 42 / 8%) !important;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease),
+    color var(--motion-short) var(--motion-ease) !important;
+}
+
+[data-aglg-fork-banner="1"] > div,
+[data-testid="fork-banner-deleted-parent"] > div {
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 8px 5px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 5px !important;
+  writing-mode: vertical-rl !important;
+  text-orientation: mixed !important;
+  font-size: 11px !important;
+  line-height: 1.15 !important;
+  max-height: 152px !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+}
+
+:is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) svg {
+  width: 13px !important;
+  height: 13px !important;
+  flex-shrink: 0 !important;
+  opacity: 0.85;
+}
+
+:is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) > div > :not(svg) {
+  max-height: 112px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+:is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) button {
+  display: inline !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: inherit !important;
+  font: inherit !important;
+  line-height: inherit !important;
+  max-height: 92px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]),
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
+  background: rgb(32 31 29 / 88%) !important;
+  color: rgb(229 226 220 / 88%) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(255 252 245 / 14%),
+    2px 4px 14px rgb(0 0 0 / 28%) !important;
+}
+
+html[data-aglg-glass="on"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 12%), rgb(255 255 255 / 2%) 48%, transparent 100%),
+    rgb(102 96 88 / 54%) !important;
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(180%) brightness(var(--studio-glass-brightness, 1.02)) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(180%) brightness(var(--studio-glass-brightness, 1.02)) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 38%),
+    inset -0.5px 0 0 rgb(255 255 255 / 22%),
+    inset 0 -0.5px 0 rgb(255 255 255 / 22%),
+    2px 6px 18px rgb(24 21 18 / 16%) !important;
+  color: var(--studio-ink-body) !important;
+}
+
+html[data-aglg-glass="on"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 4%) 52%, transparent 100%),
+    rgb(112 105 96 / 64%) !important;
+  color: var(--studio-ink) !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]),
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
+  background:
+    linear-gradient(180deg, rgb(255 248 237 / 5%), transparent 46%),
+    rgb(26 25 23 / 70%) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(255 252 245 / 20%),
+    inset -0.5px 0 0 rgb(255 252 245 / 12%),
+    inset 0 -0.5px 0 rgb(255 252 245 / 12%),
+    2px 6px 20px rgb(0 0 0 / 32%) !important;
+  color: var(--studio-ink-body) !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover {
+  background:
+    linear-gradient(180deg, rgb(255 248 237 / 9%), transparent 50%),
+    rgb(34 32 30 / 78%) !important;
+  color: var(--studio-ink) !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 66%), rgb(248 250 252 / 80%)) !important;
+  backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01)) !important;
+  -webkit-backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01)) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(92 118 156 / 20%),
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    inset -0.5px 0 0 rgb(255 255 255 / 68%),
+    inset 0 -0.5px 0 rgb(255 255 255 / 68%),
+    2px 6px 18px rgb(30 52 86 / 10%) !important;
+  color: var(--studio-ink-body) !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover {
+  background: linear-gradient(180deg, rgb(255 255 255 / 82%), rgb(248 250 252 / 92%)) !important;
+  color: var(--studio-ink) !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 72%), rgb(255 255 255 / 50%)) !important;
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-pill) saturate(122%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-pill) saturate(122%) brightness(1.04) !important;
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 10%),
+    inset 0 1px 0 #FFFFFF,
+    inset -0.5px 0 0 rgb(255 255 255 / 80%),
+    inset 0 -0.5px 0 rgb(255 255 255 / 80%),
+    2px 6px 18px -4px rgb(15 23 42 / 10%) !important;
+  color: var(--studio-ink-body) !important;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover {
+  background: linear-gradient(180deg, rgb(255 255 255 / 88%), rgb(255 255 255 / 68%)) !important;
+  color: var(--studio-ink) !important;
+}
+
+/* Tabular numerals in composer input and user message bubbles for vertical alignment of numbered items */
+.surface-composer-card :is([contenteditable="true"], textarea),
+[data-testid="user-input-step"],
+.agy-user-bubble-frame {
+  font-variant-numeric: tabular-nums;
+}
+
+
+

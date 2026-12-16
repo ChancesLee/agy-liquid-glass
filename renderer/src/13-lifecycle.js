@@ -1,3 +1,39 @@
+  function isForkBannerNode(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.dataset?.testid === 'fork-banner-deleted-parent') return true;
+    if (node.closest?.('[data-testid="agent-response"], [data-testid="user-input-step"], .surface-composer, [data-aglg-root]')) {
+      return false;
+    }
+    if (typeof getReactFiber === 'function') {
+      const fiber = getReactFiber(node);
+      for (let f = fiber, d = 0; f && d < 5; f = f.return, d++) {
+        if (f.memoizedProps?.forkReference) return true;
+      }
+    }
+    if (!node.querySelector?.('svg')) return false;
+    const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    const orig = getI18nOriginalText(node).replace(/\s+/g, ' ').trim();
+    return /^(?:分支自|Branched from|Forked from)\b/i.test(txt)
+      || /^(?:Branched from|Forked from)\b/i.test(orig);
+  }
+
+  function mountForkBannerTray() {
+    const mainBody = document.querySelector('[data-main-content-body="true"]');
+    if (!mainBody) return;
+    const candidates = new Set(mainBody.querySelectorAll('[data-testid="fork-banner-deleted-parent"], div.w-full.border-b'));
+    for (const node of candidates) {
+      if (!isForkBannerNode(node)) continue;
+      if (node.dataset.aglgForkBanner !== '1') {
+        node.dataset.aglgForkBanner = '1';
+      }
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text && (!node.hasAttribute('title') || node.dataset.aglgForkAutoTitle === '1')) {
+        if (node.getAttribute('title') !== text) node.setAttribute('title', text);
+        node.dataset.aglgForkAutoTitle = '1';
+      }
+    }
+  }
+
   function runMount() {
     state.mountTimer = null;
     if (state.disposed) return;
@@ -11,6 +47,7 @@
     }
     mountComposerCapsules();
     mountGitBranchBar();
+    mountForkBannerTray();
     mountSidebarEntry();
     mountSidebarScrollState();
     mountSmoothScroller();
@@ -21,6 +58,7 @@
     mountSmoothCarets();
     mountSettingsEnhancements();
     mountAttachmentClickability();
+    if (typeof mountAttachmentRefBadges === 'function') mountAttachmentRefBadges();
     mountSidePanelFilePreviews();
     if (typeof mountUpdaterProgress === 'function') mountUpdaterProgress();
 
@@ -480,7 +518,12 @@
         if (node.nodeType !== 1 || node.hasAttribute?.('data-aglg-root') || node.closest?.('[data-aglg-root]')) continue;
         hasAddedElements = true;
         hasHostAddedInRec = true;
-        needScheduleMount = true;
+        if (!targetInsideAgent || !isHostStrictlyGeneratingNow()) {
+          needScheduleMount = true;
+        } else if (!state.lastStreamMountScheduleTs || (nowPerf - state.lastStreamMountScheduleTs) > 1200) {
+          state.lastStreamMountScheduleTs = nowPerf;
+          needScheduleMount = true;
+        }
 
         if (!recordTouchesAgent && (node.matches?.(AGENT_RESPONSE_SELECTOR) || node.querySelector?.(AGENT_RESPONSE_SELECTOR))) {
           recordTouchesAgent = true;
