@@ -643,6 +643,15 @@ html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog .agy-card te
     inset 0 1px 0 #ffffff !important;
 }
 
+/* Prevent double-boxing when a host input sits inside a composite wrapper (e.g. # + Hex + swatch) */
+body[data-agy-theme] .agy-dialog .agy-card div:is([class*="border"], [class*="rounded"]) > input:not([type="range"]):not([type="checkbox"]):not([type="radio"]) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  min-width: 0 !important;
+}
+
 body[data-agy-theme] .agy-dialog :is(a, button).text-link {
   color: var(--link) !important;
 }
@@ -656,3 +665,319 @@ body[data-agy-theme] .agy-overlay:has(> [role="listbox"]) {
   border: 0 !important;
 }
 
+
+/* ==========================================================================
+   Flat UI Mode — Global Host Surfaces (Theme-Color Preserving, Excludes Glass)
+   ========================================================================== */
+
+/* 1. Map all flat surface tokens to each theme's native color ladder */
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]),
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(body, body[data-agy-theme], body.theme-light, body.theme-dark, body[data-agy-theme].dark) {
+  --studio-bg-solid: var(--background);
+  --studio-stage-bg: none;
+  --studio-sidebar-glass: var(--sidebar);
+  --studio-sidebar-sticky-bg: var(--sidebar);
+  --studio-main-tint: var(--background);
+  --studio-bg-glass: var(--card);
+  --studio-dialog-bg: var(--background);
+  --studio-popover-bg: var(--popover);
+  --studio-tooltip-bg: var(--card);
+  --studio-stage-glass: var(--secondary);
+  --studio-field-bg: var(--muted);
+  --studio-field-bg-focus: var(--card);
+  --studio-canvas-bg: var(--sidebar);
+  --studio-card-bg: var(--card);
+  --studio-segment-bg: var(--secondary);
+  --studio-glass-light: none;
+  --studio-dialog-light: none;
+  --studio-glass-edge: none;
+  --studio-glass-hairline: none;
+  --studio-card-edge: none;
+  --studio-stage-edge: none;
+  --studio-stage-shadow: none;
+  --studio-segment-shadow: none;
+  --studio-glass-shadow: 0 12px 32px rgb(0 0 0 / 26%);
+  --studio-glass-brightness: 1;
+  --glass: var(--popover) !important;
+  --glass-border: var(--studio-line) !important;
+  --glass-highlight: transparent !important;
+}
+
+/* 2. Global Main Workspace, Sidebar & Conversation Canvas (Zero Blur / Zero Specular) */
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme]::before {
+  background: var(--background) !important;
+  background-image: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-aglg-pane-surface="1"] {
+  background: var(--background) !important;
+  background-image: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar),
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-sidebar="sidebar"],
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="overview-panel-host-sibling"] {
+  background: var(--sidebar) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--studio-line-faint) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-sidebar-row:not(.bg-background):not([aria-current="page"]):not([data-selected="true"]):hover {
+  background: var(--muted) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-sidebar-row:is(.bg-background, [aria-current="page"], [data-selected="true"]) {
+  background: var(--secondary) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-sidebar-raised {
+  background: var(--secondary) !important;
+  box-shadow: none !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  border-radius: 8px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is(.agy-sidebar-row, [data-testid="conversation-row-history"]) .agy-row-actions button.agy-button-icon:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]),
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] div.bg-sidebar button.agy-button-icon:not(.agy-sidebar-raised):is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]) {
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-sidebar-row .agy-row-shortcut-badge .agy-shortcut-keycap {
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+}
+
+/* 3. Composer Card, Controls, Queued Tray & Message Bubbles */
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .surface-composer-card {
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .surface-composer-card::before {
+  background: var(--card) !important;
+  background-image: none !important;
+  box-shadow: inset 0 0 0 1px var(--studio-line) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .surface-composer-card:focus-within {
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .surface-composer-card:focus-within::before {
+  background: var(--card) !important;
+  box-shadow: inset 0 0 0 1px var(--studio-line-strong) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .surface-composer-card::after {
+  display: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is([data-testid="send-button"], .agy-send-button) {
+  border-radius: 8px !important;
+  background: var(--studio-accent-bg) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is([data-testid="send-button"], .agy-send-button):hover {
+  background: var(--studio-accent-hover) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is([data-testid="voice-live-pill"], [data-testid="input-cancel-button"], .agy-stop-button) {
+  border-radius: 8px !important;
+  background: var(--secondary) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] [data-testid="queued-messages-card"],
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] {
+  border-radius: 10px 10px 0 0 !important;
+  background: var(--muted) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border: 1px solid var(--studio-line) !important;
+  border-bottom: 0 !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer > .surface-composer-card ~ :has([data-testid="input-box-bottom-toolbar"]) [data-testid="input-box-bottom-toolbar"] {
+  border-radius: 0 0 10px 10px !important;
+  border: 1px solid var(--studio-line) !important;
+  border-top: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="model-selector-trigger"] {
+  border-radius: 7px !important;
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="model-selector-trigger"]:hover,
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="model-selector-trigger"]:focus-visible {
+  background: var(--secondary) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="user-input-step"] [data-testid="user-message-bubble"] {
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="user-input-step"] [data-testid="user-message-bubble"]::before {
+  background: var(--card) !important;
+  background-image: none !important;
+  box-shadow: inset 0 0 0 1px var(--studio-line-faint) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="user-input-step"] [data-testid="user-message-bubble"]:hover::before {
+  box-shadow: inset 0 0 0 1px var(--studio-line) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after {
+  display: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .md-code-surface {
+  border-radius: 8px !important;
+  background: var(--sidebar) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .md-code-surface > div:first-child.border-b {
+  background: var(--muted) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="agent-response"] :not(pre) > code {
+  border-radius: 5px !important;
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .files-changed-header {
+  border-radius: 8px !important;
+  background: var(--card) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .files-changed-header button {
+  border-radius: 6px !important;
+  background: var(--secondary) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-scroll-bottom,
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-main-content-body="true"] button.agy-button-custom.rounded-full {
+  background: var(--card) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--studio-line) !important;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%) !important;
+}
+
+/* 4. Global Overlays, Command Palette, Tooltips, Menus & Dialogs (All Rounded, Zero Sharp Corners) */
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is(
+  .surface-glass:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
+  .agy-overlay:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
+  .agy-fastpick.surface-glass,
+  .quick-input-widget.surface-glass,
+  .agy-takeover-card
+) {
+  border-radius: 10px !important;
+  background: var(--popover) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--studio-line) !important;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 24%) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is(.agy-selection-pill, .compact-tooltip),
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [role="tooltip"]:not(.aglg-heatmap-tip) {
+  border-radius: 8px !important;
+  background: var(--card) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--studio-line) !important;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 20%) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(
+  [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+  [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+  body[data-agy-theme] .agy-dialog
+) {
+  border-radius: 14px !important;
+  background: var(--background) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--studio-line) !important;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 32%) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
+  border-radius: 10px !important;
+  background: var(--popover) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 0 0 1px var(--studio-line), 0 10px 28px rgb(0 0 0 / 26%) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-dialog .bg-sidebar {
+  background: var(--sidebar) !important;
+  background-image: none !important;
+  border-right: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-dialog :is(.bg-card, .agy-card):not(button):not([role="button"]) {
+  background: var(--card) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  border-radius: 10px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card):not([role="switch"]) {
+  background: var(--secondary) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  border-radius: 8px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card):not([role="switch"]):hover {
+  background: var(--accent) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-dialog .bg-sidebar :is(button, a):not(.aglg-theme-seg-btn):is([aria-current="page"], [data-active="true"], .bg-background, .bg-sidebar-accent, .bg-sidebar-secondary) {
+  background: var(--secondary) !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
