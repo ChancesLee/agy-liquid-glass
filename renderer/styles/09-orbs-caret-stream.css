@@ -501,9 +501,13 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   overscroll-behavior-y: contain;
 }
 
-html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-testid="autoscroll-viewport"], .overflow-y-auto)[data-aglg-stream-follow="1"] {
-  overflow-anchor: none !important;
-  scroll-behavior: auto !important;
+html[data-aglg-smooth-stream="on"] [data-aglg-gpu-clip="1"] {
+  overflow-y: clip !important;
+  overflow-x: visible !important;
+}
+
+html[data-aglg-smooth-stream="on"] [data-aglg-gpu-gliding="1"] {
+  will-change: transform;
 }
 
 @keyframes aglg-stream-fade-in {
@@ -518,32 +522,23 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 @keyframes aglg-stream-editorial {
   0% {
     opacity: 0;
-    transform: translate3d(0, 18px, 0) scale(0.988);
+    transform: translate3d(0, 10px, 0);
   }
-  44% {
+  42% {
     opacity: 1;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes aglg-stream-editorial-tok {
   0% {
     opacity: 0;
-    color: transparent;
-    text-shadow: 0 10px 2.5px var(--aglg-stream-ink);
-  }
-  52% {
-    opacity: 0.94;
-    color: transparent;
-    text-shadow: 0 3px 1px var(--aglg-stream-ink);
   }
   100% {
     opacity: 1;
-    color: inherit;
-    text-shadow: 0 0 0 transparent;
   }
 }
 
@@ -696,23 +691,17 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  /* 3. Paragraph Float (editorial): pronounced 18px spring rise on blocks & rows */
+  /* 3. Paragraph Float (editorial): restrained 10px paragraph float + clean pure fade-in */
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, li, blockquote, hr, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-editorial !important;
-    animation-duration: calc(540ms / var(--aglg-stream-speed, 1)) !important;
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
-  }
-
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
-    animation-name: aglg-stream-editorial-tok !important;
     animation-duration: calc(460ms / var(--aglg-stream-speed, 1)) !important;
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
-    animation-name: aglg-stream-fluid-tok !important;
-    animation-duration: calc(400ms / var(--aglg-stream-speed, 1)) !important;
-    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"]) {
+    animation-name: aglg-stream-editorial-tok !important;
+    animation-duration: calc(420ms / var(--aglg-stream-speed, 1)) !important;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
   }
 
   /* 4. Constant Stream (fluid): pure zero-motion, zero-blur, zero-glow velvet opacity */
@@ -729,7 +718,7 @@ html[data-aglg-smooth-stream="on"] .aglg-stream-in {
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-editorial {
-  animation: aglg-stream-editorial var(--aglg-stream-dur, 540ms) cubic-bezier(0.16, 1, 0.3, 1) var(--aglg-stream-delay, 0ms) both;
+  animation: aglg-stream-editorial var(--aglg-stream-dur, 460ms) cubic-bezier(0.16, 1, 0.3, 1) var(--aglg-stream-delay, 0ms) both;
   will-change: opacity, transform;
 }
 
