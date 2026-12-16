@@ -80,6 +80,7 @@
     function nativeTranslation(text) {
       if (text === 'Project') return '项目';
       if (zh.has(text)) return zh.get(text);
+      if (!/[A-Za-z]/.test(text)) return null;
       if (/^overview\s+.\s+from the narrator['’]s notes$/i.test(text)) return '概览 - 来自旁白笔记';
       const plan = text.match(/^Your [Pp]lan:\s*(.+)$/); if (plan) return `当前套餐：${plan[1]}`;
       const upgradeHighest = text.match(/^You can upgrade to an? higher (.+?) plan to receive the highest rate limits\.$/); if (upgradeHighest) return `可升级至更高阶的 ${upgradeHighest[1]} 套餐以获得最高额度。`;
@@ -225,6 +226,8 @@
     const controlContext = menuRoles + ',[role="listbox"],[role="combobox"],[role="tab"],[role="radio"],[role="tooltip"],button,label';
     const localizedAttributes = ['placeholder', 'title', 'aria-label'];
     const proseNoMenuTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'SPAN', 'A', 'STRONG', 'EM', 'B', 'I', 'DEL', 'S', 'HR', 'BR', 'IMG', 'SVG', 'PATH']);
+    const codeViewerFastSkip = '.monaco-editor,.monaco-diff-editor,.view-lines,.cm-editor,.cm-content,.xterm,.shiki,.hljs,.code-block,pre,code,[data-testid*="code-viewer"],[data-testid*="file-viewer"],[data-testid*="file-content"],[data-testid*="editor-content"],[data-testid*="diff"]';
+    const sidePanelBodySel = '[data-side-panel-body="true"]';
 
     const homeSurface = '[data-testid="home-screen"],[data-testid="home-view"],[data-testid="welcome-screen"],.agy-home,[data-testid="suggested-actions-section"]';
     const homeHeading = 'h1,h2,h3,[role="heading"]';
@@ -446,12 +449,14 @@
       const entry = originals.get(node);
       const current = node.nodeValue;
       const original = entry && current === entry.last ? entry.original : current;
-      if (isSidebarConversationTitle(parent) || (parent.closest(excluded) && !canTranslateResponseMenu(parent, original.trim()))) {
+      const trimmed = original.trim();
+      if (!trimmed && !entry) return;
+      const inExcluded = Boolean(parent.closest(excluded));
+      if (isSidebarConversationTitle(parent) || (inExcluded && !canTranslateResponseMenu(parent, trimmed))) {
         restoreText(node);
         return;
       }
-      if (!parent.closest(excluded) && (splitText(node) || projectDeleteDescription(node))) return;
-      const trimmed = original.trim();
+      if (!inExcluded && (splitText(node) || projectDeleteDescription(node))) return;
       const blockedByScope = (menuOnlyLabels.has(trimmed) && !parent.closest(menuContext))
         || (controlOnlyLabels.has(trimmed) && !parent.closest(controlContext));
       const hit = blockedByScope ? null : domTranslation(trimmed, parent);
@@ -526,40 +531,76 @@
       }
     }
 
-    function scan(root) {
-      if (disposed || !enabled || !root || hasExternalChineseLocalizer()) return;
-      if (root.nodeType === 3) { textNode(root); return; }
-      if (root.nodeType !== 1 && root.nodeType !== 9) return;
-      if (root.nodeType === 1 && root.closest?.(pluginExcluded)) return;
-      if (root.nodeType === 1) attributes(root);
-      if (root.nodeType === 1 && root.closest(excluded)) {
-        if (root.closest(hardAttrExcluded) || root.closest('[contenteditable],textarea,input')) {
-          restoreExcludedTree(root);
-          return;
-        }
-        restoreExcludedTree(root);
-        if (root.closest(nativeMenuPopup)) {
-          if (!root.closest(menuRoles)) {
-            for (const menu of root.querySelectorAll?.(menuRoles) || []) {
-              if (!menu.parentElement?.closest?.(menuRoles)) scan(menu);
-            }
-            return;
-          }
-        } else {
-          if ((typeof root.childElementCount === 'number' && root.childElementCount === 0)
-            || proseNoMenuTags.has(String(root.tagName || '').toUpperCase())) {
-            return;
-          }
-          scanResponsePopups(root);
-          return;
-        }
+    const deferredSidePanelRoots = new Set();
+    let deferredTimer = 0;
+    let deferredRaf = 0;
+    let pruneTimer = 0;
+    let activeDeferred = null;
+
+    const scheduleFrame = fn => (typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(fn)
+      : setTimeout(fn, 16));
+    const cancelFrame = id => {
+      if (!id) return;
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+      else clearTimeout(id);
+    };
+
+    function cancelDeferredWork() {
+      if (deferredTimer) {
+        clearTimeout(deferredTimer);
+        deferredTimer = 0;
       }
+      if (deferredRaf) {
+        cancelFrame(deferredRaf);
+        deferredRaf = 0;
+      }
+      if (pruneTimer) {
+        clearTimeout(pruneTimer);
+        pruneTimer = 0;
+      }
+      deferredSidePanelRoots.clear();
+      activeDeferred = null;
+    }
+
+    function schedulePruneDisconnected() {
+      if (disposed || pruneTimer || (!originals.size && !attrs.size)) return;
+      if (Date.now() - lastPruneAt < 3000) return;
+      pruneTimer = setTimeout(() => {
+        pruneTimer = 0;
+        if (!disposed) pruneDisconnected(false);
+      }, 320);
+    }
+
+    function enqueueDeferredSidePanelRoot(node) {
+      if (disposed || !enabled || !node || hasExternalChineseLocalizer()) return;
+      if (node.nodeType !== 1 && node.nodeType !== 3 && node.nodeType !== 9) return;
+      if (inPluginRoot(node) || inCodeViewer(node)) return;
+      if (deferredSidePanelRoots.has(node)) return;
+      for (let p = node.parentNode || node.parentElement; p; p = p.parentNode || p.parentElement) {
+        if (deferredSidePanelRoots.has(p)) return;
+      }
+      deferredSidePanelRoots.add(node);
+      if (!deferredTimer && !deferredRaf && !activeDeferred) {
+        deferredTimer = setTimeout(() => {
+          deferredTimer = 0;
+          flushDeferredSidePanelSlice();
+        }, 140);
+      }
+    }
+
+    function createWalkState(root, allowSidePanel) {
       const editableAttrTargets = [];
       const responseBodyTargets = [];
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | (NodeFilter.SHOW_ELEMENT || 0), {
         acceptNode(node) {
           if (node.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
           if (node.matches?.(pluginExcluded)) return NodeFilter.FILTER_REJECT;
+          if (node.matches?.(codeViewerFastSkip)) return NodeFilter.FILTER_REJECT;
+          if (!allowSidePanel && node !== root && node.matches?.(sidePanelBodySel)) {
+            enqueueDeferredSidePanelRoot(node);
+            return NodeFilter.FILTER_REJECT;
+          }
           if (node.matches(hardAttrExcluded)) return NodeFilter.FILTER_REJECT;
           if (node.matches(responseBody)) {
             responseBodyTargets.push(node);
@@ -572,19 +613,116 @@
           return NodeFilter.FILTER_ACCEPT;
         }
       });
-      let node;
-      while ((node = walker.nextNode())) {
-        if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node);
-        else if (node.matches?.('[placeholder],[title],[aria-label]')) attributes(node);
+      return { root, walker, editableAttrTargets, responseBodyTargets };
+    }
+
+    function prepareScanRoot(root, opts) {
+      if (disposed || !enabled || !root || hasExternalChineseLocalizer()) return null;
+      if (root.nodeType === 3) { textNode(root); return null; }
+      if (root.nodeType !== 1 && root.nodeType !== 9) return null;
+      if (root.nodeType === 1 && root.closest?.(pluginExcluded)) return null;
+      const allowSidePanel = Boolean(opts?.allowSidePanelBody);
+      if (root.nodeType === 1) {
+        if (root.closest?.(codeViewerFastSkip)) {
+          if (attrs.has(root)) attributes(root);
+          if (translatedSubtrees.has(root)) restoreExcludedTree(root);
+          return null;
+        }
+        if (!allowSidePanel && root.matches?.(sidePanelBodySel)) {
+          enqueueDeferredSidePanelRoot(root);
+          return null;
+        }
+        if (root.closest(excluded)) {
+          if (root.closest(hardAttrExcluded) || root.closest('[contenteditable],textarea,input')) {
+            if (attrs.has(root)) attributes(root);
+            if (translatedSubtrees.has(root)) restoreExcludedTree(root);
+            return null;
+          }
+          attributes(root);
+          if (translatedSubtrees.has(root)) restoreExcludedTree(root);
+          if (root.closest(nativeMenuPopup)) {
+            if (!root.closest(menuRoles)) {
+              for (const menu of root.querySelectorAll?.(menuRoles) || []) {
+                if (!menu.parentElement?.closest?.(menuRoles)) scan(menu, opts);
+              }
+              return null;
+            }
+          } else {
+            if ((typeof root.childElementCount === 'number' && root.childElementCount === 0)
+              || proseNoMenuTags.has(String(root.tagName || '').toUpperCase())) {
+              return null;
+            }
+            scanResponsePopups(root);
+            return null;
+          }
+        } else {
+          attributes(root);
+        }
       }
-      for (const body of responseBodyTargets) {
+      return createWalkState(root, allowSidePanel);
+    }
+
+    function finishWalkState(ws) {
+      for (const body of ws.responseBodyTargets) {
         restoreExcludedTree(body);
         scanResponsePopups(body);
       }
-      for (const elNode of editableAttrTargets) attributes(elNode);
+      for (const elNode of ws.editableAttrTargets) attributes(elNode);
       if (!NodeFilter.SHOW_ELEMENT) {
-        for (const elNode of root.querySelectorAll?.('[placeholder],[title],[aria-label]') || []) attributes(elNode);
+        for (const elNode of ws.root.querySelectorAll?.('[placeholder],[title],[aria-label]') || []) attributes(elNode);
       }
+    }
+
+    function flushDeferredSidePanelSlice() {
+      deferredRaf = 0;
+      if (disposed || !enabled || hasExternalChineseLocalizer()) {
+        cancelDeferredWork();
+        return;
+      }
+      const sliceStart = performance.now();
+      let steps = 0;
+      while (activeDeferred || deferredSidePanelRoots.size > 0) {
+        if (!activeDeferred) {
+          const next = deferredSidePanelRoots.values().next().value;
+          deferredSidePanelRoots.delete(next);
+          if (!next || !next.isConnected || inPluginRoot(next) || inCodeViewer(next)) continue;
+          activeDeferred = prepareScanRoot(next, { allowSidePanelBody: true });
+          if (!activeDeferred) continue;
+        }
+        if (!activeDeferred.root.isConnected) {
+          activeDeferred = null;
+          continue;
+        }
+        let node;
+        let yielded = false;
+        while ((node = activeDeferred.walker.nextNode())) {
+          if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node);
+          else if (node.matches?.('[placeholder],[title],[aria-label]')) attributes(node);
+          steps += 1;
+          if ((steps & 47) === 0 && (performance.now() - sliceStart) >= 4) {
+            yielded = true;
+            break;
+          }
+        }
+        if (yielded) {
+          deferredRaf = scheduleFrame(flushDeferredSidePanelSlice);
+          return;
+        }
+        const finished = activeDeferred;
+        activeDeferred = null;
+        finishWalkState(finished);
+      }
+    }
+
+    function scan(root, opts) {
+      const ws = prepareScanRoot(root, opts);
+      if (!ws) return;
+      let node;
+      while ((node = ws.walker.nextNode())) {
+        if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node);
+        else if (node.matches?.('[placeholder],[title],[aria-label]')) attributes(node);
+      }
+      finishWalkState(ws);
     }
 
     const inPluginRoot = node => {
@@ -595,6 +733,16 @@
     const inResponseMarkdown = node => {
       const elNode = node?.nodeType === 1 ? node : node?.parentElement;
       return Boolean(elNode?.closest?.(responseBody));
+    };
+
+    const inCodeViewer = node => {
+      const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+      return Boolean(elNode?.closest?.(codeViewerFastSkip));
+    };
+
+    const inSidePanelBody = node => {
+      const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+      return Boolean(elNode?.closest?.(sidePanelBodySel));
     };
 
     const observerOpts = {
@@ -611,6 +759,29 @@
       const added = new Set();
       for (const record of records) {
         if (inPluginRoot(record.target)) continue;
+        if (inCodeViewer(record.target)) {
+          if (record.type === 'childList') {
+            if (record.removedNodes?.length) removedAny = true;
+            if (!translatedSubtrees.has(record.target)) continue;
+          } else if (record.type === 'characterData') {
+            if (!originals.has(record.target)) continue;
+          } else if (record.type === 'attributes') {
+            if (!attrs.has(record.target)) continue;
+          }
+        }
+        if (inSidePanelBody(record.target)) {
+          if (record.type === 'childList') {
+            for (const node of record.addedNodes || []) {
+              if (!inPluginRoot(node) && !inCodeViewer(node)) enqueueDeferredSidePanelRoot(node);
+            }
+            if (record.removedNodes?.length) removedAny = true;
+            continue;
+          }
+          if (record.type === 'characterData' || record.type === 'attributes') {
+            enqueueDeferredSidePanelRoot(record.target);
+            continue;
+          }
+        }
         if (record.type === 'childList' && inResponseMarkdown(record.target)) {
           for (const node of record.addedNodes || []) {
             if (inPluginRoot(node)) continue;
@@ -628,7 +799,12 @@
           continue;
         }
         for (const node of record.addedNodes || []) {
-          if (!inPluginRoot(node)) added.add(node);
+          if (inPluginRoot(node) || inCodeViewer(node)) continue;
+          if (node.nodeType === 1 && node.matches?.(sidePanelBodySel)) {
+            enqueueDeferredSidePanelRoot(node);
+            continue;
+          }
+          added.add(node);
         }
         if (record.removedNodes?.length) removedAny = true;
       }
@@ -642,7 +818,12 @@
       const scannedAttrTargets = new Set();
       for (const record of records) {
         const target = record.target;
-        if (inPluginRoot(target)) continue;
+        if (inPluginRoot(target) || inSidePanelBody(target)) continue;
+        if (inCodeViewer(target)) {
+          if (record.type === 'characterData' && !originals.has(target)) continue;
+          if (record.type === 'attributes' && !attrs.has(target)) continue;
+          if (record.type === 'childList') continue;
+        }
         if (record.type === 'characterData') {
           if (inResponseMarkdown(target) && !originals.has(target)) continue;
           if (added.has(target) || coveredByAncestor(target) || originals.get(target)?.last === target.nodeValue) continue;
@@ -661,7 +842,7 @@
           attributes(target);
         }
       }
-      if (removedAny) pruneDisconnected(false);
+      if (removedAny) schedulePruneDisconnected();
     });
 
     function ensureObserving(want) {
@@ -710,6 +891,7 @@
 
     function rescan() {
       if (disposed) return;
+      cancelDeferredWork();
       translationCache.clear();
       if (!enabled || hasExternalChineseLocalizer()) {
         ensureObserving(false);
@@ -732,6 +914,7 @@
     function dispose() {
       disposed = true;
       enabled = false;
+      cancelDeferredWork();
       ensureObserving(false);
       restoreAllTracked();
       translationCache.clear();
