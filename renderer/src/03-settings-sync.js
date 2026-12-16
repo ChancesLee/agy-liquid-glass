@@ -764,6 +764,7 @@
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
     if (typeof mountSmoothCarets === 'function') mountSmoothCarets();
     if (typeof mountComposerCapsules === 'function') mountComposerCapsules();
+    if (typeof mountGitBranchBar === 'function') mountGitBranchBar();
     if (typeof mountThinkingOrbs === 'function') mountThinkingOrbs();
     if (typeof mountSettingsEnhancements === 'function') mountSettingsEnhancements();
     if (typeof scheduleMount === 'function') scheduleMount();

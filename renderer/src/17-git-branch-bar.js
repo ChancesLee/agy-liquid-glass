@@ -369,7 +369,15 @@
     map.set(hostBox, rec);
   }
 
+  function clearGitRetryTimer() {
+    if (gitRetryTimer != null) {
+      clearTimeout(gitRetryTimer);
+      gitRetryTimer = null;
+    }
+  }
+
   function removeBranchBars() {
+    clearGitRetryTimer();
     if (state.activePopover?.kind === 'branch') {
       closePopover(true);
     }
@@ -383,10 +391,18 @@
 
   function applyBranchBarState(bar, convId) {
     const status = state.gitBranchCache.get(convId);
-    if (!status || !status.isGitRepo) {
+    if (!status) {
       bar.hidden = true;
       syncBranchBarLayout(bar);
-      return Boolean(status);
+      return false;
+    }
+    if (!status.isGitRepo) {
+      bar.hidden = true;
+      syncBranchBarLayout(bar);
+      if (status.reason === 'no-workspace' && (Date.now() - (status._fetchedAt || 0)) > 2000) {
+        return false;
+      }
+      return true;
     }
     const btn = bar.querySelector('.aglg-branch-trigger');
     const labelEl = bar.querySelector('.aglg-branch-label');
@@ -455,7 +471,7 @@
         if (inputBox) disconnectBranchBoxObserver(inputBox);
         continue;
       }
-      if (composer.querySelector('[data-testid="input-box-bottom-toolbar"], [data-testid="branch-pill-trigger"]')) {
+      if (composer.querySelector('[data-testid="branch-pill-trigger"]')) {
         for (const n of existingBars) n.remove();
         clearBranchClearance(hostBox);
         clearMergedQueueClearance(hostBox);
@@ -623,7 +639,7 @@
 
       const branches = Array.isArray(status?.branches) ? status.branches : [];
       const listNodes = [];
-      if (!status) {
+      if (!status || (status.isGitRepo && status.partial && branches.length === 0)) {
         listNodes.push(el('div', { className: 'aglg-branch-empty' }, '正在读取仓库分支...'));
       } else if (!status.isGitRepo) {
         listNodes.push(el('div', { className: 'aglg-branch-empty' }, '当前会话工作区未检测到 Git 仓库'));
@@ -950,7 +966,34 @@
     void refreshActiveGitBranch(true);
   }
 
-  const inFlightGitConvIds = new Set();
+  var inFlightGitFastConvIds;
+  var inFlightGitFullConvIds;
+  var gitFetchSeqByConv;
+  var gitFullSeqByConv;
+  var gitRetryTimer;
+
+  function scheduleGitBranchRetry(delayMs = 2500) {
+    if (state.disposed || gitRetryTimer != null) return;
+    gitRetryTimer = setTimeout(() => {
+      gitRetryTimer = null;
+      if (!state.disposed && isPluginUiActive()) {
+        void refreshActiveGitBranch(true);
+      }
+    }, delayMs);
+  }
+
+  function applyGitStatusSnapshot(cid, res) {
+    if (state.disposed || !res || typeof res !== 'object') return;
+    setBoundedMapEntry(state.gitBranchCache, cid, { ...res, _fetchedAt: Date.now() }, 64);
+    syncAllBranchBars();
+    if (
+      state.activePopover?.kind === 'branch'
+      && state.activePopover.convId === cid
+      && state.activePopover.el?.isConnected
+    ) {
+      state.activePopover.el.__aglgRefreshBranchPopover?.();
+    }
+  }
 
   async function refreshActiveGitBranch(force = false) {
     if (state.disposed || document.hidden || state.gitRpcUnsupported || !isPluginUiActive()) return;
@@ -965,32 +1008,72 @@
     }
     if (!convIds.size) return;
 
+    if (!inFlightGitFastConvIds) inFlightGitFastConvIds = new Set();
+    if (!inFlightGitFullConvIds) inFlightGitFullConvIds = new Set();
+    if (!gitFetchSeqByConv) gitFetchSeqByConv = new Map();
+    if (!gitFullSeqByConv) gitFullSeqByConv = new Map();
+
     state.lastGitFetchMs = now;
-    let updatedAny = false;
+    const tasks = [];
+
     for (const cid of convIds) {
-      if (inFlightGitConvIds.has(cid)) continue;
-      inFlightGitConvIds.add(cid);
-      try {
-        const res = await callHost('git.status', { conversationId: cid }, 4000);
-        if (res && typeof res === 'object') {
-          setBoundedMapEntry(state.gitBranchCache, cid, res, 64);
-          updatedAny = true;
-        }
-      } catch (err) {
-        if (/Unknown RPC method/i.test(String(err?.message || ''))) {
-          state.gitRpcUnsupported = true;
-          removeBranchBars();
-          return;
-        }
-      } finally {
-        inFlightGitConvIds.delete(cid);
+      if (inFlightGitFullConvIds.has(cid)) continue;
+
+      const seq = (gitFetchSeqByConv.get(cid) || 0) + 1;
+      gitFetchSeqByConv.set(cid, seq);
+      const cached = state.gitBranchCache.get(cid);
+      const needFast = !cached || (cached.isGitRepo === false && cached.reason === 'no-workspace');
+
+      if (needFast && !inFlightGitFastConvIds.has(cid)) {
+        inFlightGitFastConvIds.add(cid);
+        tasks.push(
+          callHost('git.status', { conversationId: cid, fast: true }, 4000)
+            .then(fastRes => {
+              if (state.disposed || state.gitRpcUnsupported) return;
+              if ((gitFullSeqByConv.get(cid) || 0) >= seq) return;
+              if (fastRes && typeof fastRes === 'object' && fastRes.isGitRepo) {
+                applyGitStatusSnapshot(cid, fastRes);
+              }
+            })
+            .catch(err => {
+              if (/Unknown RPC method/i.test(String(err?.message || ''))) {
+                state.gitRpcUnsupported = true;
+                removeBranchBars();
+              }
+            })
+            .finally(() => {
+              inFlightGitFastConvIds.delete(cid);
+            })
+        );
       }
+
+      inFlightGitFullConvIds.add(cid);
+      tasks.push(
+        callHost('git.status', { conversationId: cid, fast: false }, 12000)
+          .then(fullRes => {
+            if (state.disposed || state.gitRpcUnsupported) return;
+            if ((gitFullSeqByConv.get(cid) || 0) > seq) return;
+            gitFullSeqByConv.set(cid, seq);
+            applyGitStatusSnapshot(cid, fullRes);
+          })
+          .catch(err => {
+            if (/Unknown RPC method/i.test(String(err?.message || ''))) {
+              state.gitRpcUnsupported = true;
+              removeBranchBars();
+              return;
+            }
+            const curCached = state.gitBranchCache.get(cid);
+            if (!curCached || !curCached.isGitRepo) {
+              scheduleGitBranchRetry(2500);
+            }
+          })
+          .finally(() => {
+            inFlightGitFullConvIds.delete(cid);
+          })
+      );
     }
 
-    if (updatedAny && !state.disposed) {
-      syncAllBranchBars();
-      if (state.activePopover?.kind === 'branch' && state.activePopover.el?.isConnected) {
-        state.activePopover.el.__aglgRefreshBranchPopover?.();
-      }
+    if (tasks.length) {
+      await Promise.allSettled(tasks);
     }
   }

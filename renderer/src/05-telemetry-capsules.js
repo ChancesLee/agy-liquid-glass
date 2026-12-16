@@ -4,8 +4,27 @@
   function detectConversationId(card) {
     const scopeAttr = card?.closest?.('[data-conversation-id]')?.getAttribute?.('data-conversation-id');
     if (scopeAttr && UUID_RE.test(scopeAttr)) return scopeAttr.match(UUID_RE)[0];
-    const pathMatch = `${location.pathname}${location.search}`.match(UUID_RE);
+    const pathMatch = `${location.pathname}${location.search}${location.hash}`.match(UUID_RE);
     if (pathMatch) return pathMatch[0];
+    if (card && typeof getReactFiber === 'function') {
+      let fiber = getReactFiber(card);
+      for (let depth = 0; fiber && depth < 40; fiber = fiber.return, depth++) {
+        const props = fiber.memoizedProps;
+        if (!props || typeof props !== 'object') continue;
+        const directId = props.conversationId || props.cascadeId;
+        if (typeof directId === 'string' && UUID_RE.test(directId)) {
+          return directId.match(UUID_RE)[0];
+        }
+        const provider = props.value?.cascadeContext?.state?.agentStateProvider;
+        if (provider) {
+          const snap = typeof provider.getState === 'function' ? provider.getState() : provider;
+          const snapId = snap?.conversationId || snap?.cascadeId;
+          if (typeof snapId === 'string' && UUID_RE.test(snapId)) {
+            return snapId.match(UUID_RE)[0];
+          }
+        }
+      }
+    }
     return '';
   }
 

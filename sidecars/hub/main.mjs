@@ -368,7 +368,10 @@ async function handleRpcMethod(method, params = {}) {
     return copyLocalFileToClipboard(params.uri, params.mode || 'file');
   }
   if (method === 'git.status') {
-    return getGitBranchStatus(appDataDir, params.conversationId || '');
+    return getGitBranchStatus(appDataDir, params.conversationId || '', {
+      workspaceDir: params.workspaceDir || '',
+      fast: Boolean(params.fast)
+    });
   }
   if (method === 'git.checkout') {
     return checkoutGitBranch(appDataDir, params.conversationId || '', params.branch || '');
