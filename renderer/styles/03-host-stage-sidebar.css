@@ -189,14 +189,14 @@ div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar
 
 @keyframes aglg-sidebar-row-clip {
   0% {
-    clip-path: inset(0% 0 0 0);
+    clip-path: inset(0% -20px -20px -20px);
     opacity: 1;
   }
   65% {
     opacity: 1;
   }
   100% {
-    clip-path: inset(100% 0 0 0);
+    clip-path: inset(100% -20px -20px -20px);
     opacity: 0.15;
   }
 }
@@ -215,7 +215,7 @@ div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar
 div.bg-sidebar [data-sidebar-scroll-container="true"] [data-index][data-aglg-clip-anim="1"]:not([style*="position: sticky"]) {
   animation-name: aglg-sidebar-row-clip !important;
   animation-timing-function: linear !important;
-  animation-fill-mode: both !important;
+  animation-fill-mode: forwards !important;
   animation-duration: auto !important;
   animation-timeline: scroll(nearest block) !important;
   animation-range-start: var(--aglg-clip-start) !important;
