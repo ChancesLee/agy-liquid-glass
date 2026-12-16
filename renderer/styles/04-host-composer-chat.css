@@ -919,7 +919,7 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 :is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(
   [data-sidebar-scroll-container="true"],
   [data-sidebar-scroll-container="true"] *,
-  :has(> [data-sidebar-scroll-container="true"]),
+  div:has(> [data-sidebar-scroll-container="true"]),
   [data-testid="conversation-list-sidebar"],
   [data-testid="conversation-list-sidebar"] *,
   [data-sidebar="sidebar"],
@@ -937,7 +937,7 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 :is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(
   [data-sidebar-scroll-container="true"],
   [data-sidebar-scroll-container="true"] *,
-  :has(> [data-sidebar-scroll-container="true"]),
+  div:has(> [data-sidebar-scroll-container="true"]),
   [data-testid="conversation-list-sidebar"],
   [data-testid="conversation-list-sidebar"] *,
   [data-sidebar="sidebar"],
@@ -967,7 +967,7 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
   background: transparent !important;
 }
 
-:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"], :has(> [data-sidebar-scroll-container="true"])) :is(
+:is(html body[data-agy-theme], html[data-aglg-glass="on"] body) :is(div.bg-sidebar, aside.bg-sidebar, [data-sidebar="sidebar"], div:has(> [data-sidebar-scroll-container="true"])) :is(
   [data-overlay-scrollbar-track],
   [data-testid="overlay-scrollbar"],
   [role="scrollbar"],
