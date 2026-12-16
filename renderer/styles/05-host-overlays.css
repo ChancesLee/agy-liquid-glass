@@ -819,6 +819,14 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
   box-shadow: none !important;
 }
 
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] :is(button, [role="button"], [role="combobox"]) {
+  border-radius: 6px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] :is(button, [role="button"], [role="combobox"]):is(:hover, :focus-visible, [aria-expanded="true"], [data-popup-open], [data-state="open"]) {
+  background: var(--secondary) !important;
+}
+
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="model-selector-trigger"] {
   border-radius: 7px !important;
   background: var(--muted) !important;

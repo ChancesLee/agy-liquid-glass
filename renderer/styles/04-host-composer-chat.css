@@ -205,10 +205,30 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-ag
     0 10px 26px -6px rgb(15 23 42 / 10%) !important;
 }
 
-body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] button {
+body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] :is(
+  button,
+  [role="button"],
+  [role="combobox"],
+  button::before,
+  button::after,
+  [role="button"]::before,
+  [role="button"]::after,
+  [role="combobox"]::before,
+  [role="combobox"]::after,
+  div:has(> :is(button, [role="button"], [role="combobox"])),
+  span:has(> :is(button, [role="button"], [role="combobox"])),
+  :is(button, [role="button"], [role="combobox"]) :is(div, span),
+  :is([class*="bg-"], .rounded-full, .rounded-lg, .rounded-xl):not([class*="w-px"])
+) {
   border: 0 !important;
   box-shadow: none !important;
   background: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] :is(button, [role="button"], [role="combobox"]) {
   border-radius: 999px !important;
   padding: 0 8px !important;
   color: var(--studio-ink-body) !important;
@@ -217,7 +237,7 @@ body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] 
     color var(--motion-short) var(--motion-ease) !important;
 }
 
-body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] button:is(:hover, :focus-visible, [aria-expanded="true"], [data-popup-open]) {
+body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] :is(button, [role="button"], [role="combobox"]):is(:hover, :focus-visible, [aria-expanded="true"], [data-popup-open], [data-state="open"]) {
   background: var(--studio-surface-2) !important;
   color: var(--studio-ink) !important;
   outline: none !important;
