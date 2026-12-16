@@ -656,11 +656,11 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallba
 
 .aglg-toast-progress {
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 0;
+  right: 0;
   bottom: 0;
-  height: 1.5px;
-  border-radius: 999px;
+  height: 2px;
+  border-radius: 0;
   background: rgb(29 28 26 / 32%);
   transform-origin: left center;
   pointer-events: none;
