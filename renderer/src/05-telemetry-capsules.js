@@ -986,11 +986,6 @@
 
       const pctText = ctx.compacted ? `≈${ctx.percent.toFixed(1)}%` : `${ctx.percent.toFixed(1)}%`;
       const tokensText = `${ctx.compacted ? '≈' : ''}${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}`;
-      const badgeEl = ctx.compacted
-        ? el('span', { className: 'aglg-pop-badge', 'data-tone': 'info' }, '刚完成压缩（估）')
-        : (ctx.compactionCount > 0
-            ? el('span', { className: 'aglg-pop-badge' }, `已压缩 ${ctx.compactionCount} 次`)
-            : null);
 
       const compactState = isCompacting ? 'running' : (isCompactDone ? 'done' : 'idle');
       const compactIcon = isCompacting
@@ -1012,10 +1007,7 @@
 
       popEl.append(
         el('div', { className: 'aglg-pop-head' },
-          el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-            el('span', { className: 'aglg-pop-title' }, '上下文窗口'),
-            badgeEl
-          ),
+          el('span', { className: 'aglg-pop-title' }, '上下文窗口'),
           el('span', { className: 'aglg-pop-sub' }, `${pctText} · ${tokensText}`)
         ),
         el('div', { className: 'aglg-ctx-bar-row' },
@@ -1036,6 +1028,14 @@
         }
       } else {
         popEl.append(el('div', { className: 'aglg-muted' }, isNewConv ? '新会话发送首条消息后显示上下文明细' : '当前会话暂无分段上下文详情'));
+      }
+      if (ctx.compactionCount > 0) {
+        popEl.append(
+          el('div', { className: 'aglg-pop-row' },
+            el('span', { className: 'aglg-pop-label' }, '历史压缩'),
+            el('span', { className: 'aglg-pop-val' }, `${ctx.compactionCount} 次`)
+          )
+        );
       }
       if (ctx.compacted) {
         const preHint = ctx.preCompactPercent != null ? `（原 ${ctx.preCompactPercent}% → 约 ${ctx.percent}%）` : '';

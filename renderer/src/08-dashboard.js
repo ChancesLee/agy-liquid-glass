@@ -1990,22 +1990,30 @@
       streamGroupEl.className = state.settings.smoothStreamingEnabled ? '' : 'aglg-setting-group-disabled';
     });
 
-    const cliSubEl = el('div', { className: 'aglg-cli-desc' }, '');
+    const cliSubEl = el('div', { className: 'aglg-cli-desc' });
     const cliActionsEl = el('div', { className: 'aglg-cli-actions' });
     const cliErrEl = el('div', { className: 'aglg-cli-error', hidden: true });
     controlSyncFns.push(() => {
       const cli = state.agyCli;
+      let tone = 'muted';
+      let descText = '';
       if (cli.installing) {
-        cliSubEl.textContent = '正在执行官方安装脚本，请稍候...';
+        descText = '正在执行官方安装脚本，请稍候...';
       } else if (cli.loading && !cli.checked) {
-        cliSubEl.textContent = '正在检测本机 Antigravity CLI 状态...';
+        descText = '正在检测 Antigravity CLI 状态...';
       } else if (!cli.installed) {
-        cliSubEl.textContent = '未安装 · 安装后可在分支弹窗后台静默按功能提交并推送，不唤起新会话';
+        descText = '未安装 · 安装后支持分支弹窗后台静默提交';
       } else if (!cli.authenticated) {
-        cliSubEl.textContent = `已安装${cli.version ? ` (${cli.version})` : ''} · 尚未登录，需在终端完成一次账号认证`;
+        tone = 'warn';
+        descText = `待登录${cli.version ? ` · v${cli.version}` : ''} · 需在终端完成账号认证`;
       } else {
-        cliSubEl.textContent = `已就绪${cli.version ? ` · ${cli.version}` : ''}`;
+        tone = 'ok';
+        descText = `已就绪${cli.version ? ` · v${cli.version}` : ''}`;
       }
+      cliSubEl.replaceChildren(
+        el('span', { className: 'aglg-cli-dot', 'data-tone': tone, 'aria-hidden': 'true' }),
+        el('span', null, descText)
+      );
 
       const nodes = [];
       if (!cli.installed) {
@@ -2017,12 +2025,11 @@
             onClick: () => void handleInstallAgyCli()
           },
             cli.installing ? buildRefreshSvg(true) : null,
-            el('span', null, cli.installing ? '安装中...' : '一键安装 CLI')
+            el('span', null, cli.installing ? '安装中...' : '安装 CLI')
           )
         );
       } else if (!cli.authenticated) {
         nodes.push(
-          el('span', { className: 'aglg-cli-badge', 'data-tone': 'warn' }, '待登录'),
           el('button', {
             type: 'button',
             className: 'aglg-btn aglg-btn-primary',
@@ -2038,7 +2045,6 @@
         );
       } else {
         nodes.push(
-          el('span', { className: 'aglg-cli-badge', 'data-tone': 'ok' }, '已就绪'),
           el('button', {
             type: 'button',
             className: 'aglg-btn',
