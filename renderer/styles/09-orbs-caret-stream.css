@@ -647,35 +647,35 @@ html[data-aglg-smooth-stream="on"] [data-aglg-gpu-gliding="1"] {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 1. Liquid Glow (default) */
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
+  /* 1. Liquid Glow (liquid) */
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-liquid !important;
-    animation-duration: calc(620ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
     animation-name: aglg-stream-liquid-preserve !important;
-    animation-duration: calc(620ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, div:has(> table))[style*="fade-in"] {
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-liquid-block !important;
-    animation-duration: calc(520ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(520ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
   /* 2. Soft-Focus Brush (curtain): wide horizontal blur-sweep & curtain wipe */
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="curtain"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-curtain-tok !important;
-    animation-duration: calc(620ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="curtain"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
     animation-name: aglg-stream-fluid-tok !important;
-    animation-duration: calc(460ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(460ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
   }
 
@@ -687,27 +687,27 @@ html[data-aglg-smooth-stream="on"] [data-aglg-gpu-gliding="1"] {
     -webkit-mask-repeat: no-repeat;
     mask-repeat: no-repeat;
     animation-name: aglg-stream-curtain-block !important;
-    animation-duration: calc(560ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(560ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  /* 3. Paragraph Float (editorial): restrained 10px paragraph float + clean pure fade-in */
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, li, blockquote, hr, div:has(> table))[style*="fade-in"] {
+  /* 3. Paragraph Float (editorial, default): restrained 10px paragraph float + clean pure fade-in */
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, li, blockquote, hr, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-editorial !important;
-    animation-duration: calc(460ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(460ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"]) {
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"]) {
     animation-name: aglg-stream-editorial-tok !important;
-    animation-duration: calc(420ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(420ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
   }
 
   /* 4. Constant Stream (fluid): pure zero-motion, zero-blur, zero-glow velvet opacity */
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="fluid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"], pre[style*="fade-in"], li[style*="fade-in"], blockquote[style*="fade-in"], hr[style*="fade-in"], div[style*="fade-in"]:has(> table)) {
     animation-name: aglg-stream-fluid-tok !important;
-    animation-duration: calc(420ms / var(--aglg-stream-speed, 1)) !important;
+    animation-duration: calc(420ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
   }
 }

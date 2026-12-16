@@ -11,7 +11,6 @@
   const LAYOUT_STORAGE_KEY = 'aglg.layoutRefinement';
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const SMOOTH_STREAMING_CONFIG_STORAGE_KEY = 'aglg.smoothStreamingConfig';
-  const SMOOTH_STREAMING_STYLE_V2_KEY = 'aglg.smoothStreamingStyleV2';
   const VALID_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
@@ -123,9 +122,9 @@
   function sanitizeSmoothStreamingConfig(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const num = Number(src.smoothStreamingSpeed);
-    const clamped = Number.isFinite(num) ? Math.min(2, Math.max(0.5, num)) : 1;
+    const clamped = Number.isFinite(num) ? Math.min(2, Math.max(0.5, num)) : 0.8;
     return {
-      smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'liquid',
+      smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'editorial',
       smoothStreamingSpeed: Math.round(clamped * 10) / 10
     };
   }

@@ -352,12 +352,12 @@
 
   function getSmoothStreamStyle() {
     const raw = state.settings.smoothStreamingStyle;
-    return VALID_SMOOTH_STREAM_STYLES.has(raw) ? raw : 'liquid';
+    return VALID_SMOOTH_STREAM_STYLES.has(raw) ? raw : 'editorial';
   }
 
   function getSmoothStreamSpeed() {
     const num = Number(state.settings.smoothStreamingSpeed);
-    if (!Number.isFinite(num)) return 1;
+    if (!Number.isFinite(num)) return 0.8;
     return Math.min(2, Math.max(0.5, num));
   }
 

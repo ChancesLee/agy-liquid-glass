@@ -1934,16 +1934,16 @@
       const btn = el('button', {
         type: 'button',
         className: 'aglg-theme-seg-btn',
-        'aria-pressed': (s.smoothStreamingStyle || 'liquid') === opt.id ? 'true' : 'false',
+        'aria-pressed': (s.smoothStreamingStyle || 'editorial') === opt.id ? 'true' : 'false',
         onClick: () => void setSmoothStreamingConfig({ smoothStreamingStyle: opt.id }, { commit: true })
       }, opt.label);
       controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingStyle || 'liquid') === opt.id ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingStyle || 'editorial') === opt.id ? 'true' : 'false');
       });
       return btn;
     });
 
-    const streamSpeedInit = Math.round(Math.min(2, Math.max(0.5, Number(s.smoothStreamingSpeed) || 1)) * 10) / 10;
+    const streamSpeedInit = Math.round(Math.min(2, Math.max(0.5, Number(s.smoothStreamingSpeed) || 0.8)) * 10) / 10;
     const streamSpeedValEl = el('span', { className: 'aglg-range-val' }, `${streamSpeedInit.toFixed(1)}x`);
     const streamSpeedInput = el('input', {
       type: 'range',
@@ -1954,18 +1954,18 @@
       value: String(streamSpeedInit),
       'aria-label': '流式动画速度',
       onInput: e => {
-        const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 1)) * 10) / 10;
+        const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 0.8)) * 10) / 10;
         streamSpeedValEl.textContent = `${val.toFixed(1)}x`;
         setSmoothStreamingConfig({ smoothStreamingSpeed: val }, { commit: false });
       },
       onChange: e => {
-        const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 1)) * 10) / 10;
+        const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 0.8)) * 10) / 10;
         streamSpeedValEl.textContent = `${val.toFixed(1)}x`;
         void setSmoothStreamingConfig({ smoothStreamingSpeed: val }, { commit: true });
       }
     });
     controlSyncFns.push(() => {
-      const nextVal = Math.round(Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 1)) * 10) / 10;
+      const nextVal = Math.round(Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8)) * 10) / 10;
       if (document.activeElement !== streamSpeedInput) {
         streamSpeedInput.value = String(nextVal);
       }

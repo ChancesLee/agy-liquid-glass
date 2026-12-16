@@ -400,8 +400,8 @@
     }
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
-    document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'liquid';
-    const streamSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 1));
+    document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'editorial';
+    const streamSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8));
     document.documentElement.style.setProperty('--aglg-stream-speed', String(streamSpeed));
     document.documentElement.dataset.aglgColorMode = colorMode;
     if (glassStyle) {
@@ -532,8 +532,8 @@
 
     Object.assign(state.settings, cleanPatch);
     writeStoredSmoothStreamingConfig(state.settings);
-    document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'liquid';
-    const nextSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 1));
+    document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'editorial';
+    const nextSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8));
     document.documentElement.style.setProperty('--aglg-stream-speed', String(nextSpeed));
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
     if (!commit) return null;
@@ -692,19 +692,6 @@
     const firstApply = !state.settingsAppliedOnce;
     state.settingsAppliedOnce = true;
 
-    let shouldMigrateStreamStyleV2 = false;
-    if (firstApply) {
-      try {
-        if (localStorage.getItem(SMOOTH_STREAMING_STYLE_V2_KEY) !== '1') {
-          localStorage.setItem(SMOOTH_STREAMING_STYLE_V2_KEY, '1');
-          if (merged.smoothStreamingStyle !== 'liquid') {
-            merged.smoothStreamingStyle = 'liquid';
-            shouldMigrateStreamStyleV2 = true;
-          }
-        }
-      } catch {}
-    }
-
     if (merged.themeMode === 'white') {
       merged.themeMode = 'glass';
     }
@@ -752,9 +739,6 @@
     }
 
     syncStyleTags();
-    if (shouldMigrateStreamStyleV2) {
-      void persistSettingsPatch({ smoothStreamingStyle: 'liquid' });
-    }
     syncI18nState();
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
     if (typeof mountSmoothCarets === 'function') mountSmoothCarets();
