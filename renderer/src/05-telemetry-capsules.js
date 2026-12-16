@@ -159,6 +159,9 @@
     if (!state.activePopover) return;
     const pop = state.activePopover;
     state.activePopover = null;
+    if (state.activeDropdown?.triggerEl && pop.el?.contains?.(state.activeDropdown.triggerEl)) {
+      closeDropdown(immediate);
+    }
     pop.anchorEl?.setAttribute?.('aria-expanded', 'false');
     dismissAnimatedEl(pop.el, { immediate, durationMs: 140 });
   }
@@ -385,13 +388,202 @@
     }
   }
 
+  function buildCompactSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: '12', height: '12', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M8 2v4m0 0L5.8 3.8M8 6l2.2-2.2' }),
+      svgEl('path', { d: 'M8 14v-4m0 0-2.2 2.2M8 10l2.2 2.2' }),
+      svgEl('path', { d: 'M2.5 8h11' })
+    );
+  }
+
+  function buildCompactSpinnerSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: '12', height: '12', className: 'aglg-spin', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M8 2a6 6 0 1 0 6 6' })
+    );
+  }
+
+  function buildCompactCheckSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 12 12', width: '12', height: '12', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M2.5 6.2L5 8.7L9.5 3.5' })
+    );
+  }
+
+  const compactPollTimers = new Map();
+
+  function stopCompactPoll(key) {
+    const timer = compactPollTimers.get(key);
+    if (timer) {
+      clearInterval(timer);
+      compactPollTimers.delete(key);
+    }
+  }
+
+  function stopAllCompactPolls() {
+    for (const key of Array.from(compactPollTimers.keys())) {
+      stopCompactPoll(key);
+    }
+  }
+
+  function setComposerInputText(inputEl, text) {
+    if (!inputEl) return false;
+    if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT') {
+      const proto = inputEl.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(inputEl, text);
+      else inputEl.value = text;
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    if (inputEl.isContentEditable) {
+      inputEl.focus({ preventScroll: true });
+      try {
+        document.execCommand('selectAll', false, null);
+        const inserted = document.execCommand('insertText', false, text);
+        if (inserted) return true;
+      } catch {}
+      inputEl.textContent = text;
+      inputEl.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      return true;
+    }
+    return false;
+  }
+
+  function dispatchEnterOnInput(inputEl) {
+    if (!inputEl) return;
+    inputEl.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true
+    }));
+  }
+
+  async function triggerContextCompact(anchorEl, convId) {
+    const key = convId || '__latest__';
+    const existing = state.compactJobs.get(key);
+    if (existing?.status === 'running') return;
+
+    const cachedData = state.convCache.get(key);
+    const prevCount = Number(cachedData?.context?.compactionCount) || 0;
+
+    const providers = typeof findHostProviders === 'function' ? findHostProviders() : [];
+    const svc = providers.find(v => typeof v?.forkConversation === 'function') || null;
+    const nativeCompactFn = typeof svc?.compactConversation === 'function'
+      ? svc.compactConversation.bind(svc)
+      : (typeof svc?.compact === 'function' ? svc.compact.bind(svc) : null);
+
+    let invokedNative = false;
+    if (nativeCompactFn) {
+      try {
+        await nativeCompactFn(convId ? { conversationId: convId } : {});
+        invokedNative = true;
+      } catch {
+        invokedNative = false;
+      }
+    }
+
+    if (!invokedNative) {
+      if (readLiveExecutionStatus(convId)?.running) {
+        showToast('当前会话正在回复中，请稍后再压缩', true);
+        return;
+      }
+      const card = anchorEl?.closest?.('.surface-composer-card') || document.querySelector('.surface-composer-card');
+      const input = card?.querySelector?.('div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], .surface-composer textarea');
+      if (!card || !input) {
+        showToast('未找到当前会话输入框', true);
+        return;
+      }
+      const currentText = readEditableText(input).trim();
+      if (currentText && currentText !== '/compact') {
+        showToast('输入框有未发送内容，请先清空后再一键压缩', true);
+        return;
+      }
+      if (!setComposerInputText(input, '/compact')) {
+        showToast('无法写入 /compact 指令', true);
+        return;
+      }
+
+      setTimeout(() => {
+        if (state.disposed) return;
+        const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+        if (sendBtn) {
+          sendBtn.click();
+          return;
+        }
+        dispatchEnterOnInput(input);
+        setTimeout(() => {
+          if (state.disposed) return;
+          if (readEditableText(input).trim()) {
+            const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+            if (btnRetry) btnRetry.click();
+            else dispatchEnterOnInput(input);
+          }
+        }, 90);
+      }, 60);
+    }
+
+    state.compactJobs.set(key, {
+      status: 'running',
+      startedAt: Date.now(),
+      prevCount
+    });
+    if (state.activePopover?.kind === 'context' && state.activePopover.el?.isConnected) {
+      renderPopoverContent(state.activePopover.el, 'context', state.activePopover.convId);
+    }
+
+    stopCompactPoll(key);
+    const timer = setInterval(() => {
+      if (state.disposed) {
+        stopCompactPoll(key);
+        return;
+      }
+      const job = state.compactJobs.get(key);
+      if (!job || job.status !== 'running') {
+        stopCompactPoll(key);
+        return;
+      }
+      if (Date.now() - job.startedAt > 30_000) {
+        state.compactJobs.delete(key);
+        stopCompactPoll(key);
+        if (state.activePopover?.kind === 'context' && state.activePopover.el?.isConnected) {
+          renderPopoverContent(state.activePopover.el, 'context', state.activePopover.convId);
+        }
+        return;
+      }
+      void refreshActiveTelemetry(true).then(() => {
+        const latest = state.convCache.get(key);
+        const latestCtx = latest?.context;
+        if (!latestCtx) return;
+        if (latestCtx.compacted || (Number(latestCtx.compactionCount) || 0) > job.prevCount) {
+          job.status = 'done';
+          job.finishedAt = Date.now();
+          stopCompactPoll(key);
+          if (state.activePopover?.kind === 'context' && state.activePopover.el?.isConnected) {
+            renderPopoverContent(state.activePopover.el, 'context', state.activePopover.convId);
+          }
+          showToast('上下文压缩已完成');
+        }
+      });
+    }, 900);
+    compactPollTimers.set(key, timer);
+  }
+
   function renderPopoverContent(popEl, kind, convId) {
     popEl.replaceChildren();
     if (kind === 'quota') {
       renderQuotaPopoverContent(popEl);
       return;
     }
-    const data = state.convCache.get(convId || '__latest__');
+    const key = convId || '__latest__';
+    const data = state.convCache.get(key);
     if (!data) {
       popEl.append(el('div', { className: 'aglg-muted' }, '正在读取本地会话遥测...'));
       return;
@@ -399,6 +591,13 @@
 
     if (kind === 'context') {
       const ctx = data.context;
+      const compactJob = state.compactJobs.get(key);
+      const isCompacting = compactJob?.status === 'running';
+      const isCompactDone = compactJob?.status === 'done' && (Date.now() - (compactJob.finishedAt || 0) < 12_000);
+      if (compactJob?.status === 'done' && !isCompactDone) {
+        state.compactJobs.delete(key);
+      }
+
       const pctText = ctx.compacted ? `≈${ctx.percent.toFixed(1)}%` : `${ctx.percent.toFixed(1)}%`;
       const tokensText = `${ctx.compacted ? '≈' : ''}${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}`;
       const badgeEl = ctx.compacted
@@ -406,6 +605,24 @@
         : (ctx.compactionCount > 0
             ? el('span', { className: 'aglg-pop-badge' }, `已压缩 ${ctx.compactionCount} 次`)
             : null);
+
+      const compactState = isCompacting ? 'running' : (isCompactDone ? 'done' : 'idle');
+      const compactIcon = isCompacting
+        ? buildCompactSpinnerSvg()
+        : (isCompactDone ? buildCompactCheckSvg() : buildCompactSvg());
+      const compactText = isCompacting ? '压缩中' : (isCompactDone ? '已压缩' : '压缩');
+      const compactBtn = el('button', {
+        type: 'button',
+        className: 'aglg-ctx-compact-btn no-focus-ring',
+        'data-state': compactState,
+        disabled: isCompacting || isCompactDone,
+        title: '一键压缩上下文 (/compact)',
+        'aria-label': '一键压缩上下文',
+        onClick: ev => {
+          ev.stopPropagation();
+          void triggerContextCompact(state.activePopover?.anchorEl, convId);
+        }
+      }, compactIcon, el('span', null, compactText));
 
       popEl.append(
         el('div', { className: 'aglg-pop-head' },
@@ -415,8 +632,11 @@
           ),
           el('span', { className: 'aglg-pop-sub' }, `${pctText} · ${tokensText}`)
         ),
-        el('div', { className: 'aglg-ctx-bar' },
-          el('span', { style: { width: `${Math.min(100, ctx.percent)}%` } })
+        el('div', { className: 'aglg-ctx-bar-row' },
+          el('div', { className: 'aglg-ctx-bar' },
+            el('span', { style: { width: `${Math.min(100, ctx.percent)}%` } })
+          ),
+          compactBtn
         )
       );
       if (ctx.categories?.length) {
@@ -435,14 +655,6 @@
         const preHint = ctx.preCompactPercent != null ? `（原 ${ctx.preCompactPercent}% → 约 ${ctx.percent}%）` : '';
         popEl.append(
           el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, `刚完成上下文压缩${preHint}，下次发消息后更新为精确值`)
-        );
-      }
-      if (data.modelName) {
-        popEl.append(
-          el('div', { className: 'aglg-pop-row', style: { marginTop: '6px', borderTop: '1px solid var(--studio-line-faint)', paddingTop: '6px' } },
-            el('span', { className: 'aglg-pop-label' }, '当前模型'),
-            el('span', { className: 'aglg-pop-val' }, data.modelName)
-          )
         );
       }
       return;

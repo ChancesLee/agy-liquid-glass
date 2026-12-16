@@ -359,9 +359,454 @@
     }
   }
 
+  const WEEKDAY_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const ACTIVITY_MODES = [
+    { id: 'daily', label: '每天' },
+    { id: 'weekly', label: '每周' },
+    { id: 'cumulative', label: '累计总量' }
+  ];
+  let cumChartSeq = 0;
+
+  function toLocalDayKey(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function computeHeatmapLevel(tokens, thresholds, allSameActive = false) {
+    if (!(tokens > 0) || !thresholds) return 0;
+    if (allSameActive) return 3;
+    if (tokens <= thresholds[0]) return 1;
+    if (tokens <= thresholds[1]) return 2;
+    if (tokens <= thresholds[2]) return 3;
+    return 4;
+  }
+
+  function buildActivityCalendar(dailyList = []) {
+    const byDay = new Map();
+    for (const item of dailyList) {
+      if (item?.day) byDay.set(item.day, item);
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayMs = today.getTime();
+    const todayKey = toLocalDayKey(today);
+
+    const start = new Date(today);
+    start.setDate(start.getDate() - 52 * 7 - start.getDay());
+
+    const weeks = [];
+    const activeTokens = [];
+    const rawMonthCandidates = [];
+    const seenMonths = new Set();
+
+    for (let col = 0; col < 53; col++) {
+      const week = [];
+      let monthCandidate = null;
+      for (let row = 0; row < 7; row++) {
+        const cur = new Date(start);
+        cur.setDate(start.getDate() + col * 7 + row);
+        const isFuture = cur.getTime() > todayMs;
+        const dayKey = toLocalDayKey(cur);
+        const stat = (!isFuture && byDay.get(dayKey)) || null;
+        const tokens = stat ? Number(stat.tokens) || 0 : 0;
+        const requests = stat ? Number(stat.requests) || 0 : 0;
+        const usd = stat ? Number(stat.usd) || 0 : 0;
+        if (tokens > 0) activeTokens.push(tokens);
+
+        const monthNum = cur.getMonth() + 1;
+        const ymKey = `${cur.getFullYear()}-${monthNum}`;
+        if (!isFuture && !seenMonths.has(ymKey) && (cur.getDate() === 1 || (col === 0 && row === 0))) {
+          seenMonths.add(ymKey);
+          monthCandidate = { col, month: monthNum, label: `${monthNum}月` };
+        }
+
+        week.push({
+          day: dayKey,
+          month: monthNum,
+          dateNum: cur.getDate(),
+          weekday: WEEKDAY_ZH[row],
+          tokens,
+          requests,
+          usd,
+          isFuture,
+          isToday: dayKey === todayKey,
+          level: 0
+        });
+      }
+      if (monthCandidate) rawMonthCandidates.push(monthCandidate);
+      weeks.push(week);
+    }
+
+    const sortedActive = [...activeTokens].sort((a, b) => a - b);
+    let thresholds = null;
+    let allSameActive = false;
+    if (sortedActive.length >= 8) {
+      const pickQ = q => sortedActive[Math.min(sortedActive.length - 1, Math.floor((sortedActive.length - 1) * q))];
+      const t1 = pickQ(0.25);
+      const t2 = Math.max(t1, pickQ(0.5));
+      const t3 = Math.max(t2, pickQ(0.8));
+      thresholds = [t1, t2, t3];
+      allSameActive = sortedActive[0] === sortedActive[sortedActive.length - 1];
+    } else if (sortedActive.length > 0) {
+      const maxVal = sortedActive[sortedActive.length - 1];
+      thresholds = [maxVal * 0.25, maxVal * 0.5, maxVal * 0.75];
+    }
+
+    const monthLabels = [...rawMonthCandidates];
+    if (monthLabels.length >= 2 && monthLabels[0].col === 0 && monthLabels[1].col - monthLabels[0].col < 3) {
+      monthLabels.shift();
+    }
+    if (monthLabels.length >= 2 && monthLabels[monthLabels.length - 1].col >= 52 && monthLabels[monthLabels.length - 1].col - monthLabels[monthLabels.length - 2].col < 2) {
+      monthLabels.pop();
+    }
+
+    const weeklyBuckets = [];
+    const cumulativePoints = [];
+    let runningTokens = 0;
+    let runningRequests = 0;
+    let runningUsd = 0;
+    let totalActiveDays = 0;
+
+    for (let col = 0; col < weeks.length; col++) {
+      const week = weeks[col];
+      let wTokens = 0;
+      let wRequests = 0;
+      let wUsd = 0;
+      const validCells = [];
+      const activeDays = [];
+      for (const cell of week) {
+        if (cell.isFuture) continue;
+        cell.level = computeHeatmapLevel(cell.tokens, thresholds, allSameActive);
+        validCells.push(cell);
+        wTokens += cell.tokens;
+        wRequests += cell.requests;
+        wUsd += cell.usd;
+        if (cell.requests > 0) {
+          activeDays.push(cell);
+          totalActiveDays++;
+        }
+        runningTokens += cell.tokens;
+        runningRequests += cell.requests;
+        runningUsd += cell.usd;
+        cumulativePoints.push({
+          day: cell.day,
+          weekday: cell.weekday,
+          dayTokens: cell.tokens,
+          dayRequests: cell.requests,
+          dayUsd: cell.usd,
+          cumTokens: runningTokens,
+          cumRequests: runningRequests,
+          cumUsd: runningUsd,
+          colIndex: col
+        });
+      }
+      weeklyBuckets.push({
+        col,
+        startDay: validCells[0]?.day || '',
+        endDay: validCells[validCells.length - 1]?.day || '',
+        tokens: wTokens,
+        requests: wRequests,
+        usd: wUsd,
+        activeDays
+      });
+    }
+
+    return {
+      weeks,
+      monthLabels,
+      weeklyBuckets,
+      cumulativePoints,
+      totalTokens: runningTokens,
+      totalRequests: runningRequests,
+      totalActiveDays
+    };
+  }
+
+  function drillToDayFromActivity(dayKey) {
+    if (!dayKey) return;
+    const rangeStartMs = Number(state.dashboardData?.rangeStartMs) || 0;
+    const dayEndMs = new Date(`${dayKey}T23:59:59.999`).getTime();
+    if (rangeStartMs > 0 && Number.isFinite(dayEndMs) && dayEndMs < rangeStartMs) {
+      state.range = 'all';
+      drillToTab('requests', { day: dayKey });
+      void loadDashboardData();
+      return;
+    }
+    drillToTab('requests', { day: dayKey });
+  }
+
+  function drillToWeekFromActivity(weekBucket) {
+    if (!weekBucket || weekBucket.requests <= 0) return;
+    if (weekBucket.activeDays.length === 1) {
+      drillToDayFromActivity(weekBucket.activeDays[0].day);
+      return;
+    }
+    const rangeStartMs = Number(state.dashboardData?.rangeStartMs) || 0;
+    const weekStartMs = new Date(`${weekBucket.startDay}T00:00:00`).getTime();
+    if (rangeStartMs > 0 && Number.isFinite(weekStartMs) && weekStartMs < rangeStartMs) {
+      state.range = 'all';
+      drillToTab('requests', {});
+      void loadDashboardData();
+      return;
+    }
+    drillToTab('requests', {});
+  }
+
+  function renderTokenActivityCard(data) {
+    const rawDaily = Array.isArray(data?.activityDaily) && data.activityDaily.length
+      ? data.activityDaily
+      : (data?.dailyActivity || []);
+    const cal = buildActivityCalendar(rawDaily);
+
+    const tipTitleEl = el('div', { className: 'aglg-heatmap-tip-title' }, '');
+    const tipMetaEl = el('div', { className: 'aglg-heatmap-tip-meta' }, '');
+    const tipHintEl = el('div', { className: 'aglg-heatmap-tip-hint' }, '');
+    const tipEl = el('div', { className: 'aglg-heatmap-tip', hidden: true, role: 'tooltip' }, tipTitleEl, tipMetaEl, tipHintEl);
+
+    const bodyEl = el('div', { className: 'aglg-activity-body' });
+
+    const hideTip = () => {
+      tipEl.hidden = true;
+    };
+
+    const showTipAt = (clientX, anchorTop, titleText, metaText, hintText = '') => {
+      tipTitleEl.textContent = titleText;
+      tipMetaEl.textContent = metaText;
+      tipHintEl.textContent = hintText;
+      tipHintEl.hidden = !hintText;
+      tipEl.hidden = false;
+
+      const bodyRect = bodyEl.getBoundingClientRect();
+      const tipRect = tipEl.getBoundingClientRect();
+      const relX = clientX - bodyRect.left;
+      const minLeft = 6;
+      const maxLeft = Math.max(minLeft, bodyRect.width - tipRect.width - 6);
+      const left = Math.max(minLeft, Math.min(maxLeft, relX - tipRect.width / 2));
+      const topAbove = anchorTop - bodyRect.top - tipRect.height - 8;
+      const top = topAbove >= 4 ? topAbove : Math.max(4, anchorTop - bodyRect.top + 22);
+      tipEl.style.left = `${Math.round(left)}px`;
+      tipEl.style.top = `${Math.round(top)}px`;
+    };
+
+    const buildMonthsRow = () => el('div', {
+      className: 'aglg-heatmap-months',
+      style: { '--aglg-hm-cols': String(cal.weeks.length) }
+    }, ...cal.monthLabels.map(m =>
+      el('span', {
+        className: 'aglg-heatmap-month',
+        style: { gridColumnStart: String(m.col + 1), gridRow: '1' }
+      }, m.label)
+    ));
+
+    const modeButtons = [];
+    const renderModeContent = () => {
+      hideTip();
+      const mode = ACTIVITY_MODES.some(m => m.id === state.activityMode) ? state.activityMode : 'daily';
+      for (const item of modeButtons) {
+        item.btn.setAttribute('aria-pressed', item.id === mode ? 'true' : 'false');
+      }
+
+      const scrollEl = el('div', {
+        className: 'aglg-heatmap-scroll',
+        onMouseleave: hideTip,
+        onScroll: hideTip
+      });
+
+      if (mode === 'daily') {
+        const gridEl = el('div', {
+          className: 'aglg-heatmap-grid',
+          style: { '--aglg-hm-cols': String(cal.weeks.length) }
+        }, ...cal.weeks.map(week =>
+          el('div', { className: 'aglg-heatmap-col' }, ...week.map(cell => {
+            if (cell.isFuture) {
+              return el('span', { className: 'aglg-heatmap-cell is-future', 'aria-hidden': 'true' });
+            }
+            const hasData = cell.requests > 0;
+            const showCellTip = target => {
+              const r = target.getBoundingClientRect();
+              const title = `${cell.day} (${cell.weekday})${cell.isToday ? ' · 今天' : ''}`;
+              const meta = hasData
+                ? `${fmtTokens(cell.tokens)} tokens · ${cell.requests} 次请求 · ${fmtMoney(cell.usd)}`
+                : '当日暂无记录';
+              showTipAt(r.left + r.width / 2, r.top, title, meta, hasData ? '点击查看当日请求' : '');
+            };
+            return el('button', {
+              type: 'button',
+              className: `aglg-heatmap-cell${hasData ? ' is-clickable' : ''}${cell.isToday ? ' is-today' : ''}`,
+              'data-level': String(cell.level),
+              'data-day': cell.day,
+              'aria-label': `${cell.day}: ${fmtTokens(cell.tokens)} tokens, ${cell.requests} 次请求`,
+              onMouseenter: e => showCellTip(e.currentTarget),
+              onFocus: e => showCellTip(e.currentTarget),
+              onBlur: hideTip,
+              onClick: hasData ? () => drillToDayFromActivity(cell.day) : undefined
+            });
+          }))
+        ));
+        scrollEl.append(gridEl, buildMonthsRow());
+      } else if (mode === 'weekly') {
+        const maxWeekTokens = Math.max(...cal.weeklyBuckets.map(w => w.tokens), 1);
+        const chartEl = el('div', {
+          className: 'aglg-weekly-chart',
+          style: { '--aglg-hm-cols': String(cal.weeks.length) }
+        }, ...cal.weeklyBuckets.map(wb => {
+          const hasData = wb.requests > 0;
+          const pct = wb.tokens > 0 ? Math.max(7, Math.round((wb.tokens / maxWeekTokens) * 100)) : 4;
+          const showWeekTip = target => {
+            const r = target.getBoundingClientRect();
+            const rangeText = wb.startDay === wb.endDay ? wb.startDay : `${wb.startDay.slice(5)} ~ ${wb.endDay.slice(5)}`;
+            const meta = hasData
+              ? `${fmtTokens(wb.tokens)} tokens · ${wb.requests} 次请求 · ${fmtMoney(wb.usd)}`
+              : '本周暂无记录';
+            showTipAt(r.left + r.width / 2, r.top, `周活动 (${rangeText})`, meta, hasData ? '点击查看本周请求' : '');
+          };
+          return el('button', {
+            type: 'button',
+            className: `aglg-weekly-col${hasData ? ' is-clickable' : ''}`,
+            'aria-label': `${wb.startDay} 至 ${wb.endDay}: ${fmtTokens(wb.tokens)} tokens`,
+            onMouseenter: e => showWeekTip(e.currentTarget),
+            onFocus: e => showWeekTip(e.currentTarget),
+            onBlur: hideTip,
+            onClick: hasData ? () => drillToWeekFromActivity(wb) : undefined
+          },
+            el('span', {
+              className: `aglg-weekly-bar${wb.tokens > 0 ? ' is-active' : ''}`,
+              style: { height: `${pct}%` }
+            })
+          );
+        }));
+        scrollEl.append(chartEl, buildMonthsRow());
+      } else {
+        const pts = cal.cumulativePoints;
+        const n = pts.length;
+        const maxCum = Math.max(pts[n - 1]?.cumTokens || 0, 1);
+        const w = 740;
+        const h = 112;
+        const padTop = 12;
+        const padBottom = 6;
+        const plotH = h - padTop - padBottom;
+        const gradId = `aglg-cum-grad-${++cumChartSeq}`;
+
+        const coords = pts.map((pt, idx) => {
+          const x = n > 1 ? (idx / (n - 1)) * w : w;
+          const y = padTop + (1 - pt.cumTokens / maxCum) * plotH;
+          return { x, y, pt };
+        });
+
+        const lineD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+        const areaD = coords.length
+          ? `${lineD} L${w},${h} L0,${h} Z`
+          : '';
+
+        const svgChart = svgEl(
+          'svg',
+          { viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', className: 'aglg-cumulative-svg', 'aria-hidden': 'true' },
+          svgEl(
+            'defs',
+            {},
+            svgEl(
+              'linearGradient',
+              { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' },
+              svgEl('stop', { offset: '0%', 'stop-color': 'var(--aglg-hm-line)', 'stop-opacity': '0.36' }),
+              svgEl('stop', { offset: '100%', 'stop-color': 'var(--aglg-hm-line)', 'stop-opacity': '0.02' })
+            )
+          ),
+          svgEl('line', { x1: '0', y1: String((padTop + plotH * 0.25).toFixed(1)), x2: String(w), y2: String((padTop + plotH * 0.25).toFixed(1)), className: 'aglg-cumulative-gridline' }),
+          svgEl('line', { x1: '0', y1: String((padTop + plotH * 0.5).toFixed(1)), x2: String(w), y2: String((padTop + plotH * 0.5).toFixed(1)), className: 'aglg-cumulative-gridline' }),
+          svgEl('line', { x1: '0', y1: String((padTop + plotH * 0.75).toFixed(1)), x2: String(w), y2: String((padTop + plotH * 0.75).toFixed(1)), className: 'aglg-cumulative-gridline' }),
+          areaD ? svgEl('path', { d: areaD, fill: `url(#${gradId})` }) : null,
+          lineD ? svgEl('path', { d: lineD, fill: 'none', className: 'aglg-cumulative-line', 'vector-effect': 'non-scaling-stroke' }) : null
+        );
+
+        const guideEl = el('div', { className: 'aglg-cumulative-guide', hidden: true });
+        const dotEl = el('div', { className: 'aglg-cumulative-dot', hidden: true });
+        let hoveredPoint = null;
+
+        const cumWrap = el('div', {
+          className: 'aglg-cumulative-wrap',
+          onMousemove: e => {
+            if (!n) return;
+            const rect = cumWrap.getBoundingClientRect();
+            if (!(rect.width > 0)) return;
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const idx = Math.round(ratio * (n - 1));
+            const coord = coords[idx];
+            if (!coord) return;
+            hoveredPoint = coord.pt;
+            const leftPct = n > 1 ? (idx / (n - 1)) * 100 : 100;
+            const topPct = (coord.y / h) * 100;
+            guideEl.hidden = false;
+            guideEl.style.left = `${leftPct.toFixed(3)}%`;
+            dotEl.hidden = false;
+            dotEl.style.left = `${leftPct.toFixed(3)}%`;
+            dotEl.style.top = `${topPct.toFixed(3)}%`;
+
+            const dayHint = coord.pt.dayRequests > 0
+              ? `当日 +${fmtTokens(coord.pt.dayTokens)} · ${coord.pt.dayRequests} 次请求（点击下钻）`
+              : '当日无新增';
+            showTipAt(
+              rect.left + (leftPct / 100) * rect.width,
+              rect.top + (topPct / 100) * rect.height,
+              `${coord.pt.day} (${coord.pt.weekday})`,
+              `累计 ${fmtTokens(coord.pt.cumTokens)} tokens · ${coord.pt.cumRequests} 次请求`,
+              dayHint
+            );
+          },
+          onMouseleave: () => {
+            hoveredPoint = null;
+            guideEl.hidden = true;
+            dotEl.hidden = true;
+            hideTip();
+          },
+          onClick: () => {
+            if (hoveredPoint && hoveredPoint.dayRequests > 0) {
+              drillToDayFromActivity(hoveredPoint.day);
+            }
+          }
+        },
+          svgChart,
+          guideEl,
+          dotEl,
+          el('div', { className: 'aglg-cumulative-summary' },
+            `近 53 周累计 ${fmtTokens(cal.totalTokens)} · ${cal.totalActiveDays} 天活跃`
+          )
+        );
+        scrollEl.append(cumWrap, buildMonthsRow());
+      }
+
+      bodyEl.replaceChildren(scrollEl, tipEl);
+    };
+
+    for (const opt of ACTIVITY_MODES) {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-activity-mode-btn',
+        'aria-pressed': (state.activityMode || 'daily') === opt.id ? 'true' : 'false',
+        onClick: () => {
+          if (state.activityMode === opt.id) return;
+          state.activityMode = opt.id;
+          renderModeContent();
+        }
+      }, opt.label);
+      modeButtons.push({ id: opt.id, btn });
+    }
+
+    renderModeContent();
+
+    return el('section', { className: 'aglg-card aglg-activity-card' },
+      el('div', { className: 'aglg-card-head aglg-activity-head' },
+        el('h3', { className: 'aglg-card-title' }, 'Token 活动'),
+        el('div', { className: 'aglg-activity-modes', role: 'group', 'aria-label': 'Token 活动视图' }, ...modeButtons.map(m => m.btn))
+      ),
+      bodyEl
+    );
+  }
+
   function renderOverviewTab(data) {
     const ov = data.overview;
-    const maxTokensDay = Math.max(...(data.dailyActivity || []).map(d => d.tokens), 1);
 
     const rw = data.rangeWindow;
     const windowSummary = rw && rw.startMs > 0
@@ -402,30 +847,7 @@
           el('div', { className: 'aglg-kpi-sub' }, `输出 ${fmtTokens(ov.totalOutputTokens)} · 共 ${data.models.length} 个模型`)
         )
       ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '近期每日用量活动（近 14 天）'),
-          el('span', { className: 'aglg-muted' }, '点击柱条按日期查看请求')
-        ),
-        data.dailyActivity?.length
-          ? el('div', { className: 'aglg-bar-chart' },
-              ...data.dailyActivity.map(d =>
-                el('button', {
-                  type: 'button',
-                  className: 'aglg-bar-col is-clickable',
-                  title: `${d.day}: ${d.requests} 次请求 · ${fmtTokens(d.tokens)} tokens · ${fmtMoney(d.usd)}（点击查看明细）`,
-                  onClick: () => drillToTab('requests', { day: d.day })
-                },
-                  el('div', {
-                    className: 'aglg-bar-fill',
-                    style: { height: `${Math.max(8, Math.round((d.tokens / maxTokensDay) * 82))}px` }
-                  }),
-                  el('span', { className: 'aglg-bar-label' }, d.day.slice(5))
-                )
-              )
-            )
-          : el('div', { className: 'aglg-muted' }, '当前时间范围暂无本地请求记录')
-      ),
+      renderTokenActivityCard(data),
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '分模型用量拆解'),
