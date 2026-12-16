@@ -207,11 +207,15 @@
   function clearBranchClearance(rootEl) {
     if (!rootEl) return;
     if (rootEl.matches?.('.surface-composer-card')) {
-      rootEl.style?.removeProperty('--aglg-branch-clearance');
+      if (rootEl.style?.getPropertyValue('--aglg-branch-clearance')) {
+        rootEl.style.removeProperty('--aglg-branch-clearance');
+      }
       return;
     }
     for (const card of rootEl.querySelectorAll?.('.surface-composer-card') || []) {
-      card.style?.removeProperty('--aglg-branch-clearance');
+      if (card.style?.getPropertyValue('--aglg-branch-clearance')) {
+        card.style.removeProperty('--aglg-branch-clearance');
+      }
     }
   }
 
@@ -221,17 +225,13 @@
       ? [rootEl]
       : rootEl.querySelectorAll?.('[data-testid="queued-messages-card"]') || [];
     for (const card of cards) {
-      card.style?.removeProperty('--aglg-branch-merged-clearance');
-      delete card.dataset.aglgBranchMerged;
+      if (card.style?.getPropertyValue('--aglg-branch-merged-clearance')) {
+        card.style.removeProperty('--aglg-branch-merged-clearance');
+      }
+      if (card.dataset.aglgBranchMerged !== undefined) {
+        delete card.dataset.aglgBranchMerged;
+      }
     }
-  }
-
-  function findVisibleQueueCard(hostBox) {
-    if (!hostBox) return null;
-    const card = hostBox.querySelector('[data-testid="queued-messages-card"]');
-    if (!card || !card.isConnected) return null;
-    const rect = card.getBoundingClientRect();
-    return rect.height > 0 && rect.width > 0 ? card : null;
   }
 
   function disconnectBranchBoxObserver(hostBox) {
@@ -251,36 +251,35 @@
     }
   }
 
-  function syncBranchBarLayout(bar) {
+  function syncBranchBarLayout(bar, { inRaf = false } = {}) {
     if (!bar) return;
     const hostBox = bar.closest?.('[data-testid="agent-input-box"]') || bar.closest?.('.surface-composer');
     clearBranchClearance(hostBox || document);
 
-    if (!bar.isConnected || bar.hidden) {
-      delete bar.dataset.aglgMerged;
-      bar.style.removeProperty('--aglg-branch-merged-top');
-      bar.style.removeProperty('--aglg-branch-merged-right');
+    const inputBox = bar.closest?.('[data-testid="agent-input-box"]');
+    const queueCard = (bar.isConnected && !bar.hidden && inputBox)
+      ? inputBox.querySelector('[data-testid="queued-messages-card"]')
+      : null;
+
+    if (!bar.isConnected || bar.hidden || !queueCard) {
+      if (bar.dataset.aglgMerged !== undefined) delete bar.dataset.aglgMerged;
+      if (bar.style.getPropertyValue('--aglg-branch-merged-top')) bar.style.removeProperty('--aglg-branch-merged-top');
+      if (bar.style.getPropertyValue('--aglg-branch-merged-right')) bar.style.removeProperty('--aglg-branch-merged-right');
       clearMergedQueueClearance(hostBox);
       return;
     }
-
-    const inputBox = bar.closest?.('[data-testid="agent-input-box"]');
-    const queueCard = inputBox ? findVisibleQueueCard(inputBox) : null;
-    if (!queueCard) {
-      delete bar.dataset.aglgMerged;
-      bar.style.removeProperty('--aglg-branch-merged-top');
-      bar.style.removeProperty('--aglg-branch-merged-right');
-      clearMergedQueueClearance(inputBox);
-      return;
-    }
-
-    bar.dataset.aglgMerged = '1';
 
     const measureAndApply = () => {
       if (!bar.isConnected || bar.hidden || !queueCard.isConnected || !inputBox.isConnected) return;
       const boxRect = inputBox.getBoundingClientRect();
       const cardRect = queueCard.getBoundingClientRect();
-      if (boxRect.width <= 0 || cardRect.height <= 0) return;
+      if (boxRect.width <= 0 || cardRect.height <= 0 || cardRect.width <= 0) {
+        if (bar.dataset.aglgMerged !== undefined) delete bar.dataset.aglgMerged;
+        if (bar.style.getPropertyValue('--aglg-branch-merged-top')) bar.style.removeProperty('--aglg-branch-merged-top');
+        if (bar.style.getPropertyValue('--aglg-branch-merged-right')) bar.style.removeProperty('--aglg-branch-merged-right');
+        clearMergedQueueClearance(inputBox);
+        return;
+      }
 
       const headerEl = queueCard.firstElementChild || queueCard;
       const headerRect = headerEl.getBoundingClientRect();
@@ -295,10 +294,23 @@
       const rightPx = Math.max(12, Math.round(headerRightGap - 2));
       const clearancePx = Math.max(64, Math.ceil(barW) + 6);
 
-      bar.style.setProperty('--aglg-branch-merged-top', `${topPx}px`);
-      bar.style.setProperty('--aglg-branch-merged-right', `${rightPx}px`);
-      queueCard.style.setProperty('--aglg-branch-merged-clearance', `${clearancePx}px`);
-      queueCard.dataset.aglgBranchMerged = '1';
+      const nextTop = `${topPx}px`;
+      const nextRight = `${rightPx}px`;
+      const nextClearance = `${clearancePx}px`;
+
+      if (bar.dataset.aglgMerged !== '1') bar.dataset.aglgMerged = '1';
+      if (bar.style.getPropertyValue('--aglg-branch-merged-top') !== nextTop) {
+        bar.style.setProperty('--aglg-branch-merged-top', nextTop);
+      }
+      if (bar.style.getPropertyValue('--aglg-branch-merged-right') !== nextRight) {
+        bar.style.setProperty('--aglg-branch-merged-right', nextRight);
+      }
+      if (queueCard.style.getPropertyValue('--aglg-branch-merged-clearance') !== nextClearance) {
+        queueCard.style.setProperty('--aglg-branch-merged-clearance', nextClearance);
+      }
+      if (queueCard.dataset.aglgBranchMerged !== '1') {
+        queueCard.dataset.aglgBranchMerged = '1';
+      }
 
       const triggerBtn = bar.querySelector('.aglg-branch-trigger');
       if (
@@ -312,7 +324,7 @@
     };
 
     measureAndApply();
-    requestAnimationFrame(measureAndApply);
+    if (!inRaf) requestAnimationFrame(measureAndApply);
   }
 
   function ensureBranchBoxObserver(hostBox) {
@@ -334,7 +346,7 @@
           return;
         }
         const bar = hostBox.querySelector(':scope > [data-aglg-root="branch-bar"]');
-        if (bar) syncBranchBarLayout(bar);
+        if (bar) syncBranchBarLayout(bar, { inRaf: true });
         else clearMergedQueueClearance(hostBox);
       });
     };

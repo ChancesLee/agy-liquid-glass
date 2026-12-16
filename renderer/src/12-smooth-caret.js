@@ -141,7 +141,9 @@
       delete entry.caretEl.dataset.moving;
       delete entry.caretEl.dataset.snap;
     }
-    delete input.dataset.aglgCaretActive;
+    if (input.dataset.aglgCaretActive !== undefined) {
+      delete input.dataset.aglgCaretActive;
+    }
   }
 
   function updateSmoothCaret(input) {
@@ -347,7 +349,9 @@
         input.removeEventListener('compositionstart', onCompStart);
         input.removeEventListener('compositionupdate', onCompUpdate);
         input.removeEventListener('compositionend', onCompEnd);
-        delete input.dataset.aglgCaretActive;
+        if (input.dataset.aglgCaretActive !== undefined) {
+          delete input.dataset.aglgCaretActive;
+        }
         caretEl.remove();
       };
 
