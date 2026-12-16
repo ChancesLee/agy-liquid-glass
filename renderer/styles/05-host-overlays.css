@@ -348,7 +348,7 @@ body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="mo
 }
 
 body[data-agy-theme] [data-modal-shell]:not([data-closed]):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))),
-body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0, [data-modal-shell], .agy-overlay) :has(> :is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))):not(.agy-dialog):not([role="dialog"]):not([role="alertdialog"]) {
+body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0, [data-modal-shell], .agy-overlay) > div:has(> :is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))):not(.agy-dialog):not([role="dialog"]):not([role="alertdialog"]) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   filter: none !important;
