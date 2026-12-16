@@ -2,6 +2,7 @@
   // Native Settings Modal Enhancements (Scope Switcher + Sticky Search Topbar)
   // ---------------------------------------------------------------------------
   let settingsSearchQuery = '';
+  let settingsMountRafId = 0;
   var settingsActiveAnims;
   var settingsSyncQueued;
   var settingsFallbackRafs;
@@ -92,6 +93,10 @@
   }
 
   function cleanupSettingsEnhancements() {
+    if (settingsMountRafId) {
+      cancelAnimationFrame(settingsMountRafId);
+      settingsMountRafId = 0;
+    }
     for (const fn of settingsDlgClickCleanups) {
       try { fn(); } catch {}
     }
@@ -148,7 +153,9 @@
     settingsSearchQuery = String(queryRaw || '');
 
     const tabs = Array.from(dlg.querySelectorAll('.max-w-2xl'));
-    const activeTab = tabs.find(t => t.offsetParent !== null || t.getBoundingClientRect().width > 0) || tabs[0];
+    const activeTab = tabs.find(t => t.offsetParent !== null)
+      || tabs.find(t => t.getBoundingClientRect().width > 0)
+      || tabs[0];
     const titleEl = dlg.querySelector('[data-aglg-settings-bar-title]');
     const h2El = activeTab?.querySelector('h2');
     let activeH2Text = '';
@@ -336,6 +343,14 @@
       }
     });
     rafs.set(dlg, rafId);
+  }
+
+  function scheduleSettingsEnhancements() {
+    if (state.disposed || settingsMountRafId) return;
+    settingsMountRafId = requestAnimationFrame(() => {
+      settingsMountRafId = 0;
+      if (!state.disposed) mountSettingsEnhancements();
+    });
   }
 
   function mountSettingsEnhancements() {

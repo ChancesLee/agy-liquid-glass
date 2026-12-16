@@ -114,7 +114,9 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-shell:
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 18px 46px rgb(24 21 18 / 26%), var(--studio-glass-hairline);
   color: var(--studio-ink-body);
   overflow: hidden;
-  animation: aglg-glass-modal-in 220ms var(--motion-spring) both;
+  will-change: transform, opacity;
+  contain: layout style;
+  animation: aglg-glass-modal-in 210ms var(--motion-spring) both;
 }
 
 html[data-aglg-color-mode="white"] .aglg-panel {
@@ -241,6 +243,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-panel 
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+  contain: layout style;
 }
 
 html[data-aglg-color-mode="white"] .aglg-tabs {
@@ -291,13 +294,13 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-tabs {
   border-radius: 999px;
   background: var(--studio-segment-bg);
   box-shadow: var(--studio-segment-shadow);
+  will-change: transform, width;
 }
 
 .aglg-tabs[data-pill-ready="true"]::before {
   transition:
     transform var(--motion-pill) var(--motion-spring),
     width var(--motion-pill) var(--motion-spring),
-    height var(--motion-pill) var(--motion-spring),
     opacity var(--motion-short) var(--motion-ease);
 }
 
@@ -521,7 +524,9 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-tabs {
   color: var(--studio-ink-body);
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', system-ui, sans-serif;
   transform-origin: top center;
-  animation: aglg-glass-menu-in 180ms var(--motion-spring) both;
+  will-change: transform, opacity;
+  contain: layout style;
+  animation: aglg-glass-menu-in 175ms var(--motion-spring) both;
 }
 
 html[data-aglg-color-mode="white"] .aglg-dropdown-menu {
@@ -711,6 +716,10 @@ html[data-aglg-color-mode="white"] .aglg-btn-primary {
 
 .aglg-viewport > * {
   flex-shrink: 0;
+}
+
+.aglg-viewport[data-aglg-tab-anim="1"] > * {
+  animation: aglg-tab-pane-in 155ms var(--motion-spring) both;
 }
 
 .aglg-viewport::-webkit-scrollbar {

@@ -9,6 +9,7 @@ body[data-agy-theme] .agy-dialog {
   outline: none !important;
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 18px 46px rgb(24 21 18 / 26%), var(--studio-glass-hairline) !important;
   color: var(--studio-ink-body) !important;
+  will-change: transform, opacity;
   animation: aglg-glass-modal-in 210ms var(--motion-spring) backwards;
 }
 
@@ -86,40 +87,28 @@ body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
   pointer-events: none !important;
 }
 
-/* Keep ::before as frosted backdrop so nested fixed submenus are never trapped inside a parent Backdrop Root */
+/* Keep ::before as frosted backdrop + outer shadow so nested fixed submenus are never trapped inside a parent Backdrop Root,
+   and menu shadows composite cleanly on the GPU alongside ::before's opacity/transform without per-frame box-shadow repaints */
 [role="menu"]:not(.aglg-file-menu),
 [role="listbox"]:not(.aglg-dropdown-menu) {
   isolation: auto !important;
   opacity: 1 !important;
   transform: none !important;
   animation: none !important;
+  transition: none !important;
   border-radius: 16px !important;
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border: 0 !important;
   outline: none !important;
-  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 14px 36px rgb(24 21 18 / 22%) !important;
+  box-shadow: none !important;
   color: var(--studio-ink-body) !important;
-  transition: box-shadow 170ms var(--motion-ease) !important;
-}
-
-html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu)) {
-  box-shadow: var(--studio-glass-shadow) !important;
 }
 
 [role="menu"]:not(.aglg-file-menu):not(.fixed):not(.absolute),
 [role="listbox"]:not(.aglg-dropdown-menu):not(.fixed):not(.absolute) {
   position: relative !important;
-}
-
-:is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))[data-starting-style] {
-  box-shadow: 0 0 0 0 rgb(20 18 16 / 0%), 0 14px 36px rgb(24 21 18 / 0%) !important;
-}
-
-:is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))[data-ending-style] {
-  box-shadow: 0 0 0 0 rgb(20 18 16 / 0%), 0 14px 36px rgb(24 21 18 / 0%) !important;
-  transition: box-shadow 120ms var(--motion-ease-exit) !important;
 }
 
 body[data-agy-theme] .agy-overlay:has(> [role="menu"]),
@@ -147,17 +136,18 @@ body[data-agy-theme] .agy-overlay:has(> [role="listbox"])[data-ending-style] {
   background: var(--studio-glass-light) var(--studio-popover-bg);
   backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
   -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
-  box-shadow: var(--studio-glass-hairline);
+  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 14px 36px rgb(24 21 18 / 22%), var(--studio-glass-hairline);
   transform-origin: var(--transform-origin, top center);
+  will-change: transform, opacity;
   transition:
-    opacity 170ms var(--motion-ease),
-    transform 200ms var(--motion-spring);
+    opacity 150ms var(--motion-ease),
+    transform 190ms var(--motion-spring);
 }
 
 html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
   backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
   -webkit-backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
-  box-shadow: var(--studio-glass-edge);
+  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
 }
 
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
@@ -237,9 +227,10 @@ body[data-agy-theme] .agy-overlay[data-ending-style] > :is([role="menu"]:not(.ag
   position: relative;
   z-index: 1;
   transform-origin: var(--transform-origin, top center);
+  will-change: transform, opacity;
   transition:
-    opacity 170ms var(--motion-ease),
-    transform 200ms var(--motion-spring);
+    opacity 150ms var(--motion-ease),
+    transform 190ms var(--motion-spring);
 }
 
 :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))[data-starting-style] > :not(.fixed):not(.absolute):not([style*="position: fixed"]):not([style*="position: absolute"]),

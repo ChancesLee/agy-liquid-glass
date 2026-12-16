@@ -42,7 +42,9 @@
   user-select: none;
   font-family: var(--font-sans);
   transform-origin: top left;
-  animation: aglg-glass-menu-in 180ms var(--motion-spring) both;
+  will-change: transform, opacity;
+  contain: layout style;
+  animation: aglg-glass-menu-in 175ms var(--motion-spring) both;
 }
 
 html[data-aglg-color-mode="white"] .aglg-file-menu {
@@ -169,7 +171,9 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-file-m
   -webkit-backdrop-filter: blur(calc(26px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 26%), 0 22px 52px rgb(18 16 14 / 32%), var(--studio-glass-hairline);
   color: var(--studio-ink-body);
-  animation: aglg-drawer-in 220ms var(--motion-spring) both;
+  will-change: transform, opacity;
+  contain: layout style;
+  animation: aglg-drawer-in 210ms var(--motion-spring) both;
 }
 
 html[data-aglg-color-mode="white"] .aglg-fallback-drawer {
@@ -325,6 +329,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallba
   min-height: 0;
   overflow: auto;
   padding: 16px 18px 24px;
+  contain: content;
 }
 
 .aglg-doc-loading,
@@ -568,24 +573,26 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallba
   box-shadow: 0 0 0 1px rgb(255 255 255 / 55%);
 }
 
-/* Composer Top-Edge Drawer Notifications (Scheme B) */
+/* Composer Top-Edge Drawer Notifications (Scheme B: pure GPU transform tracking) */
 .aglg-toast-host {
   position: fixed;
+  left: 0;
+  bottom: 0;
   z-index: 6990;
-  transform: translateX(-50%);
+  transform: translate3d(calc(var(--aglg-toast-x, 50vw) - 50%), calc(-1 * var(--aglg-toast-y, 0px)), 0);
+  will-change: transform;
   overflow: hidden;
   padding: 10px 12px 0;
   pointer-events: none;
   box-sizing: border-box;
-  transition:
-    bottom 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    left 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 180ms var(--motion-spring);
 }
 
 .aglg-toast-host[data-aglg-placement="top"] {
   top: 0;
   left: 50%;
   bottom: auto;
+  transform: translateX(-50%);
   max-width: min(460px, calc(100vw - 32px));
   padding: 0 12px 10px;
   z-index: 2147483646;
@@ -615,7 +622,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallba
   pointer-events: auto;
   user-select: none;
   will-change: transform, opacity;
-  animation: aglg-toast-drawer-in 240ms cubic-bezier(0.22, 1.06, 0.36, 1) both;
+  animation: aglg-toast-drawer-in 230ms var(--motion-spring-soft, cubic-bezier(0.22, 1.04, 0.36, 1)) both;
 }
 
 .aglg-toast[data-aglg-closing="1"] {

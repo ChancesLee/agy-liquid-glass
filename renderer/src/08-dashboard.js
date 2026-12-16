@@ -185,7 +185,9 @@
     state.dashboardLoading = true;
     state.dashboardError = '';
     state.lastDashboardFetchMs = Date.now();
-    renderDashboard();
+    if (!state.dashboardData) {
+      renderDashboard();
+    }
     try {
       if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
         await fetchLiveQuota(false).catch(() => {});
@@ -387,7 +389,7 @@
       }
       syncSlidingPill(tabsEl);
     }
-    renderDashboardViewportOnly();
+    renderDashboardViewportOnly({ animateTab: true });
   }
 
   function syncAgyCliSettingsUi() {
@@ -485,9 +487,15 @@
     void fetchAgyCliStatus(false);
   }
 
+  let dashboardOpenRafId = 0;
+
   function openDashboard() {
     closePopover();
     closeDropdown();
+    if (dashboardOpenRafId) {
+      cancelAnimationFrame(dashboardOpenRafId);
+      dashboardOpenRafId = 0;
+    }
     state.dashboardOpen = true;
     document.documentElement.dataset.aglgDashboard = 'open';
     if (state.navBtnEl) state.navBtnEl.setAttribute('aria-current', 'page');
@@ -502,18 +510,31 @@
       });
       document.body.append(state.shellEl);
     }
-    void callHost('settings.get')
-      .then(s => {
-        if (s && !state.disposed) globalThis.__aglgApplySettings?.(s);
-      })
-      .catch(() => {});
-    void loadDashboardData();
-    if (state.activeTab === 'settings' && !state.agyCli.checked) {
-      void fetchAgyCliStatus(false);
-    }
+    // Frame 0: mount lightweight glass shell & header so modal entrance animation starts at 120fps with zero jank
+    ensureDashboardPanelShell();
+
+    // Frame 1: hydrate heavy tab DOM (371 heatmap cells / request rows / canvas orbs) & kick off async RPCs
+    dashboardOpenRafId = requestAnimationFrame(() => {
+      dashboardOpenRafId = 0;
+      if (state.disposed || !state.dashboardOpen) return;
+      renderDashboardViewportOnly();
+      void callHost('settings.get')
+        .then(s => {
+          if (s && !state.disposed) globalThis.__aglgApplySettings?.(s);
+        })
+        .catch(() => {});
+      void loadDashboardData({ silent: Boolean(state.dashboardData) });
+      if (state.activeTab === 'settings' && !state.agyCli.checked) {
+        void fetchAgyCliStatus(false);
+      }
+    });
   }
 
   function closeDashboard(immediate = false) {
+    if (dashboardOpenRafId) {
+      cancelAnimationFrame(dashboardOpenRafId);
+      dashboardOpenRafId = 0;
+    }
     closeDropdown(immediate);
     state.dashboardTabsRo?.disconnect?.();
     state.dashboardTabsRo = null;
@@ -2129,7 +2150,7 @@
     return root;
   }
 
-  function renderDashboardViewportOnly() {
+  function renderDashboardViewportOnly({ animateTab = false } = {}) {
     closeDropdown();
     const viewport = state.shellEl?.querySelector('.aglg-viewport');
     if (!viewport) return;
@@ -2137,6 +2158,11 @@
     const prevScrollTop = prevTab === state.activeTab ? viewport.scrollTop : 0;
     for (const node of viewport.querySelectorAll('canvas')) {
       node.__aglgOrbHandle?.destroy?.();
+    }
+    if (animateTab && !isReducedMotion()) {
+      viewport.dataset.aglgTabAnim = '1';
+    } else {
+      delete viewport.dataset.aglgTabAnim;
     }
     viewport.replaceChildren();
     if (state.dashboardError) {
@@ -2160,8 +2186,8 @@
     updateOrbScheduler();
   }
 
-  function renderDashboard() {
-    if (!state.dashboardOpen || !state.shellEl) return;
+  function ensureDashboardPanelShell() {
+    if (!state.dashboardOpen || !state.shellEl) return null;
 
     let panel = state.shellEl.querySelector('.aglg-panel');
     if (!panel) {
@@ -2175,6 +2201,7 @@
             'data-tab-id': tab.id,
             'aria-selected': state.activeTab === tab.id ? 'true' : 'false',
             onClick: () => {
+              const changed = state.activeTab !== tab.id;
               state.activeTab = tab.id;
               for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
                 b.setAttribute('aria-selected', b.dataset.tabId === tab.id ? 'true' : 'false');
@@ -2186,7 +2213,7 @@
               if (tab.id === 'settings' && !state.agyCli.checked) {
                 void fetchAgyCliStatus(false);
               }
-              renderDashboardViewportOnly();
+              renderDashboardViewportOnly({ animateTab: changed });
             }
           }, tab.label)
         )
@@ -2236,7 +2263,11 @@
         state.dashboardTabsRo = ro;
       }
     }
+    return panel;
+  }
 
+  function renderDashboard() {
+    if (!ensureDashboardPanelShell()) return;
     renderDashboardViewportOnly();
   }
 

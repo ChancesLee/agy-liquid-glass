@@ -6,7 +6,8 @@
   --motion-panel: 220ms;
   --motion-pill: 260ms;
   --motion-ease: cubic-bezier(0.2, 0.72, 0.24, 1);
-  --motion-spring: cubic-bezier(0.22, 1.06, 0.36, 1);
+  --motion-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-spring-soft: cubic-bezier(0.22, 1.04, 0.36, 1);
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --motion-scale-press-sm: 0.96;
 }
