@@ -287,6 +287,7 @@
 
     if (typeof closeImageGallery === 'function') closeImageGallery(true);
     delete document.documentElement.dataset.aglgGalleryOpen;
+    if (typeof cancelSidePanelFilePreviewRaf === 'function') cancelSidePanelFilePreviewRaf();
     for (const node of document.querySelectorAll('[data-aglg-root="office-preview"]')) node.remove();
     for (const node of document.querySelectorAll('[data-aglg-root="att-ref-btn"]')) node.remove();
     for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) delete node.dataset.aglgPreviewReplaced;
@@ -306,6 +307,7 @@
     state.lastQueueActionTs = 0;
     state.lastUserSendIntentTs = 0;
     state.deferredMountAfterFlight = false;
+    state.sidePanelBusyUntil = 0;
     state.lastFocusedComposer = null;
     state.activeSendFlight?.finish?.(false);
     state.activeSendFlight = null;

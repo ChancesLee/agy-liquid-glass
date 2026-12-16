@@ -461,6 +461,25 @@
     };
   }
 
+  let sidePanelPreviewRafId = 0;
+
+  function cancelSidePanelFilePreviewRaf() {
+    if (sidePanelPreviewRafId) {
+      cancelAnimationFrame(sidePanelPreviewRafId);
+      sidePanelPreviewRafId = 0;
+    }
+  }
+
+  function scheduleSidePanelFilePreviews() {
+    if (state.disposed || sidePanelPreviewRafId) return;
+    sidePanelPreviewRafId = requestAnimationFrame(() => {
+      sidePanelPreviewRafId = 0;
+      if (!state.disposed) mountSidePanelFilePreviews();
+    });
+  }
+
+  cleanupFns.push(cancelSidePanelFilePreviewRaf);
+
   function mountSidePanelFilePreviews() {
     if (!isPluginUiActive()) {
       for (const overlay of document.querySelectorAll('[data-aglg-root="office-preview"]')) overlay.remove();

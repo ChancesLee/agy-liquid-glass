@@ -34,6 +34,22 @@
     }
   }
 
+  function isInsideSidePanelBody(node) {
+    const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+    return Boolean(elNode?.closest?.('[data-side-panel-body="true"]'));
+  }
+
+  function isSidePanelTransitioning(now = performance.now()) {
+    return now < (state.sidePanelBusyUntil || 0);
+  }
+
+  function markSidePanelTransition(ms = 520) {
+    const until = performance.now() + ms;
+    if (until > (state.sidePanelBusyUntil || 0)) {
+      state.sidePanelBusyUntil = until;
+    }
+  }
+
   function runMount() {
     state.mountTimer = null;
     if (state.disposed) return;
@@ -41,7 +57,11 @@
       teardownMountedUi();
       return;
     }
-    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || state.activeSendFlight) {
+    if (
+      (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
+      || state.activeSendFlight
+      || isSidePanelTransitioning()
+    ) {
       if (state.activeSendFlight) state.deferredMountAfterFlight = true;
       scheduleMount();
       return;
@@ -88,9 +108,14 @@
 
   function scheduleMount() {
     if (state.disposed || state.mountTimer !== null) return;
+    const nowPerf = performance.now();
+    const isSideBusy = isSidePanelTransitioning(nowPerf);
     const isBusyMotion = Boolean(state.activeSendFlight)
+      || isSideBusy
       || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling());
-    const delayMs = isBusyMotion ? 320 : 250;
+    const delayMs = isSideBusy
+      ? Math.max(140, Math.min(600, Math.ceil((state.sidePanelBusyUntil - nowPerf) + 30)))
+      : (isBusyMotion ? 320 : 250);
     state.mountTimer = setTimeout(runMount, delayMs);
   }
 
@@ -204,6 +229,7 @@
     ) {
       const fileTarget = resolveFileTarget(e.target);
       if (fileTarget && fileTarget.uri) {
+        markSidePanelTransition(520);
         state.lastClickedFile = { uri: fileTarget.uri, ts: Date.now() };
         const isHostInteractive = fileTarget.el.matches?.('[role="button"], button, [role="treeitem"], [data-tab-id], [data-testid="user-message-document-chip"]');
         if (isHostInteractive) {
@@ -213,6 +239,8 @@
           e.stopPropagation();
           openFileInRightPanel(fileTarget, { openSearch: false });
         }
+      } else if (e.target?.closest?.('[data-testid="aux-pane-split"] [data-tab-id], [data-testid="aux-pane-split"] button[aria-label*="Close"], [data-testid="aux-pane-split"] button[aria-label*="关闭"], [data-testid="aux-pane-split"] button[title*="Close"], [data-testid="aux-pane-split"] button[title*="关闭"]')) {
+        markSidePanelTransition(480);
       }
     }
     captureSendActionFromEventTarget(e.target, { isPointerDown: false });
@@ -482,7 +510,7 @@
     const isNonPluginNode = n => n?.nodeType === 1 && !n.hasAttribute?.('data-aglg-root') && !n.closest?.('[data-aglg-root]');
     for (const rec of records) {
       if (rec.type === 'attributes') {
-        if (rec.attributeName === 'class' && isInsideResponseMarkdown(rec.target)) continue;
+        if (rec.attributeName === 'class' && (isInsideResponseMarkdown(rec.target) || isInsideSidePanelBody(rec.target))) continue;
         if (rec.attributeName === 'data-status') {
           needOrbsSync = true;
         } else if (rec.attributeName === 'class') {
@@ -503,12 +531,26 @@
         continue;
       }
 
-      if (rec.removedNodes?.length) hasRemovedNodes = true;
+      const targetInsideAgent = isInsideAgentResponse(rec.target);
+      if (rec.removedNodes?.length) {
+        hasRemovedNodes = true;
+        if (!targetInsideAgent) {
+          const inSplit = rec.target?.matches?.('[data-testid="aux-pane-split"], .agy-sheet')
+            || Boolean(rec.target?.closest?.('[data-testid="aux-pane-split"]'));
+          for (const rn of rec.removedNodes) {
+            if (rn.nodeType !== 1) continue;
+            if (rn.matches?.('[data-side-panel-body="true"]') || (inSplit && rn.querySelector?.('[data-side-panel-body="true"]'))) {
+              markSidePanelTransition(480);
+              break;
+            }
+          }
+        }
+      }
       if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-side-panel-body="true"]')) {
         needFilePreviewSync = true;
+        continue;
       }
 
-      const targetInsideAgent = isInsideAgentResponse(rec.target);
       let recordTouchesAgent = targetInsideAgent;
       let hasHostAddedInRec = false;
       let hasHostRemovedInRec = false;
@@ -521,6 +563,15 @@
       let pushedRecordForMarkdown = false;
       for (const node of rec.addedNodes || []) {
         if (node.nodeType !== 1 || node.hasAttribute?.('data-aglg-root') || node.closest?.('[data-aglg-root]')) continue;
+        if (
+          node.matches?.('[data-side-panel-body="true"]')
+          || (node.childElementCount > 0 && node.querySelector?.('[data-side-panel-body="true"]'))
+        ) {
+          needFilePreviewSync = true;
+          markSidePanelTransition(520);
+          needScheduleMount = true;
+          continue;
+        }
         hasAddedElements = true;
         hasHostAddedInRec = true;
         if (!targetInsideAgent || !isHostStrictlyGeneratingNow()) {
@@ -659,7 +710,10 @@
       else mountSettingsEnhancements();
     }
     if (needOrbsSync) mountThinkingOrbs();
-    if (needFilePreviewSync) mountSidePanelFilePreviews();
+    if (needFilePreviewSync) {
+      if (typeof scheduleSidePanelFilePreviews === 'function') scheduleSidePanelFilePreviews();
+      else mountSidePanelFilePreviews();
+    }
     if (needScheduleMount) scheduleMount();
   });
   let bodyObserved = false;
@@ -729,7 +783,7 @@
 
   const flushWhiteGlassSpecular = () => {
     specularRafId = 0;
-    if (state.disposed || state.activeSendFlight) return;
+    if (state.disposed || state.activeSendFlight || isSidePanelTransitioning()) return;
     const target = pendingSpecularTarget;
     pendingSpecularTarget = null;
     const surf = target?.closest?.(SPECULAR_GLASS_SELECTOR);
@@ -748,6 +802,7 @@
     if (
       state.disposed
       || state.activeSendFlight
+      || isSidePanelTransitioning()
       || document.documentElement.dataset.aglgColorMode !== 'white'
       || document.documentElement.dataset.aglgSpecular !== 'on'
     ) {
@@ -797,7 +852,7 @@
         });
     }
     if (!isPluginUiActive()) return;
-    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || state.activeSendFlight) return;
+    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || state.activeSendFlight || isSidePanelTransitioning()) return;
     if (isHostGeneratingNow() || state.trackedQueuedItems.length > 0) {
       scanVisibleQueueCards();
       if (state.trackedQueuedItems.length > 0) refreshTrackedQueuedItemRects();

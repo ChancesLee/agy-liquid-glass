@@ -308,6 +308,7 @@
     lastQueueActionTs: 0,
     lastUserSendIntentTs: 0,
     deferredMountAfterFlight: false,
+    sidePanelBusyUntil: 0,
     convSettledAt: performance.now(),
     lastTrackedConvUrl: '',
     lastFocusedComposer: null,
