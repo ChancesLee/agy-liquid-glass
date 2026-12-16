@@ -306,6 +306,101 @@
     renderDashboardViewportOnly();
   }
 
+  function syncAgyCliSettingsUi() {
+    if (state.dashboardOpen && state.activeTab === 'settings') {
+      syncSettingsTabControls();
+    }
+  }
+
+  async function fetchAgyCliStatus(force = false) {
+    if (state.disposed || state.agyCli.loading) return;
+    state.agyCli.loading = true;
+    if (force) state.agyCli.error = '';
+    syncAgyCliSettingsUi();
+    try {
+      const res = await callHost('cli.status', { force: Boolean(force) }, 15000);
+      state.agyCli.checked = true;
+      state.agyCli.installed = Boolean(res?.installed);
+      state.agyCli.authenticated = Boolean(res?.authenticated);
+      state.agyCli.version = String(res?.version || '');
+      state.agyCli.path = String(res?.path || '');
+      state.agyCli.installing = Boolean(res?.installing);
+      state.agyCli.error = String(res?.installError || '');
+    } catch (err) {
+      const raw = String(err?.message || '');
+      state.agyCli.checked = true;
+      state.agyCli.error = /Unknown RPC method:\s*cli\.status/i.test(raw)
+        ? '后台服务尚未加载 CLI 接口，请在插件管理中关闭再重新开启 Vantage'
+        : (raw || '检测 Antigravity CLI 状态失败');
+    } finally {
+      state.agyCli.loading = false;
+      syncAgyCliSettingsUi();
+    }
+  }
+
+  async function handleInstallAgyCli() {
+    if (state.disposed || state.agyCli.installing) return;
+    state.agyCli.installing = true;
+    state.agyCli.error = '';
+    syncAgyCliSettingsUi();
+    try {
+      const res = await callHost('cli.install', {}, 130000);
+      if (res?.status) {
+        state.agyCli.checked = true;
+        state.agyCli.installed = Boolean(res.status.installed);
+        state.agyCli.authenticated = Boolean(res.status.authenticated);
+        state.agyCli.version = String(res.status.version || '');
+        state.agyCli.path = String(res.status.path || '');
+      }
+      if (res?.ok) {
+        state.agyCli.error = '';
+        showToast(state.agyCli.authenticated ? 'Antigravity CLI 安装成功，已就绪' : 'Antigravity CLI 安装成功，请点击「终端登录」完成认证');
+      } else {
+        state.agyCli.error = String(res?.error || '安装 Antigravity CLI 失败');
+        showToast(state.agyCli.error, true);
+      }
+    } catch (err) {
+      const raw = String(err?.message || '');
+      state.agyCli.error = /Unknown RPC method:\s*cli\.install/i.test(raw)
+        ? '后台服务尚未加载 CLI 安装接口，请在插件管理中重开 Vantage'
+        : (raw || '安装 Antigravity CLI 失败');
+      showToast(state.agyCli.error, true);
+    } finally {
+      state.agyCli.installing = false;
+      syncAgyCliSettingsUi();
+    }
+  }
+
+  async function handleOpenAgyCliLogin() {
+    if (state.disposed) return;
+    state.agyCli.error = '';
+    syncAgyCliSettingsUi();
+    try {
+      const res = await callHost('cli.login', {}, 10000);
+      if (res?.ok) {
+        showToast('已在终端打开 agy，完成登录后点「重新检测」即可');
+      } else {
+        state.agyCli.error = String(res?.error || '打开终端登录失败');
+        showToast(state.agyCli.error, true);
+      }
+    } catch (err) {
+      state.agyCli.error = String(err?.message || '打开终端登录失败');
+      showToast(state.agyCli.error, true);
+    } finally {
+      syncAgyCliSettingsUi();
+    }
+  }
+
+  function openSettingsTab() {
+    if (!state.dashboardOpen) {
+      state.activeTab = 'settings';
+      openDashboard();
+    } else {
+      drillToTab('settings');
+    }
+    void fetchAgyCliStatus(false);
+  }
+
   function openDashboard() {
     closePopover();
     closeDropdown();
@@ -331,6 +426,9 @@
     void loadDashboardData();
     if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
       void fetchLiveQuota(false);
+    }
+    if (state.activeTab === 'settings' && !state.agyCli.checked) {
+      void fetchAgyCliStatus(false);
     }
   }
 
@@ -1705,9 +1803,9 @@
     });
 
     const streamStyleButtons = [
-      { id: 'editorial', label: '段落轻浮' },
-      { id: 'curtain', label: '宽幕笔锋' },
       { id: 'liquid', label: '液态流光' },
+      { id: 'curtain', label: '柔焦笔锋' },
+      { id: 'editorial', label: '段落轻浮' },
       { id: 'fluid', label: '恒速溪流' }
     ].map(opt => {
       const btn = el('button', {
@@ -1767,6 +1865,74 @@
     );
     controlSyncFns.push(() => {
       streamGroupEl.className = state.settings.smoothStreamingEnabled ? '' : 'aglg-setting-group-disabled';
+    });
+
+    const cliSubEl = el('div', { className: 'aglg-cli-desc' }, '');
+    const cliActionsEl = el('div', { className: 'aglg-cli-actions' });
+    const cliErrEl = el('div', { className: 'aglg-cli-error', hidden: true });
+    controlSyncFns.push(() => {
+      const cli = state.agyCli;
+      if (cli.installing) {
+        cliSubEl.textContent = '正在执行官方安装脚本，请稍候...';
+      } else if (cli.loading && !cli.checked) {
+        cliSubEl.textContent = '正在检测本机 Antigravity CLI 状态...';
+      } else if (!cli.installed) {
+        cliSubEl.textContent = '未安装 · 安装后可在分支弹窗后台静默按功能提交并推送，不唤起新会话';
+      } else if (!cli.authenticated) {
+        cliSubEl.textContent = `已安装${cli.version ? ` (${cli.version})` : ''} · 尚未登录，需在终端完成一次账号认证`;
+      } else {
+        cliSubEl.textContent = `已就绪${cli.version ? ` · ${cli.version}` : ''}`;
+      }
+
+      const nodes = [];
+      if (!cli.installed) {
+        nodes.push(
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn aglg-btn-primary',
+            disabled: cli.installing || cli.loading,
+            onClick: () => void handleInstallAgyCli()
+          },
+            cli.installing ? buildRefreshSvg(true) : null,
+            el('span', null, cli.installing ? '安装中...' : '一键安装 CLI')
+          )
+        );
+      } else if (!cli.authenticated) {
+        nodes.push(
+          el('span', { className: 'aglg-cli-badge', 'data-tone': 'warn' }, '待登录'),
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn aglg-btn-primary',
+            disabled: cli.loading,
+            onClick: () => void handleOpenAgyCliLogin()
+          }, '终端登录'),
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            disabled: cli.loading,
+            onClick: () => void fetchAgyCliStatus(true)
+          }, cli.loading ? '检测中...' : '重新检测')
+        );
+      } else {
+        nodes.push(
+          el('span', { className: 'aglg-cli-badge', 'data-tone': 'ok' }, '已就绪'),
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            disabled: cli.loading,
+            onClick: () => void fetchAgyCliStatus(true)
+          }, cli.loading ? '检测中...' : '重新检测')
+        );
+      }
+      cliActionsEl.replaceChildren(...nodes);
+
+      if (cli.error) {
+        cliErrEl.textContent = cli.error;
+        cliErrEl.hidden = false;
+      } else {
+        cliErrEl.textContent = '';
+        cliErrEl.hidden = true;
+      }
     });
 
     const root = el('div', { className: 'aglg-settings-stack' },
@@ -1839,11 +2005,25 @@
             el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '币种' }, ...currencyButtons)
           )
         )
+      ),
+      el('section', { className: 'aglg-card' },
+        el('div', { className: 'aglg-card-head' },
+          el('h3', { className: 'aglg-card-title' }, 'Git 智能提交')
+        ),
+        el('div', { className: 'aglg-setting-row aglg-cli-row' },
+          el('div', { className: 'aglg-cli-meta' },
+            el('div', { className: 'aglg-setting-label' }, 'Antigravity CLI (agy)'),
+            cliSubEl
+          ),
+          el('div', { className: 'aglg-setting-control' }, cliActionsEl)
+        ),
+        cliErrEl
       )
     );
     root.__aglgSyncSettingsControls = () => {
       for (const fn of controlSyncFns) fn();
     };
+    root.__aglgSyncSettingsControls();
     return root;
   }
 
@@ -1900,6 +2080,9 @@
               syncSlidingPill(tabsEl);
               if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
                 void fetchLiveQuota(false);
+              }
+              if (tab.id === 'settings' && !state.agyCli.checked) {
+                void fetchAgyCliStatus(false);
               }
               renderDashboardViewportOnly();
             }

@@ -547,6 +547,7 @@
     let creating = false;
     let busy = false;
     let errMsg = '';
+    let errCode = '';
 
     const repoNameEl = el('span', { className: 'aglg-branch-repo-name' }, 'Git 仓库');
     const repoDirtyEl = el('span', { className: 'aglg-branch-repo-dirty', hidden: true }, '');
@@ -568,6 +569,31 @@
       onClick: ev => ev.stopPropagation()
     }, sectionEl, footerEl);
 
+    function renderBranchError(msg, code) {
+      if (!msg) {
+        errorEl.textContent = '';
+        errorEl.hidden = true;
+        return;
+      }
+      if ((code === 'CLI_NOT_INSTALLED' || code === 'CLI_NOT_AUTH') && typeof openSettingsTab === 'function') {
+        errorEl.replaceChildren(
+          el('span', null, msg),
+          el('button', {
+            type: 'button',
+            className: 'aglg-branch-error-link no-focus-ring',
+            onClick: ev => {
+              ev.stopPropagation();
+              closePopover(true);
+              openSettingsTab();
+            }
+          }, code === 'CLI_NOT_INSTALLED' ? '去设置安装' : '去设置登录')
+        );
+      } else {
+        errorEl.textContent = msg;
+      }
+      errorEl.hidden = false;
+    }
+
     function renderContent(focusInline = false) {
       if (!popEl.isConnected) return;
       const status = state.gitBranchCache.get(convId);
@@ -581,13 +607,7 @@
         repoDirtyEl.hidden = true;
       }
 
-      if (errMsg) {
-        errorEl.textContent = errMsg;
-        errorEl.hidden = false;
-      } else {
-        errorEl.textContent = '';
-        errorEl.hidden = true;
-      }
+      renderBranchError(errMsg, errCode);
 
       const branches = Array.isArray(status?.branches) ? status.branches : [];
       const listNodes = [];
@@ -637,8 +657,8 @@
           }
           if (job?.state === 'error' && !errMsg) {
             errMsg = job.error || '后台提交未完成';
-            errorEl.textContent = errMsg;
-            errorEl.hidden = false;
+            errCode = job.code || '';
+            renderBranchError(errMsg, errCode);
           }
 
           if (dirty > 0 || job?.state === 'running' || job?.state === 'done') {
@@ -649,8 +669,23 @@
             if (isRunning) {
               const commits = Array.isArray(job.commits) ? job.commits : [];
               const latestCommit = commits[0];
-              const runTitle = commits.length > 0 ? `正在提交 (${commits.length} 笔)` : '正在提交中...';
-              const runSub = latestCommit?.subject || `使用 ${resolveGitCommitModelMeta(job.model).short} 执行中`;
+              const totalPlanned = Number(job.totalPlanned) || 0;
+              const phase = job.phase || 'analyzing';
+              const shortModel = resolveGitCommitModelMeta(job.model).short;
+              let runTitle = '正在提交中...';
+              let runSub = `使用 ${shortModel} 静默分组中`;
+              if (phase === 'analyzing') {
+                runTitle = '正在分析变更...';
+                runSub = `使用 ${shortModel} 静默分组中`;
+              } else if (phase === 'committing') {
+                runTitle = totalPlanned > 0
+                  ? `正在提交 (${commits.length}/${totalPlanned})`
+                  : (commits.length > 0 ? `正在提交 (${commits.length} 笔)` : '正在提交中...');
+                runSub = latestCommit?.subject || `按功能拆分执行中`;
+              } else if (phase === 'pushing') {
+                runTitle = '正在推送到远端...';
+                runSub = commits.length > 0 ? `已完成 ${commits.length} 笔提交` : '正在同步远端仓库';
+              }
               footerNodes.push(
                 el('div', { className: 'aglg-branch-commit-row', 'data-state': 'running' },
                   buildBranchIconSlot(buildBranchCommittingSvg(14, 'aglg-branch-commit-icon')),
@@ -815,10 +850,12 @@
       closeDropdown(true);
       busy = true;
       errMsg = '';
+      errCode = '';
       const selectedModel = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
       setBoundedMapEntry(state.gitCommitJobs, convId, {
         jobId: '',
         model: selectedModel,
+        phase: 'analyzing',
         state: 'running',
         commits: [],
         startedAt: Date.now()
@@ -845,9 +882,11 @@
           return;
         }
         state.gitCommitJobs.delete(convId);
+        errCode = res?.code || '';
         errMsg = res?.error || '启动智能提交失败';
       } catch (err) {
         state.gitCommitJobs.delete(convId);
+        errCode = '';
         const rawErr = String(err?.message || '');
         errMsg = /Unknown RPC method:\s*git\.smartCommit/i.test(rawErr)
           ? '后台服务尚未加载新接口，请在插件管理中关闭再重新开启 Vantage 插件后重试'

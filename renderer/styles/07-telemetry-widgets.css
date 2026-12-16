@@ -897,6 +897,20 @@ html[data-aglg-color-mode] :is([data-testid="agent-input-box"]:has([data-testid=
   display: none !important;
 }
 
+.aglg-branch-error-link {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .aglg-branch-list {
   display: flex;
   flex-direction: column;

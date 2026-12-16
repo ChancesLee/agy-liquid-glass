@@ -31,8 +31,11 @@ import {
 import {
   checkoutGitBranch,
   createGitBranch,
+  getAgyCliStatus,
   getGitBranchStatus,
   getSmartCommitStatus,
+  installAgyCli,
+  openAgyCliLogin,
   startSmartCommitAndPush
 } from '../../lib/git.mjs';
 import { createUpdaterMonitor } from '../../lib/updater-progress.mjs';
@@ -378,6 +381,15 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'git.smartCommitStatus') {
     return getSmartCommitStatus(appDataDir, params.conversationId || '', { jobId: params.jobId || '' });
+  }
+  if (method === 'cli.status') {
+    return getAgyCliStatus({ force: Boolean(params.force) });
+  }
+  if (method === 'cli.install') {
+    return installAgyCli();
+  }
+  if (method === 'cli.login') {
+    return openAgyCliLogin();
   }
   if (method === 'updater.status') {
     return updaterMonitor.getStatus();
