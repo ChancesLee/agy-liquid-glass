@@ -228,6 +228,8 @@
     const proseNoMenuTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'SPAN', 'A', 'STRONG', 'EM', 'B', 'I', 'DEL', 'S', 'HR', 'BR', 'IMG', 'SVG', 'PATH']);
     const codeViewerFastSkip = '.monaco-editor,.monaco-diff-editor,.view-lines,.cm-editor,.cm-content,.xterm,.shiki,.hljs,.code-block,pre,code,[data-testid*="code-viewer"],[data-testid*="file-viewer"],[data-testid*="file-content"],[data-testid*="editor-content"],[data-testid*="diff"]';
     const sidePanelBodySel = '[data-side-panel-body="true"]';
+    const mainChatBodySel = '[data-main-content-body="true"]';
+    const mainChatBulkSel = '[data-main-content-body="true"],[data-testid="conversation-view"],[data-testid="autoscroll-viewport"],[data-testid="agent-response"],[data-step-rows],[data-step-list]';
 
     const homeSurface = '[data-testid="home-screen"],[data-testid="home-view"],[data-testid="welcome-screen"],.agy-home,[data-testid="suggested-actions-section"]';
     const homeHeading = 'h1,h2,h3,[role="heading"]';
@@ -290,9 +292,11 @@
       return value;
     }
 
-    function domTranslation(source, element, attribute) {
-      const home = localizeHome(source, element, attribute);
-      if (home !== undefined) return home;
+    function domTranslation(source, element, attribute, skipHome = false) {
+      if (!skipHome) {
+        const home = localizeHome(source, element, attribute);
+        if (home !== undefined) return home;
+      }
       return attribute === 'aria-label' ? null : translation(source);
     }
 
@@ -346,6 +350,9 @@
 
     function splitText(node) {
       const parent = node.parentElement;
+      if (!parent || (parent.tagName !== 'P' && parent.tagName !== 'BUTTON') || (parent.childNodes?.length || 0) <= 1) {
+        return false;
+      }
       const expected = parent.matches?.('[data-testid="sidecar-list-empty"] > p:first-child')
         ? 'No automations yet'
         : parent.matches?.('[data-testid="delete-project-button"]')
@@ -443,23 +450,27 @@
       }
     }
 
-    function textNode(node) {
+    function textNode(node, fastWalk = false, skipSidebarAndHome = false) {
       const parent = node.parentElement;
-      if (!parent || parent.closest?.(pluginExcluded)) return;
+      if (!parent) return;
+      if (!fastWalk && parent.closest?.(pluginExcluded)) return;
       const entry = originals.get(node);
       const current = node.nodeValue;
       const original = entry && current === entry.last ? entry.original : current;
       const trimmed = original.trim();
       if (!trimmed && !entry) return;
-      const inExcluded = Boolean(parent.closest(excluded));
-      if (isSidebarConversationTitle(parent) || (inExcluded && !canTranslateResponseMenu(parent, trimmed))) {
+      if (!entry && !/[A-Za-z]/.test(trimmed)) return;
+      const inExcluded = fastWalk
+        ? (parent.tagName === 'TEXTAREA' || parent.tagName === 'INPUT')
+        : Boolean(parent.closest(excluded));
+      if ((!skipSidebarAndHome && isSidebarConversationTitle(parent)) || (inExcluded && !canTranslateResponseMenu(parent, trimmed))) {
         restoreText(node);
         return;
       }
       if (!inExcluded && (splitText(node) || projectDeleteDescription(node))) return;
       const blockedByScope = (menuOnlyLabels.has(trimmed) && !parent.closest(menuContext))
         || (controlOnlyLabels.has(trimmed) && !parent.closest(controlContext));
-      const hit = blockedByScope ? null : domTranslation(trimmed, parent);
+      const hit = blockedByScope ? null : domTranslation(trimmed, parent, undefined, skipSidebarAndHome);
       if (hit == null) {
         if (entry && current === entry.last && current !== original) node.nodeValue = original;
         originals.delete(node);
@@ -531,6 +542,7 @@
       }
     }
 
+    const deferredMainRoots = new Set();
     const deferredSidePanelRoots = new Set();
     let deferredTimer = 0;
     let deferredRaf = 0;
@@ -559,6 +571,7 @@
         clearTimeout(pruneTimer);
         pruneTimer = 0;
       }
+      deferredMainRoots.clear();
       deferredSidePanelRoots.clear();
       activeDeferred = null;
     }
@@ -570,6 +583,20 @@
         pruneTimer = 0;
         if (!disposed) pruneDisconnected(false);
       }, 320);
+    }
+
+    function enqueueDeferredMainRoot(node) {
+      if (disposed || !enabled || !node || hasExternalChineseLocalizer()) return;
+      if (node.nodeType !== 1 && node.nodeType !== 3 && node.nodeType !== 9) return;
+      if (inPluginRoot(node) || inCodeViewer(node)) return;
+      if (deferredMainRoots.has(node)) return;
+      for (let p = node.parentNode || node.parentElement; p; p = p.parentNode || p.parentElement) {
+        if (deferredMainRoots.has(p)) return;
+      }
+      deferredMainRoots.add(node);
+      if (!deferredRaf && !activeDeferred) {
+        deferredRaf = scheduleFrame(flushDeferredSlice);
+      }
     }
 
     function enqueueDeferredSidePanelRoot(node) {
@@ -584,12 +611,12 @@
       if (!deferredTimer && !deferredRaf && !activeDeferred) {
         deferredTimer = setTimeout(() => {
           deferredTimer = 0;
-          flushDeferredSidePanelSlice();
+          flushDeferredSlice();
         }, 140);
       }
     }
 
-    function createWalkState(root, allowSidePanel) {
+    function createWalkState(root, allowSidePanel, allowMainChat, opts) {
       const editableAttrTargets = [];
       const responseBodyTargets = [];
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | (NodeFilter.SHOW_ELEMENT || 0), {
@@ -599,6 +626,10 @@
           if (node.matches?.(codeViewerFastSkip)) return NodeFilter.FILTER_REJECT;
           if (!allowSidePanel && node !== root && node.matches?.(sidePanelBodySel)) {
             enqueueDeferredSidePanelRoot(node);
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (!allowMainChat && node !== root && node.matches?.(mainChatBodySel)) {
+            enqueueDeferredMainRoot(node);
             return NodeFilter.FILTER_REJECT;
           }
           if (node.matches(hardAttrExcluded)) return NodeFilter.FILTER_REJECT;
@@ -613,7 +644,15 @@
           return NodeFilter.FILTER_ACCEPT;
         }
       });
-      return { root, walker, editableAttrTargets, responseBodyTargets };
+      return {
+        root,
+        walker,
+        editableAttrTargets,
+        responseBodyTargets,
+        scanResponsePopups: Boolean(opts?.scanResponsePopups),
+        skipSidebarAndHome: Boolean(opts?.skipSidebarAndHome),
+        allowMainChat: Boolean(allowMainChat)
+      };
     }
 
     function prepareScanRoot(root, opts) {
@@ -622,6 +661,10 @@
       if (root.nodeType !== 1 && root.nodeType !== 9) return null;
       if (root.nodeType === 1 && root.closest?.(pluginExcluded)) return null;
       const allowSidePanel = Boolean(opts?.allowSidePanelBody);
+      const allowMainChat = Boolean(opts?.allowMainChatBody);
+      const inMain = allowMainChat || inMainChatBody(root);
+      const inSide = allowSidePanel || inSidePanelBody(root);
+      const skipSidebarAndHome = Boolean(opts?.skipSidebarAndHome || inMain || inSide);
       if (root.nodeType === 1) {
         if (root.closest?.(codeViewerFastSkip)) {
           if (attrs.has(root)) attributes(root);
@@ -630,6 +673,10 @@
         }
         if (!allowSidePanel && root.matches?.(sidePanelBodySel)) {
           enqueueDeferredSidePanelRoot(root);
+          return null;
+        }
+        if (!allowMainChat && root.matches?.(mainChatBodySel)) {
+          enqueueDeferredMainRoot(root);
           return null;
         }
         if (root.closest(excluded)) {
@@ -652,20 +699,20 @@
               || proseNoMenuTags.has(String(root.tagName || '').toUpperCase())) {
               return null;
             }
-            scanResponsePopups(root);
+            if (opts?.scanResponsePopups) scanResponsePopups(root);
             return null;
           }
         } else {
           attributes(root);
         }
       }
-      return createWalkState(root, allowSidePanel);
+      return createWalkState(root, allowSidePanel, inMain, { ...opts, skipSidebarAndHome });
     }
 
     function finishWalkState(ws) {
       for (const body of ws.responseBodyTargets) {
         restoreExcludedTree(body);
-        scanResponsePopups(body);
+        if (ws.scanResponsePopups) scanResponsePopups(body);
       }
       for (const elNode of ws.editableAttrTargets) attributes(elNode);
       if (!NodeFilter.SHOW_ELEMENT) {
@@ -673,7 +720,7 @@
       }
     }
 
-    function flushDeferredSidePanelSlice() {
+    function flushDeferredSlice() {
       deferredRaf = 0;
       if (disposed || !enabled || hasExternalChineseLocalizer()) {
         cancelDeferredWork();
@@ -681,31 +728,35 @@
       }
       const sliceStart = performance.now();
       let steps = 0;
-      while (activeDeferred || deferredSidePanelRoots.size > 0) {
+      while (activeDeferred || deferredMainRoots.size > 0 || deferredSidePanelRoots.size > 0) {
         if (!activeDeferred) {
-          const next = deferredSidePanelRoots.values().next().value;
-          deferredSidePanelRoots.delete(next);
+          const fromMain = deferredMainRoots.size > 0;
+          const queue = fromMain ? deferredMainRoots : deferredSidePanelRoots;
+          const next = queue.values().next().value;
+          queue.delete(next);
           if (!next || !next.isConnected || inPluginRoot(next) || inCodeViewer(next)) continue;
-          activeDeferred = prepareScanRoot(next, { allowSidePanelBody: true });
+          activeDeferred = prepareScanRoot(next, fromMain ? { allowMainChatBody: true } : { allowSidePanelBody: true });
           if (!activeDeferred) continue;
         }
         if (!activeDeferred.root.isConnected) {
           activeDeferred = null;
           continue;
         }
+        const budgetMs = activeDeferred.allowMainChat ? 5 : 4;
+        const skipSidebarAndHome = activeDeferred.skipSidebarAndHome;
         let node;
         let yielded = false;
         while ((node = activeDeferred.walker.nextNode())) {
-          if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node);
+          if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node, true, skipSidebarAndHome);
           else if (node.matches?.('[placeholder],[title],[aria-label]')) attributes(node);
           steps += 1;
-          if ((steps & 47) === 0 && (performance.now() - sliceStart) >= 4) {
+          if ((steps & 47) === 0 && (performance.now() - sliceStart) >= budgetMs) {
             yielded = true;
             break;
           }
         }
         if (yielded) {
-          deferredRaf = scheduleFrame(flushDeferredSidePanelSlice);
+          deferredRaf = scheduleFrame(flushDeferredSlice);
           return;
         }
         const finished = activeDeferred;
@@ -719,7 +770,7 @@
       if (!ws) return;
       let node;
       while ((node = ws.walker.nextNode())) {
-        if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node);
+        if (!NodeFilter.SHOW_ELEMENT || node.nodeType === 3) textNode(node, true, ws.skipSidebarAndHome);
         else if (node.matches?.('[placeholder],[title],[aria-label]')) attributes(node);
       }
       finishWalkState(ws);
@@ -743,6 +794,11 @@
     const inSidePanelBody = node => {
       const elNode = node?.nodeType === 1 ? node : node?.parentElement;
       return Boolean(elNode?.closest?.(sidePanelBodySel));
+    };
+
+    const inMainChatBody = node => {
+      const elNode = node?.nodeType === 1 ? node : node?.parentElement;
+      return Boolean(elNode?.closest?.(mainChatBodySel));
     };
 
     const observerOpts = {
@@ -798,10 +854,22 @@
           if (record.removedNodes?.length) removedAny = true;
           continue;
         }
+        const inMainTarget = record.type === 'childList' && inMainChatBody(record.target);
         for (const node of record.addedNodes || []) {
           if (inPluginRoot(node) || inCodeViewer(node)) continue;
           if (node.nodeType === 1 && node.matches?.(sidePanelBodySel)) {
             enqueueDeferredSidePanelRoot(node);
+            continue;
+          }
+          if (
+            node.nodeType === 1
+            && !node.matches?.(`${nativeMenuPopup},${menuRoles}`)
+            && (
+              node.matches?.(mainChatBodySel)
+              || (inMainTarget && (node.childElementCount > 4 || node.matches?.(mainChatBulkSel)))
+            )
+          ) {
+            enqueueDeferredMainRoot(node);
             continue;
           }
           added.add(node);
@@ -814,7 +882,19 @@
         }
         return false;
       };
-      for (const node of added) if (!coveredByAncestor(node)) scan(node);
+      const batchMainDefer = added.size > 6;
+      for (const node of added) {
+        if (coveredByAncestor(node)) continue;
+        if (
+          batchMainDefer
+          && inMainChatBody(node)
+          && (node.nodeType !== 1 || !node.matches?.(`${nativeMenuPopup},${menuRoles}`))
+        ) {
+          enqueueDeferredMainRoot(node);
+          continue;
+        }
+        scan(node);
+      }
       const scannedAttrTargets = new Set();
       for (const record of records) {
         const target = record.target;
@@ -898,7 +978,7 @@
         if (originals.size || attrs.size) restoreAllTracked();
         return;
       }
-      scan(document.body || document);
+      scan(document.body || document, { scanResponsePopups: true });
       ensureObserving(true);
     }
 
