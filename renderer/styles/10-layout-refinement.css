@@ -1527,7 +1527,10 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-ga
   box-shadow: none !important;
 }
 
-html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]),
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]),
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"][data-aglg-color-mode="dark"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]),
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]) {
   border-radius: 0 8px 8px 0 !important;
   background: var(--card) !important;
   background-image: none !important;
@@ -1536,6 +1539,15 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([data-ag
   border: 1px solid var(--studio-line-faint) !important;
   border-left: 0 !important;
   box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover,
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover,
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"][data-aglg-color-mode="dark"]:not([data-aglg-color-mode="white"]) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover,
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is([data-aglg-fork-banner="1"], [data-testid="fork-banner-deleted-parent"]).cursor-pointer:hover {
+  background: var(--secondary) !important;
+  background-image: none !important;
+  color: var(--studio-ink) !important;
 }
 
 /* 3. Vantage Dashboard (Clean Rounded Flat Cards, Consistent Theme Palette) */

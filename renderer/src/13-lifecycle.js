@@ -6,15 +6,15 @@
     }
     if (typeof getReactFiber === 'function') {
       const fiber = getReactFiber(node);
-      for (let f = fiber, d = 0; f && d < 5; f = f.return, d++) {
+      for (let f = fiber, d = 0; f && d < 8; f = f.return, d++) {
         if (f.memoizedProps?.forkReference) return true;
       }
     }
     if (!node.querySelector?.('svg')) return false;
     const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
     const orig = getI18nOriginalText(node).replace(/\s+/g, ' ').trim();
-    return /^(?:分支自|Branched from|Forked from)\b/i.test(txt)
-      || /^(?:Branched from|Forked from)\b/i.test(orig);
+    return /^(?:分支自|(?:Branched|Forked)\s+from\b)/i.test(txt)
+      || /^(?:Branched|Forked)\s+from\b/i.test(orig);
   }
 
   function syncPaneSurfaceAttrs() {
@@ -35,19 +35,28 @@
     }
   }
 
+  function syncForkBannerTitle(node) {
+    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text && (!node.hasAttribute('title') || node.dataset.aglgForkAutoTitle === '1')) {
+      if (node.getAttribute('title') !== text) node.setAttribute('title', text);
+      node.dataset.aglgForkAutoTitle = '1';
+    }
+  }
+
   function mountForkBannerTray() {
-    const mainBody = document.querySelector('[data-main-content-body="true"]');
-    if (!mainBody) return;
-    const candidates = new Set(mainBody.querySelectorAll('[data-testid="fork-banner-deleted-parent"], :scope > div.w-full.border-b, :scope > div > div.w-full.border-b, :scope > div > div > div.w-full.border-b'));
-    for (const node of candidates) {
-      if (!isForkBannerNode(node)) continue;
-      if (node.dataset.aglgForkBanner !== '1') {
-        node.dataset.aglgForkBanner = '1';
+    for (const mainBody of document.querySelectorAll('[data-main-content-body="true"]')) {
+      const existing = mainBody.querySelectorAll('[data-aglg-fork-banner="1"]');
+      if (existing.length) {
+        for (const node of existing) syncForkBannerTitle(node);
+        continue;
       }
-      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
-      if (text && (!node.hasAttribute('title') || node.dataset.aglgForkAutoTitle === '1')) {
-        if (node.getAttribute('title') !== text) node.setAttribute('title', text);
-        node.dataset.aglgForkAutoTitle = '1';
+      const candidates = new Set(mainBody.querySelectorAll('[data-testid="fork-banner-deleted-parent"], div.w-full.border-b'));
+      for (const node of candidates) {
+        if (!isForkBannerNode(node)) continue;
+        if (node.dataset.aglgForkBanner !== '1') {
+          node.dataset.aglgForkBanner = '1';
+        }
+        syncForkBannerTitle(node);
       }
     }
   }
@@ -494,6 +503,7 @@
   let lastCancelCheckPerf = 0;
   let hadFlyingState = false;
   let orbsSyncRaf = 0;
+  let branchSwitchRaf = 0;
   const ORB_WATCH_SELECTOR = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
 
   function scheduleThinkingOrbs() {
@@ -507,7 +517,15 @@
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
     const routeSwitched = syncSmoothStreamConvRoute();
-    if (routeSwitched && isPluginUiActive()) syncPaneSurfaceAttrs();
+    if (routeSwitched && isPluginUiActive()) {
+      syncPaneSurfaceAttrs();
+      if (!branchSwitchRaf && typeof mountGitBranchBar === 'function') {
+        branchSwitchRaf = requestAnimationFrame(() => {
+          branchSwitchRaf = 0;
+          if (!state.disposed && isPluginUiActive()) mountGitBranchBar();
+        });
+      }
+    }
     let needDialogSync = false;
     let needOrbsSync = false;
     let needScheduleMount = false;
@@ -982,6 +1000,10 @@
     if (orbsSyncRaf) {
       cancelAnimationFrame(orbsSyncRaf);
       orbsSyncRaf = 0;
+    }
+    if (branchSwitchRaf) {
+      cancelAnimationFrame(branchSwitchRaf);
+      branchSwitchRaf = 0;
     }
     teardownMountedUi();
     if (typeof stopAllGitCommitPolls === 'function') stopAllGitCommitPolls();
