@@ -594,8 +594,8 @@
       errorEl.hidden = false;
     }
 
-    function renderContent(focusInline = false) {
-      if (!popEl.isConnected) return;
+    function renderContent(focusInline = false, allowDetached = false) {
+      if (!allowDetached && !popEl.isConnected) return;
       const status = state.gitBranchCache.get(convId);
       repoNameEl.textContent = status?.repoName || 'Git 仓库';
       const dirty = Number(status?.dirtyCount) || 0;
@@ -931,9 +931,9 @@
       if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
     };
 
-    renderContent(false);
-    document.body.append(popEl);
+    renderContent(false, true);
     positionBranchPopover(popEl, triggerBtn);
+    document.body.append(popEl);
     state.activePopover = { kind: 'branch', anchorEl: triggerBtn, convId, el: popEl };
     void refreshActiveGitBranch(true);
   }

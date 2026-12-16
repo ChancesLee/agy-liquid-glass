@@ -243,18 +243,24 @@
           );
         }));
 
-        document.body.append(menuEl);
         const rect = triggerEl.getBoundingClientRect();
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        menuEl.style.minWidth = `${Math.max(Math.round(rect.width), minMenuWidth)}px`;
-        const menuRect = menuEl.getBoundingClientRect();
-        const left = Math.max(12, Math.min(vw - menuRect.width - 12, rect.left));
+        const minW = Math.max(Math.round(rect.width), minMenuWidth);
+        menuEl.style.minWidth = `${minW}px`;
+        menuEl.style.left = `${Math.max(12, Math.min(vw - minW - 12, Math.round(rect.left)))}px`;
+        menuEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+        document.body.append(menuEl);
+
+        const menuW = menuEl.offsetWidth || minW;
+        const menuH = menuEl.offsetHeight || 0;
+        const left = Math.max(12, Math.min(vw - menuW - 12, rect.left));
         const spaceBelow = vh - rect.bottom - 12;
-        const openAbove = spaceBelow < menuRect.height && rect.top - 12 > spaceBelow;
+        const openAbove = spaceBelow < menuH && rect.top - 12 > spaceBelow;
         menuEl.style.left = `${Math.round(left)}px`;
         menuEl.dataset.aglgPlacement = openAbove ? 'top' : 'bottom';
         if (openAbove) {
+          menuEl.style.removeProperty('top');
           menuEl.style.bottom = `${Math.round(vh - rect.top + 6)}px`;
         } else {
           menuEl.style.top = `${Math.round(rect.bottom + 6)}px`;
@@ -277,27 +283,73 @@
   function positionPopover(popEl, anchorEl) {
     const rect = anchorEl.getBoundingClientRect();
     const popW = Math.min(320, window.innerWidth - 24);
-    let left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left));
+    const left = Math.round(Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left)));
+    const bottom = Math.round(Math.max(12, window.innerHeight - rect.top + 8));
     popEl.style.left = `${left}px`;
-    popEl.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 8)}px`;
+    popEl.style.bottom = `${bottom}px`;
+    return { left, bottom };
   }
 
+  const CAPSULE_POPOVER_KINDS = new Set(['context', 'speed', 'quota']);
+
   function openPopover(kind, anchorEl, convId) {
-    if (state.activePopover && state.activePopover.kind === kind && state.activePopover.anchorEl === anchorEl) {
+    const prevPop = state.activePopover;
+    if (prevPop && prevPop.kind === kind && prevPop.anchorEl === anchorEl) {
       closePopover();
       return;
     }
-    closePopover();
-    closeDropdown();
-    anchorEl.setAttribute('aria-expanded', 'true');
 
     const popLabel = kind === 'context'
       ? '上下文窗口明细'
       : (kind === 'quota' ? '用量' : '生成速度与缓存统计');
+
+    // Seamless GPU slide-reuse when switching directly between the 3 sibling capsule pills
+    if (
+      prevPop
+      && prevPop.el?.isConnected
+      && prevPop.el.dataset.aglgClosing !== '1'
+      && CAPSULE_POPOVER_KINDS.has(prevPop.kind)
+      && CAPSULE_POPOVER_KINDS.has(kind)
+    ) {
+      closeDropdown();
+      prevPop.anchorEl?.setAttribute?.('aria-expanded', 'false');
+      anchorEl.setAttribute('aria-expanded', 'true');
+      const popEl = prevPop.el;
+      const oldLeft = parseFloat(popEl.style.left) || 0;
+      const oldBottom = parseFloat(popEl.style.bottom) || 0;
+      popEl.setAttribute('aria-label', popLabel);
+      renderPopoverContent(popEl, kind, convId);
+      const nextPos = positionPopover(popEl, anchorEl);
+      state.activePopover = { kind, anchorEl, convId, el: popEl };
+      const dx = oldLeft - nextPos.left;
+      const dy = nextPos.bottom - oldBottom;
+      if (!isReducedMotion() && typeof popEl.animate === 'function' && (Math.abs(dx) > 1 || Math.abs(dy) > 1)) {
+        popEl.animate([
+          { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' }
+        ], {
+          duration: 190,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
+        });
+      }
+      if (kind === 'quota') {
+        if (!state.liveQuota.loading && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
+          void fetchLiveQuota(false);
+        }
+      } else {
+        void refreshActiveTelemetry();
+      }
+      return;
+    }
+
+    closePopover();
+    closeDropdown();
+    anchorEl.setAttribute('aria-expanded', 'true');
+
     const popEl = el('div', { className: 'aglg-popover', role: 'dialog', 'aria-label': popLabel });
     renderPopoverContent(popEl, kind, convId);
-    document.body.append(popEl);
     positionPopover(popEl, anchorEl);
+    document.body.append(popEl);
     state.activePopover = { kind, anchorEl, convId, el: popEl };
     if (kind === 'quota') {
       if (!state.liveQuota.loading && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
@@ -853,7 +905,7 @@
         ),
         el('div', { className: 'aglg-ctx-bar-row' },
           el('div', { className: 'aglg-ctx-bar' },
-            el('span', { style: { width: `${Math.min(100, ctx.percent)}%` } })
+            el('span', { style: { transform: `scaleX(${Math.max(0, Math.min(1, ctx.percent / 100)).toFixed(4)})` } })
           ),
           compactBtn
         )

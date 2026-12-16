@@ -220,14 +220,15 @@
         y = aRect.bottom + 4;
       }
     }
-    const rect = menuEl.getBoundingClientRect();
+    const menuW = menuEl.offsetWidth || 200;
+    const menuH = menuEl.offsetHeight || 160;
     let left = x + 2;
     let top = y + 2;
-    if (left + rect.width > window.innerWidth - pad) {
-      left = Math.max(pad, x - rect.width - 2);
+    if (left + menuW > window.innerWidth - pad) {
+      left = Math.max(pad, x - menuW - 2);
     }
-    if (top + rect.height > window.innerHeight - pad) {
-      top = Math.max(pad, window.innerHeight - rect.height - pad);
+    if (top + menuH > window.innerHeight - pad) {
+      top = Math.max(pad, window.innerHeight - menuH - pad);
     }
     const finalLeft = Math.max(pad, Math.round(left));
     const finalTop = Math.max(pad, Math.round(top));

@@ -232,8 +232,8 @@
     if (!anchor || anchor.mode !== 'composer' || !anchor.anchorEl?.isConnected) {
       hostEl.dataset.aglgPlacement = 'top';
       hostEl.dataset.aglgHasQueue = '0';
-      hostEl.style.removeProperty('left');
-      hostEl.style.removeProperty('bottom');
+      hostEl.style.removeProperty('--aglg-toast-x');
+      hostEl.style.removeProperty('--aglg-toast-y');
       hostEl.style.removeProperty('maxWidth');
       return;
     }
@@ -242,8 +242,8 @@
     if (rect.width <= 0 || rect.height <= 0 || rect.top < 42 || rect.bottom > window.innerHeight + 40) {
       hostEl.dataset.aglgPlacement = 'top';
       hostEl.dataset.aglgHasQueue = '0';
-      hostEl.style.removeProperty('left');
-      hostEl.style.removeProperty('bottom');
+      hostEl.style.removeProperty('--aglg-toast-x');
+      hostEl.style.removeProperty('--aglg-toast-y');
       hostEl.style.removeProperty('maxWidth');
       return;
     }
@@ -290,16 +290,16 @@
     } else {
       hostEl.dataset.aglgPlacement = 'top';
       hostEl.dataset.aglgHasQueue = '0';
-      hostEl.style.removeProperty('left');
-      hostEl.style.removeProperty('bottom');
+      hostEl.style.removeProperty('--aglg-toast-x');
+      hostEl.style.removeProperty('--aglg-toast-y');
       hostEl.style.removeProperty('maxWidth');
       return;
     }
 
     hostEl.dataset.aglgPlacement = 'composer';
     hostEl.dataset.aglgHasQueue = anchor.hasQueue ? '1' : '0';
-    hostEl.style.left = `${Math.round(centerX)}px`;
-    hostEl.style.bottom = `${Math.max(0, Math.round(window.innerHeight - rect.top - 1))}px`;
+    hostEl.style.setProperty('--aglg-toast-x', `${Math.round(centerX)}px`);
+    hostEl.style.setProperty('--aglg-toast-y', `${Math.max(0, Math.round(window.innerHeight - rect.top - 1))}px`);
     hostEl.style.maxWidth = `${maxWidth}px`;
   }
 
