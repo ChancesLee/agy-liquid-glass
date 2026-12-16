@@ -1052,23 +1052,23 @@
         )
       ),
       renderTokenActivityCard(data),
-      el('section', { className: 'aglg-card' },
+      el('section', { className: 'aglg-card aglg-card-flush' },
         el('div', { className: 'aglg-card-head' },
           el('h3', { className: 'aglg-card-title' }, '分模型用量拆解'),
           el('span', { className: 'aglg-muted' }, `${data.models.length} 个模型 · 点击行下钻`)
         ),
         data.models.length
           ? el('div', { className: 'aglg-table-wrap' },
-              el('table', { className: 'aglg-table' },
+              el('table', { className: 'aglg-table aglg-table-edge' },
                 el('thead', null, el('tr', null,
                   el('th', null, '模型'),
-                  el('th', null, '请求'),
-                  el('th', null, '输入'),
-                  el('th', null, '缓存命中'),
-                  el('th', null, '输出'),
-                  el('th', null, '均速'),
-                  el('th', null, '首字'),
-                  el('th', null, '估算费用')
+                  el('th', { className: 'aglg-num' }, '请求'),
+                  el('th', { className: 'aglg-num' }, '输入'),
+                  el('th', { className: 'aglg-num' }, '缓存命中'),
+                  el('th', { className: 'aglg-num' }, '输出'),
+                  el('th', { className: 'aglg-num' }, '均速'),
+                  el('th', { className: 'aglg-num' }, '首字'),
+                  el('th', { className: 'aglg-num' }, '估算费用')
                 )),
                 el('tbody', null, ...data.models.map(m =>
                   el('tr', {
@@ -1083,14 +1083,14 @@
                       }
                     }
                   },
-                    el('td', null, m.modelName),
-                    el('td', null, String(m.requests)),
-                    el('td', null, fmtTokens(m.inputTokens)),
-                    el('td', null, `${m.cacheHitRate}%`),
-                    el('td', null, fmtTokens(m.outputTokens)),
-                    el('td', null, m.avgSpeed ? `${m.avgSpeed} tok/s` : '-'),
-                    el('td', null, m.avgTtftMs ? `${m.avgTtftMs} ms` : '-'),
-                    el('td', null, fmtMoney(m.totalUsd))
+                    el('td', { className: 'aglg-nowrap' }, m.modelName),
+                    el('td', { className: 'aglg-num' }, String(m.requests)),
+                    el('td', { className: 'aglg-num' }, fmtTokens(m.inputTokens)),
+                    el('td', { className: 'aglg-num' }, `${m.cacheHitRate}%`),
+                    el('td', { className: 'aglg-num' }, fmtTokens(m.outputTokens)),
+                    el('td', { className: 'aglg-num' }, m.avgSpeed ? `${m.avgSpeed} tok/s` : '-'),
+                    el('td', { className: 'aglg-num' }, m.avgTtftMs ? `${m.avgTtftMs} ms` : '-'),
+                    el('td', { className: 'aglg-num' }, fmtMoney(m.totalUsd))
                   )
                 ))
               )
@@ -1200,15 +1200,15 @@
       };
 
       const tableWrap = el('div', { className: 'aglg-table-wrap' },
-        el('table', { className: 'aglg-table' },
+        el('table', { className: 'aglg-table aglg-table-edge' },
           el('thead', null, el('tr', null,
             el('th', null, '时间'),
             el('th', null, '会话'),
             el('th', null, '模型'),
-            el('th', null, '输入 / 缓存 / 输出'),
-            el('th', null, '缓存命中'),
-            el('th', null, '速度 / 首字'),
-            el('th', null, '费用'),
+            el('th', { className: 'aglg-num' }, '输入 / 缓存 / 输出'),
+            el('th', { className: 'aglg-num' }, '缓存命中'),
+            el('th', { className: 'aglg-num' }, '速度 / 首字'),
+            el('th', { className: 'aglg-num' }, '费用'),
             el('th', null, '状态')
           )),
           el('tbody', null, ...shown.map(r => {
@@ -1218,7 +1218,10 @@
                 ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, `重试 ${r.retries}`)
                 : el('span', { className: 'aglg-badge', 'data-tone': 'ok' }, '正常');
 
-            const hitCell = el('td', { title: r.cacheAnomaly ? anomalyText(r.cacheAnomaly) : undefined },
+            const hitCell = el('td', {
+              className: 'aglg-num',
+              title: r.cacheAnomaly ? anomalyText(r.cacheAnomaly) : undefined
+            },
               el('span', null, r.cacheHitRate == null ? '-' : `${r.cacheHitRate}%`),
               r.cacheAnomaly
                 ? el('span', {
@@ -1234,7 +1237,7 @@
               : `${r.speed ? `${r.speed} tok/s` : '-'}${r.ttftMs ? ` · ${(r.ttftMs / 1000).toFixed(1)}s` : ''}`;
 
             return el('tr', null,
-              el('td', null, fmtTime(r.timestampMs)),
+              el('td', { className: 'aglg-nowrap' }, fmtTime(r.timestampMs)),
               el('td', null,
                 el('button', {
                   type: 'button',
@@ -1243,14 +1246,20 @@
                   onClick: () => navigateToConversation(r.conversationId)
                 }, r.title)
               ),
-              el('td', null,
+              el('td', { className: 'aglg-nowrap' },
                 el('span', null, r.modelName),
                 r.isCompaction ? el('span', { className: 'aglg-badge', 'data-tone': 'info', style: { marginLeft: '6px' } }, '压缩') : null
               ),
-              el('td', null, `${fmtTokens(r.inputTokens)} / ${fmtTokens(r.cacheReadTokens)} / ${fmtTokens(r.outputTokens)}`),
+              el('td', { className: 'aglg-num' },
+                el('span', null, fmtTokens(r.inputTokens)),
+                el('span', { className: 'aglg-tok-sep' }, ' / '),
+                el('span', { className: 'aglg-tok-cache' }, fmtTokens(r.cacheReadTokens)),
+                el('span', { className: 'aglg-tok-sep' }, ' / '),
+                el('span', null, fmtTokens(r.outputTokens))
+              ),
               hitCell,
-              el('td', null, speedCell),
-              el('td', null, fmtMoney(r.totalUsd)),
+              el('td', { className: 'aglg-num' }, speedCell),
+              el('td', { className: 'aglg-num' }, fmtMoney(r.totalUsd)),
               el('td', null, statusBadge)
             );
           }))
@@ -1336,8 +1345,8 @@
 
     return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
       buildDataContextBar(data, contextSummaryEl),
-      el('section', { className: 'aglg-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-        el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } }, headTitleEl),
+      el('section', { className: 'aglg-card aglg-requests-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        el('div', { className: 'aglg-card-head aglg-requests-head', style: { marginBottom: 0 } }, headTitleEl),
         el('div', { className: 'aglg-toolbar-row' }, searchInput, modelSelect, scopeSelect, statusSelect),
         chipsRowEl,
         bodyWrapEl
@@ -1832,6 +1841,23 @@
       return btn;
     });
 
+    const uiStyleButtons = [
+      { id: 'default', label: '默认' },
+      { id: 'flat', label: '扁平' }
+    ].map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-theme-seg-btn',
+        'aria-pressed': (s.uiStyle === 'flat' ? 'flat' : 'default') === opt.id ? 'true' : 'false',
+        onClick: () => void setUiStyle(opt.id)
+      }, opt.label);
+      controlSyncFns.push(() => {
+        const cur = state.settings.uiStyle === 'flat' ? 'flat' : 'default';
+        btn.setAttribute('aria-pressed', cur === opt.id ? 'true' : 'false');
+      });
+      return btn;
+    });
+
     const themeRowEl = el('div', { className: 'aglg-setting-row' },
       el('div', { className: 'aglg-setting-label' }, '主题'),
       el('div', { className: 'aglg-setting-control' },
@@ -1839,14 +1865,25 @@
       )
     );
 
-    const blurRowEl = el('div', { className: s.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row' },
+    const uiStyleRowEl = el('div', { className: s.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row' },
+      el('div', { className: 'aglg-setting-label' }, 'UI 效果'),
+      el('div', { className: 'aglg-setting-control' },
+        el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': 'UI 效果' }, ...uiStyleButtons)
+      )
+    );
+    controlSyncFns.push(() => {
+      uiStyleRowEl.className = state.settings.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+    });
+
+    const blurRowEl = el('div', { className: (s.themeMode === 'glass' || s.uiStyle === 'flat') ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row' },
       el('div', { className: 'aglg-setting-label' }, '模糊度'),
       el('div', { className: 'aglg-setting-control' },
         el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
       )
     );
     controlSyncFns.push(() => {
-      blurRowEl.className = state.settings.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+      const isFlatOrGlass = state.settings.themeMode === 'glass' || state.settings.uiStyle === 'flat';
+      blurRowEl.className = isFlatOrGlass ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
     });
 
     const createOpticsSliderRow = ({ key, label, min, max, step, fallback, format }) => {
@@ -2070,6 +2107,7 @@
           el('h3', { className: 'aglg-card-title' }, '外观')
         ),
         themeRowEl,
+        uiStyleRowEl,
         blurRowEl,
         specularRowEl,
         refractGroupEl,
