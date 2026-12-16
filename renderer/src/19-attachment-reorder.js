@@ -492,6 +492,7 @@
   var draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map());
   var draftComposerListeners = new WeakSet();
   var activeDraftPopover = null; // { popEl, composerEl, anchorBtn, scopeKey }
+  var draftQueueingInProgress = false;
 
   function getDraftStore() {
     return draftStore || (draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map()));
@@ -942,7 +943,266 @@
     if (typeof showToast === 'function') showToast('已清空当前会话草稿箱', false);
   }
 
-  function renderDraftPopoverContent() {
+  function waitNextFrame() {
+    return new Promise(resolve => requestAnimationFrame(resolve));
+  }
+
+  async function waitTwoFrames() {
+    await waitNextFrame();
+    await waitNextFrame();
+  }
+
+  async function waitUntil(predicate, timeoutMs = 2500, pollMs = 36) {
+    const deadline = performance.now() + timeoutMs;
+    while (!state.disposed) {
+      let ok = false;
+      try {
+        ok = Boolean(predicate());
+      } catch {
+        ok = false;
+      }
+      if (ok) return true;
+      if (performance.now() >= deadline) return false;
+      await new Promise(r => setTimeout(r, pollMs));
+    }
+    return false;
+  }
+
+  function findVisibleComposerCard(preferredCard) {
+    if (preferredCard?.isConnected) return preferredCard;
+    for (const card of document.querySelectorAll('.surface-composer-card')) {
+      if (card.closest('.aglg-shell, [role="dialog"], [role="alertdialog"], .agy-dialog')) continue;
+      const r = card.getBoundingClientRect();
+      if (r.width > 120 && r.height > 20) return card;
+    }
+    return null;
+  }
+
+  function resolveComposerSubmitHandle(composerEl) {
+    const card = findVisibleComposerCard(composerEl);
+    if (!card || typeof getReactFiber !== 'function') return null;
+
+    let f = getReactFiber(card);
+    let composerFiber = null;
+    for (let i = 0; i < 16 && f; i++, f = f.return) {
+      const p = f.memoizedProps;
+      if (p && typeof p === 'object' && typeof p.handleSubmit === 'function' && 'isRunning' in p && 'canQueue' in p) {
+        composerFiber = f;
+        break;
+      }
+    }
+    if (!composerFiber) return null;
+
+    let submitProps = null;
+    const queue = composerFiber.child ? [composerFiber.child] : [];
+    const seen = new Set();
+    while (queue.length && seen.size < 350) {
+      const node = queue.shift();
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      const p = node.memoizedProps;
+      if (p && typeof p === 'object' && typeof p.handleSubmit === 'function' && p.lexicalRef?.current && 'isRunning' in p && 'canQueue' in p) {
+        submitProps = p;
+        break;
+      }
+      if (node.child) queue.push(node.child);
+      if (node.sibling) queue.push(node.sibling);
+    }
+    if (!submitProps) return null;
+
+    const cp = composerFiber.memoizedProps || {};
+    return {
+      card,
+      composerFiber,
+      submit: submitProps.handleSubmit,
+      editor: submitProps.lexicalRef.current,
+      isRunning: Boolean(cp.isRunning),
+      canQueue: Boolean(cp.canQueue),
+      inExistingConversation: Boolean(cp.inExistingConversation),
+      sendBlock: submitProps.sendBlock || cp.sendDisabledReason || null
+    };
+  }
+
+  function isDraftSendable(draft) {
+    if (!draft) return false;
+    if ((draft.plainText || '').replace(/[\u200B\s]/g, '').length > 0) return true;
+    if (draft.editorState) return true;
+    if (!draft.textOnlyFallback && Array.isArray(draft.media) && draft.media.length > 0) return true;
+    return false;
+  }
+
+  async function enqueueAllDrafts(composerEl) {
+    if (draftQueueingInProgress || state.disposed) return false;
+
+    const binding = resolveComposerDraftBinding(composerEl);
+    if (!binding) {
+      if (typeof showToast === 'function') showToast('未找到当前会话输入框', true);
+      return false;
+    }
+
+    const submitInfo = resolveComposerSubmitHandle(binding.card);
+    if (!submitInfo) {
+      if (typeof showToast === 'function') showToast('未检测到当前会话发送通道', true);
+      return false;
+    }
+    if (submitInfo.sendBlock) {
+      if (typeof showToast === 'function') showToast('当前会话暂不可发送消息', true);
+      return false;
+    }
+
+    const originScopeKey = binding.scopeKey;
+    const rawList = getDraftsForScope(originScopeKey);
+    if (rawList.length === 0) {
+      if (typeof showToast === 'function') showToast('草稿箱暂无待发送内容', false);
+      return false;
+    }
+
+    // Oldest -> newest (FIFO) execution order
+    const sendQueue = rawList
+      .filter(isDraftSendable)
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+
+    if (sendQueue.length === 0) {
+      if (typeof showToast === 'function') showToast('草稿箱内暂无可发送的文本或附件', true);
+      return false;
+    }
+
+    closeDraftPopover();
+    draftQueueingInProgress = true;
+
+    let activeCard = binding.card;
+    let savedComposerSnap = null;
+    if (hasComposerContent(binding)) {
+      savedComposerSnap = captureDraftSnapshot(binding);
+      clearComposerState(binding);
+      await waitTwoFrames();
+    }
+
+    const initialWasRunning = submitInfo.isRunning;
+    let startedFirstDirectly = false;
+    let sentCount = 0;
+    let stoppedReason = '';
+
+    try {
+      for (let i = 0; i < sendQueue.length; i++) {
+        if (state.disposed) break;
+        const draft = sendQueue[i];
+
+        activeCard = findVisibleComposerCard(activeCard);
+        const curBinding = resolveComposerDraftBinding(activeCard);
+        const curSubmit = resolveComposerSubmitHandle(activeCard);
+        if (!curBinding || !curSubmit || curSubmit.sendBlock) {
+          stoppedReason = curSubmit?.sendBlock ? '当前会话暂不可发送，已保留剩余草稿' : '会话输入框已切换，已保留剩余草稿';
+          break;
+        }
+        activeCard = curBinding.card;
+
+        applyDraftSnapshot(curBinding, draft);
+        await waitTwoFrames();
+
+        const needMedia = !draft.textOnlyFallback && Array.isArray(draft.media) && draft.media.length > 0;
+        if (needMedia) {
+          await waitUntil(() => {
+            const b = resolveComposerDraftBinding(activeCard);
+            return Boolean(b && b.getMedia().length >= draft.media.length);
+          }, 360, 24);
+          await waitNextFrame();
+        }
+
+        const freshSubmit = resolveComposerSubmitHandle(activeCard);
+        if (!freshSubmit || freshSubmit.sendBlock) {
+          stoppedReason = '发送状态已变更，已保留剩余草稿';
+          break;
+        }
+
+        const prevInExisting = freshSubmit.inExistingConversation;
+        const shouldSendDirectly = i === 0 && !initialWasRunning && !freshSubmit.isRunning;
+        try {
+          if (shouldSendDirectly) {
+            startedFirstDirectly = true;
+            freshSubmit.submit(freshSubmit.editor, undefined);
+          } else {
+            // MessageDeliveryStrategy.WHEN_IDLE === 2
+            freshSubmit.submit(freshSubmit.editor, 2);
+          }
+        } catch {
+          stoppedReason = '发送草稿时出现异常，已保留未发送草稿';
+          break;
+        }
+
+        const accepted = await waitUntil(() => {
+          const checkCard = findVisibleComposerCard(activeCard);
+          const checkBinding = resolveComposerDraftBinding(checkCard);
+          if (!checkBinding) return false;
+          const checkSubmit = resolveComposerSubmitHandle(checkCard);
+          if (!prevInExisting && checkSubmit?.inExistingConversation) return true;
+          return !hasComposerContent(checkBinding);
+        }, 2500, 40);
+
+        if (!accepted) {
+          stoppedReason = '等待上一条入队确认超时，已保留剩余草稿';
+          break;
+        }
+
+        // Remove only after confirmed accepted by host composer
+        const latestList = getDraftsForScope(originScopeKey).filter(d => d.id !== draft.id);
+        setDraftsForScope(originScopeKey, latestList);
+        syncAllDraftTrays();
+        sentCount++;
+
+        // Wait until first message flips conversation into running state before queueing remaining drafts
+        if (i === 0 && shouldSendDirectly && sendQueue.length > 1) {
+          const becameRunning = await waitUntil(() => {
+            const cCard = findVisibleComposerCard(activeCard);
+            const s = resolveComposerSubmitHandle(cCard);
+            return Boolean(s && s.isRunning && s.canQueue);
+          }, 3200, 45);
+          if (!becameRunning) {
+            stoppedReason = '第 1 条已发出，会话未进入可排队状态，剩余草稿已保留';
+            break;
+          }
+        }
+
+        if (i < sendQueue.length - 1) {
+          await new Promise(r => setTimeout(r, 90));
+        }
+      }
+    } finally {
+      draftQueueingInProgress = false;
+      if (savedComposerSnap) {
+        const finalCard = findVisibleComposerCard(activeCard);
+        const finalBinding = resolveComposerDraftBinding(finalCard);
+        if (finalBinding && !hasComposerContent(finalBinding)) {
+          applyDraftSnapshot(finalBinding, savedComposerSnap);
+        } else if (finalBinding) {
+          // If user typed new content while queueing ran, keep their editing and push saved draft back to top
+          const curList = getDraftsForScope(originScopeKey).slice();
+          curList.unshift(savedComposerSnap);
+          setDraftsForScope(originScopeKey, curList);
+        }
+      }
+      syncAllDraftTrays();
+      if (activeDraftPopover) {
+        renderDraftPopoverContent();
+      }
+      if (typeof showToast === 'function') {
+        if (stoppedReason) {
+          showToast(sentCount > 0 ? `已入队 ${sentCount} 条；${stoppedReason}` : stoppedReason, true);
+        } else if (sentCount > 0) {
+          if (startedFirstDirectly && sentCount > 1) {
+            showToast(`已先发送最早的 1 条任务，其余 ${sentCount - 1} 条已按顺序加入队列`, false);
+          } else if (startedFirstDirectly) {
+            showToast('已发送草稿箱中的任务', false);
+          } else {
+            showToast(`已将 ${sentCount} 条草稿按顺序全部加入队列`, false);
+          }
+        }
+      }
+    }
+    return sentCount > 0;
+  }
+
+  function renderDraftPopoverContent({ skipReposition = false } = {}) {
     if (!activeDraftPopover) return;
     const { popEl, composerEl, anchorBtn } = activeDraftPopover;
     const binding = resolveComposerDraftBinding(composerEl);
@@ -953,6 +1213,8 @@
 
     const list = getDraftsForScope(binding.scopeKey);
     const hasContent = hasComposerContent(binding);
+    const submitInfo = resolveComposerSubmitHandle(binding.card);
+    const sendableCount = list.filter(isDraftSendable).length;
     popEl.innerHTML = '';
 
     const headerActions = el('div', { className: 'aglg-draft-pop-actions' });
@@ -967,9 +1229,25 @@
       }, '+ 暂存当前'));
     }
     if (list.length > 0) {
+      const queueTip = submitInfo?.isRunning
+        ? `按最早到最晚顺序将 ${sendableCount} 条草稿全部加入队列`
+        : sendableCount > 1
+          ? `先发出最早 1 条立即执行，其余 ${sendableCount - 1} 条按顺序自动队列`
+          : '发送草稿箱中的第 1 条任务';
+      headerActions.append(el('button', {
+        type: 'button',
+        className: 'aglg-draft-mini-btn aglg-draft-mini-btn-accent',
+        disabled: draftQueueingInProgress || sendableCount === 0,
+        title: queueTip,
+        onClick: ev => {
+          ev.stopPropagation();
+          enqueueAllDrafts(composerEl);
+        }
+      }, draftQueueingInProgress ? '入队中…' : '一键队列'));
       headerActions.append(el('button', {
         type: 'button',
         className: 'aglg-draft-mini-btn aglg-draft-mini-btn-muted',
+        disabled: draftQueueingInProgress,
         onClick: ev => {
           ev.stopPropagation();
           clearAllDrafts(composerEl);
@@ -1036,11 +1314,13 @@
       popEl.append(listEl);
     }
 
-    requestAnimationFrame(() => {
-      if (activeDraftPopover?.popEl === popEl) {
-        positionDraftPopover(popEl, anchorBtn, binding.card);
-      }
-    });
+    if (!skipReposition) {
+      requestAnimationFrame(() => {
+        if (activeDraftPopover?.popEl === popEl && popEl.isConnected) {
+          positionDraftPopover(popEl, anchorBtn, binding.card);
+        }
+      });
+    }
   }
 
   function openDraftPopover(composerEl, anchorBtn) {
@@ -1063,10 +1343,10 @@
       onPointerdown: ev => ev.stopPropagation(),
       onClick: ev => ev.stopPropagation()
     });
-    document.body.append(popEl);
     anchorBtn?.setAttribute('aria-expanded', 'true');
     activeDraftPopover = { popEl, composerEl: binding.card, anchorBtn, scopeKey: binding.scopeKey };
-    renderDraftPopoverContent();
+    renderDraftPopoverContent({ skipReposition: true });
+    document.body.append(popEl);
     positionDraftPopover(popEl, anchorBtn, binding.card);
   }
 
