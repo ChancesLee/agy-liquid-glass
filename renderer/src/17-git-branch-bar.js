@@ -40,6 +40,53 @@
     );
   }
 
+  const GIT_COMMIT_MODELS = [
+    { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)', short: 'Hydrogen Low' },
+    { id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)', short: 'Hydrogen Med' },
+    { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)', short: 'Hydrogen High' },
+    { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)', short: 'Neon Med' },
+    { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', short: 'Neon High' },
+    { id: 'claude-sonnet-5-5-low', label: 'Claude Sonnet 5.5 (Low)', short: 'Sonnet 5.5' }
+  ];
+
+  function resolveGitCommitModelMeta(modelId) {
+    return GIT_COMMIT_MODELS.find(m => m.id === modelId) || GIT_COMMIT_MODELS[0];
+  }
+
+  function buildBranchIconSlot(svgNode) {
+    return el('span', { className: 'aglg-branch-icon-slot', 'aria-hidden': 'true' }, svgNode);
+  }
+
+  function buildBranchCommitSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: '14', height: '14', className: 'aglg-branch-commit-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('circle', { cx: '8', cy: '8', r: '2.7' }),
+      svgEl('path', { d: 'M1.5 8h3.8M10.7 8h3.8' })
+    );
+  }
+
+  function buildBranchCommittingSvg(size = 13, extraClass = '') {
+    const cls = extraClass ? `aglg-branch-committing-svg ${extraClass}` : 'aglg-branch-committing-svg';
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: String(size), height: String(size), className: cls, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { className: 'aglg-commit-ring', d: 'M8 2.1a5.9 5.9 0 1 1-4.85 2.54' }),
+      svgEl('g', { className: 'aglg-commit-arrow' },
+        svgEl('path', { d: 'M8 10.6V5.5' }),
+        svgEl('path', { d: 'M5.8 7.6L8 5.4l2.2 2.2' })
+      )
+    );
+  }
+
+  function buildBranchModelChevronSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 12 12', width: '10', height: '10', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M3 4.5L6 7.5L9 4.5' })
+    );
+  }
+
   function buildBranchCheckSvg() {
     return svgEl(
       'svg',
@@ -48,53 +95,291 @@
     );
   }
 
-  function clearBranchClearance(card) {
-    if (card?.style) card.style.removeProperty('--aglg-branch-clearance');
+  const gitCommitPollTimers = new Map();
+
+  function stopGitCommitPoll(convId) {
+    const timer = gitCommitPollTimers.get(convId);
+    if (timer) {
+      clearInterval(timer);
+      gitCommitPollTimers.delete(convId);
+    }
   }
 
-  function syncBranchClearance(bar) {
-    const card = bar?.closest?.('.surface-composer-card');
-    if (!card) return;
-    if (bar.hidden) {
-      clearBranchClearance(card);
+  function stopAllGitCommitPolls() {
+    for (const cid of Array.from(gitCommitPollTimers.keys())) {
+      stopGitCommitPoll(cid);
+    }
+  }
+
+  function startGitCommitPoll(convId, jobId) {
+    if (!convId || !jobId) return;
+    stopGitCommitPoll(convId);
+    const poll = async () => {
+      if (state.disposed) {
+        stopGitCommitPoll(convId);
+        return;
+      }
+      try {
+        const res = await callHost('git.smartCommitStatus', { conversationId: convId, jobId }, 8000);
+        if (res?.status) {
+          setBoundedMapEntry(state.gitBranchCache, convId, res.status, 64);
+          syncAllBranchBars();
+        }
+        if (res?.job) {
+          setBoundedMapEntry(state.gitCommitJobs, convId, res.job, 32);
+          if (res.job.state === 'done') {
+            stopGitCommitPoll(convId);
+            const cnt = res.job.commits?.length || 0;
+            showToast(res.job.pushed ? `已按功能提交 ${cnt} 笔并推送到远端` : `已按功能提交 ${cnt} 笔`);
+          } else if (res.job.state === 'error') {
+            stopGitCommitPoll(convId);
+            showToast(res.job.error || '后台提交未完成', true);
+          }
+        }
+        if (state.activePopover?.kind === 'branch' && state.activePopover.convId === convId && state.activePopover.el?.isConnected) {
+          state.activePopover.el.__aglgRefreshBranchPopover?.();
+        }
+      } catch {}
+    };
+    const timer = setInterval(() => {
+      void poll();
+    }, 1500);
+    gitCommitPollTimers.set(convId, timer);
+  }
+
+  function openBranchModelMenu(triggerBtn, onSelect) {
+    if (state.activeDropdown?.triggerEl === triggerBtn) {
+      closeDropdown();
       return;
     }
-    const w = bar.offsetWidth;
-    if (w > 0) {
-      card.style.setProperty('--aglg-branch-clearance', `${Math.ceil(w) + 18}px`);
-    } else {
-      requestAnimationFrame(() => {
-        if (!bar.isConnected || bar.hidden) return;
-        const nextW = bar.offsetWidth;
-        if (nextW > 0) {
-          card.style.setProperty('--aglg-branch-clearance', `${Math.ceil(nextW) + 18}px`);
+    closeDropdown(true);
+    triggerBtn.setAttribute('aria-expanded', 'true');
+
+    const selectedId = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
+    const menuEl = el('div', {
+      className: 'aglg-dropdown-menu',
+      role: 'listbox',
+      'data-aglg-root': 'dropdown',
+      'data-aglg-placement': 'top',
+      'aria-label': '选择智能提交模型'
+    }, ...GIT_COMMIT_MODELS.map(item => {
+      const isSelected = item.id === selectedId;
+      return el('button', {
+        type: 'button',
+        className: 'aglg-dropdown-item',
+        role: 'option',
+        'aria-selected': isSelected ? 'true' : 'false',
+        onClick: ev => {
+          ev.stopPropagation();
+          state.gitCommitModel = item.id;
+          if (typeof writeStoredGitCommitModel === 'function') {
+            writeStoredGitCommitModel(item.id);
+          }
+          closeDropdown();
+          onSelect?.(item);
         }
-      });
+      },
+        el('span', { className: 'aglg-dropdown-label' }, item.label),
+        isSelected ? buildBranchCheckSvg() : null
+      );
+    }));
+
+    document.body.append(menuEl);
+    const rect = triggerBtn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    menuEl.style.minWidth = '204px';
+    const menuRect = menuEl.getBoundingClientRect();
+    const left = Math.max(12, Math.min(vw - menuRect.width - 12, rect.left));
+    menuEl.style.left = `${Math.round(left)}px`;
+    menuEl.style.bottom = `${Math.max(12, Math.round(vh - rect.top + 6))}px`;
+
+    state.activeDropdown = { triggerEl: triggerBtn, menuEl };
+  }
+
+  var branchBoxObservers;
+
+  function getBranchBoxObservers() {
+    if (!branchBoxObservers) branchBoxObservers = new Map();
+    return branchBoxObservers;
+  }
+
+  function clearBranchClearance(rootEl) {
+    if (!rootEl) return;
+    if (rootEl.matches?.('.surface-composer-card')) {
+      rootEl.style?.removeProperty('--aglg-branch-clearance');
+      return;
     }
+    for (const card of rootEl.querySelectorAll?.('.surface-composer-card') || []) {
+      card.style?.removeProperty('--aglg-branch-clearance');
+    }
+  }
+
+  function clearMergedQueueClearance(rootEl) {
+    if (!rootEl) return;
+    const cards = rootEl.matches?.('[data-testid="queued-messages-card"]')
+      ? [rootEl]
+      : rootEl.querySelectorAll?.('[data-testid="queued-messages-card"]') || [];
+    for (const card of cards) {
+      card.style?.removeProperty('--aglg-branch-merged-clearance');
+      delete card.dataset.aglgBranchMerged;
+    }
+  }
+
+  function findVisibleQueueCard(hostBox) {
+    if (!hostBox) return null;
+    const card = hostBox.querySelector('[data-testid="queued-messages-card"]');
+    if (!card || !card.isConnected) return null;
+    const rect = card.getBoundingClientRect();
+    return rect.height > 0 && rect.width > 0 ? card : null;
+  }
+
+  function disconnectBranchBoxObserver(hostBox) {
+    if (!branchBoxObservers) return;
+    const rec = branchBoxObservers.get(hostBox);
+    if (!rec) return;
+    if (rec.rafId !== null) cancelAnimationFrame(rec.rafId);
+    rec.mo?.disconnect();
+    rec.ro?.disconnect();
+    branchBoxObservers.delete(hostBox);
+  }
+
+  function disconnectAllBranchBoxObservers() {
+    if (!branchBoxObservers) return;
+    for (const hostBox of Array.from(branchBoxObservers.keys())) {
+      disconnectBranchBoxObserver(hostBox);
+    }
+  }
+
+  function syncBranchBarLayout(bar) {
+    if (!bar) return;
+    const hostBox = bar.closest?.('[data-testid="agent-input-box"]') || bar.closest?.('.surface-composer');
+    clearBranchClearance(hostBox || document);
+
+    if (!bar.isConnected || bar.hidden) {
+      delete bar.dataset.aglgMerged;
+      bar.style.removeProperty('--aglg-branch-merged-top');
+      bar.style.removeProperty('--aglg-branch-merged-right');
+      clearMergedQueueClearance(hostBox);
+      return;
+    }
+
+    const inputBox = bar.closest?.('[data-testid="agent-input-box"]');
+    const queueCard = inputBox ? findVisibleQueueCard(inputBox) : null;
+    if (!queueCard) {
+      delete bar.dataset.aglgMerged;
+      bar.style.removeProperty('--aglg-branch-merged-top');
+      bar.style.removeProperty('--aglg-branch-merged-right');
+      clearMergedQueueClearance(inputBox);
+      return;
+    }
+
+    bar.dataset.aglgMerged = '1';
+
+    const measureAndApply = () => {
+      if (!bar.isConnected || bar.hidden || !queueCard.isConnected || !inputBox.isConnected) return;
+      const boxRect = inputBox.getBoundingClientRect();
+      const cardRect = queueCard.getBoundingClientRect();
+      if (boxRect.width <= 0 || cardRect.height <= 0) return;
+
+      const headerEl = queueCard.firstElementChild || queueCard;
+      const headerRect = headerEl.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      const barH = barRect.height || 22;
+      const barW = barRect.width || 84;
+      const headerRightGap = headerRect.width > 0
+        ? (boxRect.right - headerRect.right)
+        : ((boxRect.right - cardRect.right) + 12);
+
+      const topPx = Math.max(2, Math.round((headerRect.top - boxRect.top) + (headerRect.height - barH) / 2));
+      const rightPx = Math.max(12, Math.round(headerRightGap - 2));
+      const clearancePx = Math.max(64, Math.ceil(barW) + 6);
+
+      bar.style.setProperty('--aglg-branch-merged-top', `${topPx}px`);
+      bar.style.setProperty('--aglg-branch-merged-right', `${rightPx}px`);
+      queueCard.style.setProperty('--aglg-branch-merged-clearance', `${clearancePx}px`);
+      queueCard.dataset.aglgBranchMerged = '1';
+
+      const triggerBtn = bar.querySelector('.aglg-branch-trigger');
+      if (
+        triggerBtn
+        && state.activePopover?.kind === 'branch'
+        && state.activePopover.anchorEl === triggerBtn
+        && state.activePopover.el?.isConnected
+      ) {
+        positionBranchPopover(state.activePopover.el, triggerBtn);
+      }
+    };
+
+    measureAndApply();
+    requestAnimationFrame(measureAndApply);
+  }
+
+  function ensureBranchBoxObserver(hostBox) {
+    const map = getBranchBoxObservers();
+    if (!hostBox || !hostBox.matches?.('[data-testid="agent-input-box"]') || map.has(hostBox)) {
+      return;
+    }
+    const rec = {
+      rafId: null,
+      mo: null,
+      ro: null
+    };
+    const scheduleSync = () => {
+      if (rec.rafId !== null || state.disposed) return;
+      rec.rafId = requestAnimationFrame(() => {
+        rec.rafId = null;
+        if (!hostBox.isConnected) {
+          disconnectBranchBoxObserver(hostBox);
+          return;
+        }
+        const bar = hostBox.querySelector(':scope > [data-aglg-root="branch-bar"]');
+        if (bar) syncBranchBarLayout(bar);
+        else clearMergedQueueClearance(hostBox);
+      });
+    };
+
+    rec.mo = new MutationObserver(mutations => {
+      for (const m of mutations) {
+        const targetEl = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+        if (targetEl?.closest?.('[data-aglg-root="branch-bar"]')) continue;
+        scheduleSync();
+        break;
+      }
+    });
+    rec.mo.observe(hostBox, { childList: true, subtree: true });
+
+    if (typeof ResizeObserver === 'function') {
+      rec.ro = new ResizeObserver(scheduleSync);
+      rec.ro.observe(hostBox);
+    }
+
+    map.set(hostBox, rec);
   }
 
   function removeBranchBars() {
     if (state.activePopover?.kind === 'branch') {
       closePopover(true);
     }
+    disconnectAllBranchBoxObservers();
     for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) {
       node.remove();
     }
-    for (const card of document.querySelectorAll('.surface-composer-card')) {
-      clearBranchClearance(card);
-    }
+    clearMergedQueueClearance(document);
+    clearBranchClearance(document);
   }
 
   function applyBranchBarState(bar, convId) {
     const status = state.gitBranchCache.get(convId);
     if (!status || !status.isGitRepo) {
       bar.hidden = true;
-      syncBranchClearance(bar);
+      syncBranchBarLayout(bar);
       return Boolean(status);
     }
     const btn = bar.querySelector('.aglg-branch-trigger');
     const labelEl = bar.querySelector('.aglg-branch-label');
     const dotEl = bar.querySelector('.aglg-branch-dirty-dot');
+    const committingEl = bar.querySelector('.aglg-branch-committing-badge');
     const labelText = status.detached
       ? `游离 HEAD (${status.currentBranch})`
       : (status.currentBranch || 'HEAD');
@@ -102,16 +387,26 @@
       labelEl.textContent = labelText;
     }
     const dirty = Number(status.dirtyCount) > 0;
-    if (dotEl) dotEl.hidden = !dirty;
+    const activeJob = state.gitCommitJobs.get(convId);
+    const isCommitting = activeJob?.state === 'running';
+    if (dotEl) dotEl.hidden = !dirty || isCommitting;
+    if (committingEl) committingEl.hidden = !isCommitting;
     if (btn) {
-      const tip = dirty
-        ? `${status.repoName || 'Git'} · 当前分支 ${labelText} · ${status.dirtyCount} 项未提交修改`
-        : `${status.repoName || 'Git'} · 当前分支 ${labelText}`;
+      if (isCommitting) btn.dataset.committing = '1';
+      else delete btn.dataset.committing;
+      const doneCnt = Array.isArray(activeJob?.commits) ? activeJob.commits.length : 0;
+      const tip = isCommitting
+        ? (doneCnt > 0
+            ? `${status.repoName || 'Git'} · 正在提交并推送（已提交 ${doneCnt} 笔）...`
+            : `${status.repoName || 'Git'} · 正在按功能提交并推送...`)
+        : (dirty
+            ? `${status.repoName || 'Git'} · 当前分支 ${labelText} · ${status.dirtyCount} 项未提交修改`
+            : `${status.repoName || 'Git'} · 当前分支 ${labelText}`);
       if (btn.title !== tip) btn.title = tip;
       btn.setAttribute('aria-label', `切换 Git 分支，当前：${labelText}`);
     }
     bar.hidden = false;
-    syncBranchClearance(bar);
+    syncBranchBarLayout(bar);
     return true;
   }
 
@@ -128,28 +423,45 @@
       return;
     }
 
+    if (branchBoxObservers) {
+      for (const hostBox of Array.from(branchBoxObservers.keys())) {
+        if (!hostBox.isConnected) disconnectBranchBoxObserver(hostBox);
+      }
+    }
+
     let needFetch = false;
     for (const composer of document.querySelectorAll('.surface-composer')) {
       const card = composer.querySelector(':scope > .surface-composer-card') || composer.querySelector('.surface-composer-card');
-      const existingBars = composer.querySelectorAll('[data-aglg-root="branch-bar"]');
+      const inputBox = composer.closest('[data-testid="agent-input-box"]');
+      const hostBox = inputBox || composer;
+      const existingBars = hostBox.querySelectorAll('[data-aglg-root="branch-bar"]');
+
       if (!card || !card.querySelector('[data-testid="model-selector-trigger"]')) {
         for (const n of existingBars) n.remove();
-        clearBranchClearance(card);
+        clearBranchClearance(hostBox);
+        clearMergedQueueClearance(hostBox);
+        if (inputBox) disconnectBranchBoxObserver(inputBox);
         continue;
       }
       if (composer.querySelector('[data-testid="input-box-bottom-toolbar"], [data-testid="branch-pill-trigger"]')) {
         for (const n of existingBars) n.remove();
-        clearBranchClearance(card);
+        clearBranchClearance(hostBox);
+        clearMergedQueueClearance(hostBox);
+        if (inputBox) disconnectBranchBoxObserver(inputBox);
         continue;
       }
       const convId = detectConversationId(card);
       if (!convId || !UUID_RE.test(convId)) {
         for (const n of existingBars) n.remove();
-        clearBranchClearance(card);
+        clearBranchClearance(hostBox);
+        clearMergedQueueClearance(hostBox);
+        if (inputBox) disconnectBranchBoxObserver(inputBox);
         continue;
       }
 
-      let bar = card.querySelector(':scope > [data-aglg-root="branch-bar"]');
+      clearBranchClearance(card);
+
+      let bar = hostBox.querySelector(':scope > [data-aglg-root="branch-bar"]');
       for (const extra of existingBars) {
         if (extra !== bar) extra.remove();
       }
@@ -168,6 +480,7 @@
           buildGitBranchSvg(),
           el('span', { className: 'aglg-branch-label' }, ''),
           el('span', { className: 'aglg-branch-dirty-dot', hidden: true }),
+          el('span', { className: 'aglg-branch-committing-badge', hidden: true, title: '正在按功能提交并推送...' }, buildBranchCommittingSvg(13)),
           buildBranchChevronSvg()
         );
 
@@ -175,13 +488,34 @@
           className: 'aglg-branch-toolbar no-focus-agent-input',
           'data-aglg-root': 'branch-bar',
           'data-conv-id': convId,
+          'data-aglg-mount': inputBox ? 'box' : 'composer',
           hidden: true
         }, triggerBtn);
-        card.append(bar);
+
+        if (inputBox) inputBox.append(bar);
+        else composer.prepend(bar);
       } else {
         if (bar.dataset.convId !== convId) bar.dataset.convId = convId;
-        if (bar.parentElement !== card || bar.nextElementSibling) card.append(bar);
+        bar.dataset.aglgMount = inputBox ? 'box' : 'composer';
+        const existingBtn = bar.querySelector('.aglg-branch-trigger');
+        if (existingBtn && !existingBtn.querySelector('.aglg-branch-committing-badge')) {
+          const committingBadge = el('span', {
+            className: 'aglg-branch-committing-badge',
+            hidden: true,
+            title: '正在按功能提交并推送...'
+          }, buildBranchCommittingSvg(13));
+          const dotNode = existingBtn.querySelector('.aglg-branch-dirty-dot');
+          if (dotNode) dotNode.after(committingBadge);
+          else existingBtn.append(committingBadge);
+        }
+        if (inputBox) {
+          if (bar.parentElement !== inputBox || bar.nextElementSibling) inputBox.append(bar);
+        } else if (bar.parentElement !== composer || bar.previousElementSibling) {
+          composer.prepend(bar);
+        }
       }
+
+      if (inputBox) ensureBranchBoxObserver(inputBox);
 
       const hasCached = applyBranchBarState(bar, convId);
       if (!hasCached) needFetch = true;
@@ -217,7 +551,7 @@
     const repoNameEl = el('span', { className: 'aglg-branch-repo-name' }, 'Git 仓库');
     const repoDirtyEl = el('span', { className: 'aglg-branch-repo-dirty', hidden: true }, '');
     const repoRowEl = el('div', { className: 'aglg-branch-repo-row' },
-      el('span', { className: 'aglg-branch-repo-left' }, buildBranchFolderSvg(), repoNameEl),
+      el('span', { className: 'aglg-branch-repo-left' }, buildBranchIconSlot(buildBranchFolderSvg()), repoNameEl),
       repoDirtyEl
     );
 
@@ -282,7 +616,7 @@
             }
           },
             el('span', { className: 'aglg-branch-item-main' },
-              buildGitBranchSvg(),
+              buildBranchIconSlot(buildGitBranchSvg()),
               el('span', { className: 'aglg-branch-item-name' }, item.name)
             ),
             isCur ? buildBranchCheckSvg() : null
@@ -295,6 +629,92 @@
       if (status?.isGitRepo) {
         footerEl.hidden = false;
         if (!creating) {
+          const footerNodes = [];
+          let job = state.gitCommitJobs.get(convId) || null;
+          if (job?.state === 'done' && dirty > 0) {
+            state.gitCommitJobs.delete(convId);
+            job = null;
+          }
+          if (job?.state === 'error' && !errMsg) {
+            errMsg = job.error || '后台提交未完成';
+            errorEl.textContent = errMsg;
+            errorEl.hidden = false;
+          }
+
+          if (dirty > 0 || job?.state === 'running' || job?.state === 'done') {
+            const modelMeta = resolveGitCommitModelMeta(state.gitCommitModel);
+            const isRunning = job?.state === 'running';
+            const isDone = job?.state === 'done';
+
+            if (isRunning) {
+              const commits = Array.isArray(job.commits) ? job.commits : [];
+              const latestCommit = commits[0];
+              const runTitle = commits.length > 0 ? `正在提交 (${commits.length} 笔)` : '正在提交中...';
+              const runSub = latestCommit?.subject || `使用 ${resolveGitCommitModelMeta(job.model).short} 执行中`;
+              footerNodes.push(
+                el('div', { className: 'aglg-branch-commit-row', 'data-state': 'running' },
+                  buildBranchIconSlot(buildBranchCommittingSvg(14, 'aglg-branch-commit-icon')),
+                  el('span', { className: 'aglg-branch-create-copy' },
+                    el('span', { className: 'aglg-branch-create-title' }, runTitle),
+                    el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, runSub)
+                  )
+                )
+              );
+            } else if (isDone) {
+              const cnt = job.commits?.length || 0;
+              const doneTitle = job.pushed ? `已提交 ${cnt} 笔并推送` : `已提交 ${cnt} 笔`;
+              const doneSub = `${job.initialDirtyCount || 0} 项变更已完成`;
+              footerNodes.push(
+                el('div', { className: 'aglg-branch-commit-row', 'data-state': 'done' },
+                  buildBranchIconSlot(buildBranchCheckSvg()),
+                  el('span', { className: 'aglg-branch-create-copy' },
+                    el('span', { className: 'aglg-branch-create-title' }, doneTitle),
+                    el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, doneSub)
+                  )
+                )
+              );
+            } else {
+              const modelBtn = el('button', {
+                type: 'button',
+                className: 'aglg-branch-model-trigger no-focus-ring',
+                'aria-haspopup': 'listbox',
+                'aria-expanded': 'false',
+                disabled: busy,
+                title: `当前模型：${modelMeta.label}`,
+                onClick: ev => {
+                  ev.stopPropagation();
+                  if (busy) return;
+                  openBranchModelMenu(modelBtn, () => {
+                    renderContent(false);
+                    if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+                  });
+                }
+              }, el('span', { className: 'aglg-branch-model-label' }, modelMeta.short), buildBranchModelChevronSvg());
+
+              const submitCommitBtn = el('button', {
+                type: 'button',
+                className: 'aglg-branch-commit-btn no-focus-ring',
+                disabled: busy,
+                onClick: ev => {
+                  ev.stopPropagation();
+                  if (busy) return;
+                  void startSmartCommitAction();
+                }
+              }, '立即提交');
+
+              footerNodes.push(
+                el('div', { className: 'aglg-branch-commit-row', 'data-state': 'idle' },
+                  buildBranchIconSlot(buildBranchCommitSvg()),
+                  el('span', { className: 'aglg-branch-create-copy' },
+                    el('span', { className: 'aglg-branch-create-title' }, '按功能提交'),
+                    modelBtn
+                  ),
+                  submitCommitBtn
+                )
+              );
+            }
+          }
+
           const actionBtn = el('button', {
             type: 'button',
             className: 'aglg-branch-create-action no-focus-ring',
@@ -302,19 +722,21 @@
             onClick: ev => {
               ev.stopPropagation();
               if (busy) return;
+              closeDropdown(true);
               creating = true;
               errMsg = '';
               renderContent(true);
               positionBranchPopover(popEl, triggerBtn);
             }
           },
-            buildBranchForkSvg(),
+            buildBranchIconSlot(buildBranchForkSvg()),
             el('span', { className: 'aglg-branch-create-copy' },
               el('span', { className: 'aglg-branch-create-title' }, '新建并切换分支'),
               el('span', { className: 'aglg-branch-create-desc' }, '基于当前提交创建新的本地分支')
             )
           );
-          footerEl.replaceChildren(actionBtn);
+          footerNodes.push(actionBtn);
+          footerEl.replaceChildren(...footerNodes);
         } else {
           const submitNewBranch = () => {
             if (busy) return;
@@ -386,6 +808,55 @@
         footerEl.replaceChildren();
         footerEl.hidden = true;
       }
+    }
+
+    async function startSmartCommitAction() {
+      if (busy) return;
+      closeDropdown(true);
+      busy = true;
+      errMsg = '';
+      const selectedModel = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
+      setBoundedMapEntry(state.gitCommitJobs, convId, {
+        jobId: '',
+        model: selectedModel,
+        state: 'running',
+        commits: [],
+        startedAt: Date.now()
+      }, 32);
+      syncAllBranchBars();
+      renderContent(false);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+
+      try {
+        const res = await callHost('git.smartCommit', {
+          conversationId: convId,
+          model: selectedModel
+        }, 20000);
+        if (res?.ok && res.job) {
+          setBoundedMapEntry(state.gitCommitJobs, convId, res.job, 32);
+          if (res.status) {
+            setBoundedMapEntry(state.gitBranchCache, convId, res.status, 64);
+          }
+          syncAllBranchBars();
+          startGitCommitPoll(convId, res.job.jobId);
+          busy = false;
+          renderContent(false);
+          if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+          return;
+        }
+        state.gitCommitJobs.delete(convId);
+        errMsg = res?.error || '启动智能提交失败';
+      } catch (err) {
+        state.gitCommitJobs.delete(convId);
+        const rawErr = String(err?.message || '');
+        errMsg = /Unknown RPC method:\s*git\.smartCommit/i.test(rawErr)
+          ? '后台服务尚未加载新接口，请在插件管理中关闭再重新开启 Vantage 插件后重试'
+          : (rawErr || '启动智能提交失败');
+      }
+      syncAllBranchBars();
+      busy = false;
+      renderContent(false);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
     }
 
     async function runBranchAction(kind, targetName) {
