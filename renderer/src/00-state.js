@@ -320,8 +320,12 @@
     updateRpcBackoffUntil: 0,
     updateSessionStartedAt: Date.now(),
     lastUpdateErrorToastAt: 0,
+    toastHostEl: null,
     toastEl: null,
-    toastTimer: null
+    toastTimer: null,
+    toastCloseTimer: null,
+    toastSyncCleanup: null,
+    toastSeq: 0
   };
 
   const cleanupFns = [];

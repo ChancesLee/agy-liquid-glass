@@ -139,32 +139,340 @@
     return IMAGE_EXTS.has(getFileExt(uriOrPath));
   }
 
-  function showToast(message, isError = false) {
-    if (state.disposed) return;
+  function clearToastState(immediate = true) {
     if (state.toastTimer) {
       clearTimeout(state.toastTimer);
       state.toastTimer = null;
     }
-    if (state.toastEl) {
-      dismissAnimatedEl(state.toastEl, { immediate: true });
-      state.toastEl = null;
+    if (state.toastCloseTimer) {
+      clearTimeout(state.toastCloseTimer);
+      state.toastCloseTimer = null;
     }
-    const toast = el('div', {
-      className: `aglg-toast${isError ? ' is-error' : ''}`,
-      'data-aglg-root': 'toast',
-      role: 'status'
-    }, message);
-    document.body.append(toast);
-    state.toastEl = toast;
-    state.toastTimer = setTimeout(() => {
-      state.toastTimer = null;
-      dismissAnimatedEl(toast, {
-        durationMs: 150,
-        onDone: () => {
-          if (state.toastEl === toast) state.toastEl = null;
+    if (typeof state.toastSyncCleanup === 'function') {
+      try { state.toastSyncCleanup(); } catch {}
+      state.toastSyncCleanup = null;
+    }
+    const existingToast = state.toastEl;
+    const existingHost = state.toastHostEl;
+    if (existingToast && immediate) {
+      existingToast.remove();
+    } else if (existingToast) {
+      dismissAnimatedEl(existingToast, { immediate: true });
+    }
+    state.toastEl = null;
+    if (existingHost && immediate) {
+      existingHost.remove();
+      state.toastHostEl = null;
+    }
+    if (immediate) {
+      for (const node of document.querySelectorAll('[data-aglg-root="toast"]')) {
+        node.remove();
+      }
+      state.toastHostEl = null;
+    }
+  }
+
+  function isElementVisibleBox(node, minW = 1, minH = 1) {
+    if (!node || !node.isConnected) return false;
+    const cs = getComputedStyle(node);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const rect = node.getBoundingClientRect();
+    return rect.width >= minW && rect.height >= minH;
+  }
+
+  function resolveToastAnchor() {
+    // Fullscreen overlay or modal dialog covering viewport -> dock drawer cleanly at top center
+    const blockers = document.querySelectorAll(
+      '.aglg-gallery-overlay, .aglg-shell, .aglg-office-preview, [role="dialog"]:not(.aglg-popover), [role="alertdialog"], .agy-dialog'
+    );
+    for (const blocker of blockers) {
+      if (isElementVisibleBox(blocker, 80, 60)) {
+        return { mode: 'top', anchorEl: null, hostBox: null, card: null, hasQueue: false };
+      }
+    }
+
+    const cards = Array.from(document.querySelectorAll('.surface-composer-card'));
+    const visibleCards = [];
+    for (const card of cards) {
+      if (card.closest('.aglg-shell, [role="dialog"], [role="alertdialog"], .agy-dialog')) continue;
+      if (isElementVisibleBox(card, 120, 24)) visibleCards.push(card);
+    }
+    if (visibleCards.length === 0) {
+      return { mode: 'top', anchorEl: null, hostBox: null, card: null, hasQueue: false };
+    }
+
+    const activeEl = document.activeElement;
+    let card = visibleCards.find(c => activeEl && c.contains(activeEl)) || visibleCards[visibleCards.length - 1];
+    const hostBox = card.closest('[data-testid="agent-input-box"]') || null;
+
+    let anchorEl = card;
+    let hasQueue = false;
+    if (hostBox) {
+      let topQueueCard = null;
+      let minTop = Infinity;
+      for (const qCard of hostBox.querySelectorAll('[data-testid="queued-messages-card"]')) {
+        if (!isElementVisibleBox(qCard, 40, 12)) continue;
+        const qRect = qCard.getBoundingClientRect();
+        if (qRect.top < minTop) {
+          minTop = qRect.top;
+          topQueueCard = qCard;
+        }
+      }
+      if (topQueueCard) {
+        anchorEl = topQueueCard;
+        hasQueue = true;
+      }
+    }
+
+    return { mode: 'composer', anchorEl, hostBox, card, hasQueue };
+  }
+
+  function positionToastHost(hostEl, anchor) {
+    if (!hostEl || !hostEl.isConnected) return;
+    if (!anchor || anchor.mode !== 'composer' || !anchor.anchorEl?.isConnected) {
+      hostEl.dataset.aglgPlacement = 'top';
+      hostEl.dataset.aglgHasQueue = '0';
+      hostEl.style.removeProperty('left');
+      hostEl.style.removeProperty('bottom');
+      hostEl.style.removeProperty('maxWidth');
+      return;
+    }
+
+    const rect = anchor.anchorEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.top < 42 || rect.bottom > window.innerHeight + 40) {
+      hostEl.dataset.aglgPlacement = 'top';
+      hostEl.dataset.aglgHasQueue = '0';
+      hostEl.style.removeProperty('left');
+      hostEl.style.removeProperty('bottom');
+      hostEl.style.removeProperty('maxWidth');
+      return;
+    }
+
+    let leftBound = rect.left + 14;
+    let rightBound = rect.right - 14;
+
+    // Avoid colliding with the top-right attached Git branch tab when no queue merges it
+    if (anchor.hostBox && !anchor.hasQueue) {
+      const branchBar = anchor.hostBox.querySelector('[data-aglg-root="branch-bar"]');
+      const branchTrigger = branchBar && !branchBar.hidden && branchBar.dataset.aglgMerged !== '1'
+        ? branchBar.querySelector('.aglg-branch-trigger')
+        : null;
+      if (isElementVisibleBox(branchTrigger, 12, 12)) {
+        const br = branchTrigger.getBoundingClientRect();
+        if (Math.abs(br.bottom - rect.top) < 18 && br.left > rect.left + rect.width * 0.4) {
+          rightBound = Math.min(rightBound, br.left - 10);
+        }
+      }
+
+      // Avoid colliding with top-left attached controls (narrow-screen draft tray / new-chat toolbar)
+      const leftCandidates = [
+        anchor.card?.querySelector('.aglg-draft-tray[data-aglg-placement="top-left"]'),
+        anchor.hostBox.querySelector('[data-testid="input-box-bottom-toolbar"]')
+      ];
+      for (const lc of leftCandidates) {
+        if (!isElementVisibleBox(lc, 12, 12)) continue;
+        const lr = lc.getBoundingClientRect();
+        if (lr.bottom >= rect.top - 14 && lr.top <= rect.top + 8 && lr.right < rect.left + rect.width * 0.65) {
+          leftBound = Math.max(leftBound, lr.right + 10);
+        }
+      }
+    }
+
+    const idealCenter = rect.left + rect.width / 2;
+    const symHalf = Math.min(idealCenter - leftBound, rightBound - idealCenter);
+    let centerX = idealCenter;
+    let maxWidth = 460;
+    if (symHalf >= 110) {
+      maxWidth = Math.min(460, Math.floor(symHalf * 2));
+    } else if (rightBound > leftBound + 60) {
+      centerX = (leftBound + rightBound) / 2;
+      maxWidth = Math.max(120, Math.min(460, Math.floor(rightBound - leftBound)));
+    } else {
+      hostEl.dataset.aglgPlacement = 'top';
+      hostEl.dataset.aglgHasQueue = '0';
+      hostEl.style.removeProperty('left');
+      hostEl.style.removeProperty('bottom');
+      hostEl.style.removeProperty('maxWidth');
+      return;
+    }
+
+    hostEl.dataset.aglgPlacement = 'composer';
+    hostEl.dataset.aglgHasQueue = anchor.hasQueue ? '1' : '0';
+    hostEl.style.left = `${Math.round(centerX)}px`;
+    hostEl.style.bottom = `${Math.max(0, Math.round(window.innerHeight - rect.top - 1))}px`;
+    hostEl.style.maxWidth = `${maxWidth}px`;
+  }
+
+  function attachToastAnchorTracking(hostEl, initialAnchor) {
+    if (typeof state.toastSyncCleanup === 'function') {
+      try { state.toastSyncCleanup(); } catch {}
+      state.toastSyncCleanup = null;
+    }
+    let rafId = 0;
+    const resync = () => {
+      if (rafId || state.disposed || !hostEl.isConnected) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (!state.disposed && hostEl.isConnected) {
+          positionToastHost(hostEl, resolveToastAnchor());
         }
       });
-    }, 2400);
+    };
+
+    window.addEventListener('resize', resync, { passive: true });
+    document.addEventListener('scroll', resync, { capture: true, passive: true });
+
+    let ro = null;
+    if (typeof ResizeObserver === 'function' && initialAnchor?.hostBox) {
+      ro = new ResizeObserver(resync);
+      ro.observe(initialAnchor.hostBox);
+      if (initialAnchor.anchorEl && initialAnchor.anchorEl !== initialAnchor.hostBox) {
+        ro.observe(initialAnchor.anchorEl);
+      }
+    }
+
+    let mo = null;
+    if (typeof MutationObserver === 'function' && initialAnchor?.hostBox) {
+      mo = new MutationObserver(resync);
+      mo.observe(initialAnchor.hostBox, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-aglg-merged', 'hidden', 'style', 'class']
+      });
+    }
+
+    state.toastSyncCleanup = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      window.removeEventListener('resize', resync);
+      document.removeEventListener('scroll', resync, { capture: true });
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }
+
+  function showToast(message, isError = false) {
+    if (state.disposed) return;
+    const text = String(message ?? '');
+    if (!text) return;
+
+    const seq = ++state.toastSeq;
+    const durationMs = isError ? 3200 : 2400;
+
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    if (state.toastCloseTimer) {
+      clearTimeout(state.toastCloseTimer);
+      state.toastCloseTimer = null;
+    }
+
+    let hostEl = state.toastHostEl;
+    if (!hostEl || !hostEl.isConnected) {
+      for (const stale of document.querySelectorAll('[data-aglg-root="toast"]')) stale.remove();
+      hostEl = el('div', {
+        className: 'aglg-toast-host',
+        'data-aglg-root': 'toast'
+      });
+      document.body.append(hostEl);
+      state.toastHostEl = hostEl;
+    }
+
+    const renderDrawer = () => {
+      if (state.disposed || seq !== state.toastSeq || !hostEl.isConnected) return;
+
+      for (const oldToast of hostEl.querySelectorAll('.aglg-toast')) oldToast.remove();
+
+      const anchor = resolveToastAnchor();
+      positionToastHost(hostEl, anchor);
+      attachToastAnchorTracking(hostEl, anchor);
+
+      const dotEl = el('span', { className: 'aglg-toast-dot', 'aria-hidden': 'true' });
+      const textEl = el('span', { className: 'aglg-toast-text' }, text);
+      const progressEl = el('span', { className: 'aglg-toast-progress', 'aria-hidden': 'true' });
+
+      const toast = el('div', {
+        className: `aglg-toast${isError ? ' is-error' : ''}`,
+        role: isError ? 'alert' : 'status',
+        'aria-live': isError ? 'assertive' : 'polite',
+        title: text
+      }, dotEl, textEl, progressEl);
+      toast.style.setProperty('--aglg-toast-duration', `${durationMs}ms`);
+
+      hostEl.append(toast);
+      state.toastEl = toast;
+
+      let startedAt = performance.now();
+      let remainingMs = durationMs;
+      let paused = false;
+
+      const beginClosing = () => {
+        if (state.disposed || seq !== state.toastSeq || !toast.isConnected) return;
+        if (toast.dataset.aglgClosing === '1') return;
+        toast.dataset.aglgClosing = '1';
+        state.toastCloseTimer = setTimeout(() => {
+          state.toastCloseTimer = null;
+          toast.remove();
+          if (state.toastEl === toast) state.toastEl = null;
+          if (seq === state.toastSeq && hostEl.childElementCount === 0) {
+            if (typeof state.toastSyncCleanup === 'function') {
+              try { state.toastSyncCleanup(); } catch {}
+              state.toastSyncCleanup = null;
+            }
+            hostEl.remove();
+            if (state.toastHostEl === hostEl) state.toastHostEl = null;
+          }
+        }, 210);
+      };
+
+      const scheduleAutoClose = waitMs => {
+        if (state.toastTimer) clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => {
+          state.toastTimer = null;
+          beginClosing();
+        }, waitMs);
+      };
+
+      toast.addEventListener('mouseenter', () => {
+        if (seq !== state.toastSeq || toast.dataset.aglgClosing === '1') return;
+        paused = true;
+        if (state.toastTimer) {
+          clearTimeout(state.toastTimer);
+          state.toastTimer = null;
+        }
+        remainingMs = Math.max(250, durationMs - (performance.now() - startedAt));
+        toast.dataset.aglgPaused = '1';
+      });
+
+      toast.addEventListener('mouseleave', () => {
+        if (!paused || seq !== state.toastSeq || toast.dataset.aglgClosing === '1') return;
+        paused = false;
+        delete toast.dataset.aglgPaused;
+        startedAt = performance.now() - (durationMs - remainingMs);
+        scheduleAutoClose(remainingMs);
+      });
+
+      scheduleAutoClose(durationMs);
+    };
+
+    const prevToast = state.toastEl;
+    if (prevToast && prevToast.isConnected && prevToast.dataset.aglgClosing !== '1') {
+      prevToast.dataset.aglgClosing = '1';
+      state.toastCloseTimer = setTimeout(() => {
+        state.toastCloseTimer = null;
+        prevToast.remove();
+        if (state.toastEl === prevToast) state.toastEl = null;
+        renderDrawer();
+      }, 150);
+    } else {
+      prevToast?.remove();
+      state.toastEl = null;
+      renderDrawer();
+    }
   }
 
   async function writeClipboardText(text) {

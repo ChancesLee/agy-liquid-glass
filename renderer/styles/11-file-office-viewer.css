@@ -568,41 +568,318 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallba
   box-shadow: 0 0 0 1px rgb(255 255 255 / 55%);
 }
 
-.aglg-toast {
+/* Composer Top-Edge Drawer Notifications (Scheme B) */
+.aglg-toast-host {
   position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translate3d(-50%, 0, 0);
-  z-index: 2147483646;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: var(--studio-glass-light) var(--studio-popover-bg);
-  backdrop-filter: blur(calc(22px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
-  -webkit-backdrop-filter: blur(calc(22px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness));
-  box-shadow: 0 0 0 0.5px rgb(20 18 16 / 26%), 0 12px 28px rgb(18 16 14 / 24%), var(--studio-glass-hairline);
-  color: var(--studio-ink);
-  font-size: 13px;
-  font-weight: 500;
+  z-index: 6990;
+  transform: translateX(-50%);
+  overflow: hidden;
+  padding: 10px 12px 0;
   pointer-events: none;
-  animation: aglg-toast-in 180ms var(--motion-spring) both;
+  box-sizing: border-box;
+  transition:
+    bottom 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aglg-toast-host[data-aglg-placement="top"] {
+  top: 0;
+  left: 50%;
+  bottom: auto;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 0 12px 10px;
+  z-index: 2147483646;
+  transition: none;
+}
+
+.aglg-toast {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  max-width: 100%;
+  padding: 0 13px;
+  border-radius: 14px 14px 0 0;
+  background: rgb(252 251 248 / 96%);
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 16%),
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    0 4px 14px rgb(20 18 16 / 10%);
+  color: #1D1C1A;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: aglg-toast-drawer-in 240ms cubic-bezier(0.22, 1.06, 0.36, 1) both;
 }
 
 .aglg-toast[data-aglg-closing="1"] {
-  animation: aglg-toast-out 140ms var(--motion-ease-exit) forwards;
+  pointer-events: none;
+  animation: aglg-toast-drawer-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.aglg-toast-host[data-aglg-placement="top"] .aglg-toast {
+  border-radius: 0 0 14px 14px;
+  animation-name: aglg-toast-drawer-top-in;
+}
+
+.aglg-toast-host[data-aglg-placement="top"] .aglg-toast[data-aglg-closing="1"] {
+  animation-name: aglg-toast-drawer-top-out;
+}
+
+.aglg-toast-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #059669;
+}
+
+.aglg-toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aglg-toast-progress {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 1.5px;
+  border-radius: 999px;
+  background: rgb(29 28 26 / 32%);
+  transform-origin: left center;
+  pointer-events: none;
+  animation: aglg-toast-progress var(--aglg-toast-duration, 2400ms) linear forwards;
+}
+
+.aglg-toast[data-aglg-paused="1"] .aglg-toast-progress {
+  animation-play-state: paused;
 }
 
 .aglg-toast.is-error {
-  color: var(--studio-danger-ink);
+  color: #B91C1C;
 }
 
-html[data-aglg-color-mode="white"] .aglg-toast {
-  backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
-  -webkit-backdrop-filter: blur(calc(17px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
-  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+.aglg-toast.is-error .aglg-toast-dot {
+  background: #DC2626;
 }
 
-html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-toast {
-  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(122%) brightness(1.05);
-  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(122%) brightness(1.05);
+.aglg-toast.is-error .aglg-toast-progress {
+  background: rgb(220 38 38 / 76%);
+}
+
+/* 1. Non-glass Dark */
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-toast,
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-toast {
+  background: rgb(32 31 29 / 94%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 252 245 / 14%),
+    inset 0 1px 0 rgb(255 252 245 / 12%),
+    0 8px 22px rgb(0 0 0 / 32%);
+  color: #F2EFE9;
+}
+
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-toast-dot,
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-toast-dot {
+  background: #34D399;
+}
+
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-toast-progress,
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-toast-progress {
+  background: rgb(255 252 245 / 42%);
+}
+
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-toast.is-error,
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-toast.is-error {
+  color: #FCA5A5;
+}
+
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-toast.is-error .aglg-toast-dot,
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-toast.is-error .aglg-toast-dot {
+  background: #F87171;
+}
+
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-toast.is-error .aglg-toast-progress,
+html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-toast.is-error .aglg-toast-progress {
+  background: rgb(248 113 113 / 82%);
+}
+
+/* 2. Liquid Glass Warm / Light */
+html[data-aglg-glass="on"] .aglg-toast {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 12%), rgb(255 255 255 / 2%) 48%, transparent 100%),
+    rgb(102 96 88 / 58%);
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(180%) brightness(var(--studio-glass-brightness, 1.02));
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(180%) brightness(var(--studio-glass-brightness, 1.02));
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 38%),
+    inset 0.5px 0 0 rgb(255 255 255 / 22%),
+    inset -0.5px 0 0 rgb(255 255 255 / 22%),
+    0 8px 22px rgb(24 21 18 / 16%);
+  color: var(--studio-ink);
+}
+
+html[data-aglg-glass="on"] .aglg-toast-host[data-aglg-placement="top"] .aglg-toast {
+  box-shadow:
+    0 0 0 0.5px rgb(20 18 16 / 24%),
+    inset 0 -1px 0 rgb(255 255 255 / 34%),
+    inset 0.5px 0 0 rgb(255 255 255 / 22%),
+    inset -0.5px 0 0 rgb(255 255 255 / 22%),
+    0 10px 26px rgb(24 21 18 / 18%);
+}
+
+html[data-aglg-glass="on"] .aglg-toast-dot {
+  background: #6EE7B7;
+}
+
+html[data-aglg-glass="on"] .aglg-toast-progress {
+  background: rgb(255 255 255 / 54%);
+}
+
+html[data-aglg-glass="on"] .aglg-toast.is-error {
+  color: #FECACA;
+}
+
+html[data-aglg-glass="on"] .aglg-toast.is-error .aglg-toast-dot {
+  background: #F87171;
+}
+
+html[data-aglg-glass="on"] .aglg-toast.is-error .aglg-toast-progress {
+  background: rgb(248 113 113 / 85%);
+}
+
+/* 3. Liquid Glass Dark */
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-toast,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-toast {
+  background:
+    linear-gradient(180deg, rgb(255 248 237 / 5%), transparent 46%),
+    rgb(26 25 23 / 74%);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 46%),
+    inset 0 1px 0 rgb(255 252 245 / 20%),
+    inset 0.5px 0 0 rgb(255 252 245 / 12%),
+    inset -0.5px 0 0 rgb(255 252 245 / 12%),
+    0 10px 26px rgb(0 0 0 / 32%);
+  color: var(--studio-ink);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-toast-host[data-aglg-placement="top"] .aglg-toast,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-toast-host[data-aglg-placement="top"] .aglg-toast {
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 46%),
+    inset 0 -1px 0 rgb(255 252 245 / 18%),
+    inset 0.5px 0 0 rgb(255 252 245 / 12%),
+    inset -0.5px 0 0 rgb(255 252 245 / 12%),
+    0 12px 28px rgb(0 0 0 / 36%);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-toast-dot,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-toast-dot {
+  background: #34D399;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-toast-progress,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-toast-progress {
+  background: rgb(255 252 245 / 44%);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-toast.is-error,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-toast.is-error {
+  color: #FCA5A5;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-toast.is-error .aglg-toast-dot,
+html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-toast.is-error .aglg-toast-dot {
+  background: #EF4444;
+}
+
+/* 4. Liquid Glass White (Frosted) */
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast {
+  background: linear-gradient(180deg, rgb(255 255 255 / 72%), rgb(248 250 252 / 86%));
+  backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01));
+  -webkit-backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01));
+  box-shadow:
+    0 0 0 0.5px rgb(92 118 156 / 20%),
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    inset 0.5px 0 0 rgb(255 255 255 / 68%),
+    inset -0.5px 0 0 rgb(255 255 255 / 68%),
+    0 8px 22px rgb(30 52 86 / 10%);
+  color: var(--studio-ink);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast-host[data-aglg-placement="top"] .aglg-toast {
+  box-shadow:
+    0 0 0 0.5px rgb(92 118 156 / 20%),
+    inset 0 -1px 0 rgb(255 255 255 / 92%),
+    inset 0.5px 0 0 rgb(255 255 255 / 68%),
+    inset -0.5px 0 0 rgb(255 255 255 / 68%),
+    0 10px 24px rgb(30 52 86 / 12%);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast-dot {
+  background: #10B981;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast-progress {
+  background: rgb(15 23 42 / 34%);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast.is-error {
+  color: #DC2626;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast.is-error .aglg-toast-dot {
+  background: #DC2626;
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-toast.is-error .aglg-toast-progress {
+  background: rgb(220 38 38 / 76%);
+}
+
+/* 5. Liquid Glass White (Refract) */
+html[data-aglg-glass="on"][data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-toast {
+  background: linear-gradient(180deg, rgb(255 255 255 / 76%), rgb(255 255 255 / 56%));
+  backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-composer) saturate(122%) brightness(1.04);
+  -webkit-backdrop-filter: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-composer) saturate(122%) brightness(1.04);
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 10%),
+    inset 0 1px 0 #FFFFFF,
+    inset 0.5px 0 0 rgb(255 255 255 / 80%),
+    inset -0.5px 0 0 rgb(255 255 255 / 80%),
+    0 10px 26px -6px rgb(15 23 42 / 10%);
+}
+
+html[data-aglg-glass="on"][data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-toast-host[data-aglg-placement="top"] .aglg-toast {
+  box-shadow:
+    0 0 0 0.5px rgb(15 23 42 / 10%),
+    inset 0 -1px 0 #FFFFFF,
+    inset 0.5px 0 0 rgb(255 255 255 / 80%),
+    inset -0.5px 0 0 rgb(255 255 255 / 80%),
+    0 12px 26px -6px rgb(15 23 42 / 12%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aglg-toast-host {
+    transition: none;
+  }
+  .aglg-toast,
+  .aglg-toast-host[data-aglg-placement="top"] .aglg-toast {
+    animation-duration: 120ms;
+    animation-name: fade-in;
+  }
+  .aglg-toast[data-aglg-closing="1"],
+  .aglg-toast-host[data-aglg-placement="top"] .aglg-toast[data-aglg-closing="1"] {
+    animation-duration: 120ms;
+    animation-name: fade-out;
+  }
 }
 

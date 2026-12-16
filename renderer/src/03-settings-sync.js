@@ -202,12 +202,21 @@
     if (typeof closeFileMenu === 'function') closeFileMenu(true);
     if (typeof closeFallbackDrawer === 'function') closeFallbackDrawer(true);
     if (typeof closeDashboard === 'function') closeDashboard(true);
-    if (state.toastTimer) {
-      clearTimeout(state.toastTimer);
-      state.toastTimer = null;
+    if (typeof clearToastState === 'function') clearToastState(true);
+    else {
+      if (state.toastTimer) {
+        clearTimeout(state.toastTimer);
+        state.toastTimer = null;
+      }
+      if (state.toastCloseTimer) {
+        clearTimeout(state.toastCloseTimer);
+        state.toastCloseTimer = null;
+      }
+      state.toastEl?.remove();
+      state.toastEl = null;
+      state.toastHostEl?.remove();
+      state.toastHostEl = null;
     }
-    state.toastEl?.remove();
-    state.toastEl = null;
 
     for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
     if (typeof removeBranchBars === 'function') removeBranchBars();

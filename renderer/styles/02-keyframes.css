@@ -127,25 +127,56 @@
   }
 }
 
-@keyframes aglg-toast-in {
+@keyframes aglg-toast-drawer-in {
   from {
-    opacity: 0;
-    transform: translate3d(-50%, 8px, 0) scale(0.95);
+    opacity: 0.2;
+    transform: translate3d(0, 108%, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(-50%, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
-@keyframes aglg-toast-out {
+@keyframes aglg-toast-drawer-out {
   from {
     opacity: 1;
-    transform: translate3d(-50%, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(-50%, 6px, 0) scale(0.96);
+    transform: translate3d(0, 108%, 0);
+  }
+}
+
+@keyframes aglg-toast-drawer-top-in {
+  from {
+    opacity: 0.2;
+    transform: translate3d(0, -108%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes aglg-toast-drawer-top-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -108%, 0);
+  }
+}
+
+@keyframes aglg-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
   }
 }
 
