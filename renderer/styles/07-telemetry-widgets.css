@@ -2283,6 +2283,15 @@ html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]):not(.dark) b
   color: var(--studio-danger-ink, var(--studio-ink, var(--foreground)));
 }
 
+/* Suppress native slash command menu briefly if fallback /compact typing is used */
+html[data-aglg-suppress-slash-menu="1"] :is(
+  [role="listbox"]:has([id^="typeahead-item-"]),
+  [data-radix-popper-content-wrapper]:has([id^="typeahead-item-"])
+) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 
 
 

@@ -645,6 +645,67 @@
     return false;
   }
 
+  function readCompactSlashInfo(card) {
+    const fallback = { name: 'compact', type: 1, icon: 'collapse_all' };
+    if (!card || typeof getReactFiber !== 'function') return fallback;
+    let f = getReactFiber(card);
+    for (let i = 0; i < 16 && f; i++, f = f.return) {
+      const items = f.memoizedProps?.slashCommandItems;
+      if (Array.isArray(items)) {
+        const hit = items.find(x => x?.info?.name === 'compact' || x?.title === 'compact');
+        if (hit?.info) {
+          return {
+            name: hit.info.name || 'compact',
+            type: hit.info.type ?? 1,
+            icon: hit.info.icon || 'collapse_all'
+          };
+        }
+        break;
+      }
+    }
+    return fallback;
+  }
+
+  function insertCompactSlashPillDirectly(card, inputEl) {
+    const ed = inputEl?.__lexicalEditor;
+    if (!ed || typeof ed.update !== 'function') return false;
+    const ParagraphCls = ed._nodes?.get?.('paragraph')?.klass;
+    const MentionCls = ed._nodes?.get?.('beautifulMention')?.klass;
+    const ContextMentionCls = ed._nodes?.get?.('contextScopeItemMention')?.klass;
+    if (!ParagraphCls || (!MentionCls && !ContextMentionCls)) return false;
+
+    const protoJson = JSON.stringify({
+      slashCommand: {
+        info: readCompactSlashInfo(card),
+        argumentValues: {}
+      }
+    });
+    const mentionData = { mentionText: 'compact', data: protoJson };
+
+    let injected = false;
+    try {
+      ed.update(() => {
+        const root = ed.getEditorState()?._nodeMap?.get?.('root')?.getWritable?.();
+        if (!root) return;
+        root.clear();
+        const p = new ParagraphCls();
+        const mentionNode = ContextMentionCls
+          ? new ContextMentionCls(mentionData)
+          : (typeof MentionCls?.importJSON === 'function'
+            ? MentionCls.importJSON({ type: 'beautifulMention', version: 1, trigger: '/', value: 'compact', data: mentionData })
+            : new MentionCls('/', 'compact', mentionData));
+        if (typeof p.append === 'function' && mentionNode) {
+          p.append(mentionNode);
+          root.append(p);
+          injected = true;
+        }
+      }, { discrete: true });
+    } catch {
+      injected = false;
+    }
+    return injected && hasCompactSlashPill(inputEl);
+  }
+
   function findCompactSlashOption() {
     const opts = document.querySelectorAll('[id^="typeahead-item-"], [role="listbox"] [role="option"]');
     for (const opt of opts) {
@@ -758,23 +819,31 @@
       }
 
       if (!hasCompactSlashPill(input)) {
-        if (!clearEditableInput(input)) {
-          showToast('无法清空当前输入框', true);
-          return;
+        const injected = insertCompactSlashPillDirectly(card, input);
+        if (!injected) {
+          if (!clearEditableInput(input)) {
+            showToast('无法清空当前输入框', true);
+            return;
+          }
+          await waitNextFrame();
+          if (state.disposed) return;
+          document.documentElement.dataset.aglgSuppressSlashMenu = '1';
+          try {
+            if (!insertTextInEditable(input, '/compact')) {
+              showToast('无法写入 /compact 指令', true);
+              return;
+            }
+            const optEl = await waitUntilCondition(() => hasCompactSlashPill(input) || findCompactSlashOption(), 900, 40);
+            if (state.disposed) return;
+            if (optEl && optEl !== true) {
+              selectCompactSlashOption(optEl, input);
+            }
+            await waitUntilCondition(() => hasCompactSlashPill(input), 600, 40);
+            if (state.disposed) return;
+          } finally {
+            delete document.documentElement.dataset.aglgSuppressSlashMenu;
+          }
         }
-        await waitNextFrame();
-        if (state.disposed) return;
-        if (!insertTextInEditable(input, '/compact')) {
-          showToast('无法写入 /compact 指令', true);
-          return;
-        }
-        const optEl = await waitUntilCondition(() => hasCompactSlashPill(input) || findCompactSlashOption(), 900, 40);
-        if (state.disposed) return;
-        if (optEl && optEl !== true) {
-          selectCompactSlashOption(optEl, input);
-        }
-        await waitUntilCondition(() => hasCompactSlashPill(input), 600, 40);
-        if (state.disposed) return;
       }
 
       if (!hasCompactSlashPill(input)) {
@@ -786,17 +855,30 @@
       await waitNextFrame();
       if (state.disposed) return;
 
-      const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-      if (sendBtn) {
-        sendBtn.click();
-      } else {
-        dispatchEnterOnInput(input);
-        await new Promise(resolve => setTimeout(resolve, 90));
-        if (state.disposed) return;
-        if (hasCompactSlashPill(input) || readEditableText(input).trim()) {
-          const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-          if (btnRetry) btnRetry.click();
+      const submitInfo = typeof resolveComposerSubmitHandle === 'function'
+        ? resolveComposerSubmitHandle(card)
+        : null;
+      if (submitInfo && !submitInfo.sendBlock && typeof submitInfo.submit === 'function') {
+        try {
+          submitInfo.submit(submitInfo.editor, undefined);
+        } catch {
+          const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+          if (sendBtn) sendBtn.click();
           else dispatchEnterOnInput(input);
+        }
+      } else {
+        const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+        if (sendBtn) {
+          sendBtn.click();
+        } else {
+          dispatchEnterOnInput(input);
+          await new Promise(resolve => setTimeout(resolve, 90));
+          if (state.disposed) return;
+          if (hasCompactSlashPill(input) || readEditableText(input).trim()) {
+            const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+            if (btnRetry) btnRetry.click();
+            else dispatchEnterOnInput(input);
+          }
         }
       }
     }
