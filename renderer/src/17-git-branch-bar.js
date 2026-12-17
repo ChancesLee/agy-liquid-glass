@@ -97,54 +97,132 @@
 
   const gitCommitPollTimers = new Map();
 
-  function stopGitCommitPoll(convId) {
-    const timer = gitCommitPollTimers.get(convId);
-    if (timer) {
-      clearInterval(timer);
-      gitCommitPollTimers.delete(convId);
+  function resolveGitCommitJobKey(convId, statusOrJob = null) {
+    const root = String(statusOrJob?.repoRoot || state.gitBranchCache.get(convId)?.repoRoot || '').trim();
+    return root || String(convId || '').trim();
+  }
+
+  function getGitCommitJob(convId, status = null) {
+    const root = String(status?.repoRoot || state.gitBranchCache.get(convId)?.repoRoot || '').trim();
+    if (root && state.gitCommitJobs.has(root)) {
+      return state.gitCommitJobs.get(root) || null;
+    }
+    return state.gitCommitJobs.get(convId) || null;
+  }
+
+  function setGitCommitJob(convId, job, status = null) {
+    const root = String(job?.repoRoot || status?.repoRoot || state.gitBranchCache.get(convId)?.repoRoot || '').trim();
+    const key = root || String(convId || '').trim();
+    if (!key) return '';
+    if (root && convId && convId !== root) {
+      state.gitCommitJobs.delete(convId);
+    }
+    setBoundedMapEntry(state.gitCommitJobs, key, job, 32);
+    return key;
+  }
+
+  function deleteGitCommitJob(convId, status = null) {
+    const root = String(status?.repoRoot || state.gitBranchCache.get(convId)?.repoRoot || '').trim();
+    if (root) state.gitCommitJobs.delete(root);
+    if (convId) state.gitCommitJobs.delete(convId);
+  }
+
+  function cacheGitBranchStatus(cid, res) {
+    if (!cid || !res || typeof res !== 'object') return;
+    const now = Date.now();
+    const existingCid = state.gitBranchCache.get(cid);
+    const preserveOwnBranches = Boolean(res.partial)
+      && Array.isArray(existingCid?.branches)
+      && existingCid.branches.length > 0
+      && (!Array.isArray(res.branches) || res.branches.length === 0);
+    const nextEntry = preserveOwnBranches
+      ? { ...res, branches: existingCid.branches, _fetchedAt: now }
+      : { ...res, _fetchedAt: now };
+    setBoundedMapEntry(state.gitBranchCache, cid, nextEntry, 64);
+
+    const repoRoot = String(res.repoRoot || '').trim();
+    if (res.isGitRepo && repoRoot) {
+      for (const [otherCid, otherStatus] of state.gitBranchCache.entries()) {
+        if (otherCid === cid || !otherStatus || otherStatus.repoRoot !== repoRoot) continue;
+        const preserveOtherBranches = Boolean(res.partial)
+          && Array.isArray(otherStatus.branches)
+          && otherStatus.branches.length > 0
+          && (!Array.isArray(res.branches) || res.branches.length === 0);
+        state.gitBranchCache.set(otherCid, preserveOtherBranches
+          ? { ...res, branches: otherStatus.branches, _fetchedAt: now }
+          : { ...res, _fetchedAt: now });
+      }
+    }
+  }
+
+  function stopGitCommitPoll(pollKey) {
+    const rec = gitCommitPollTimers.get(pollKey);
+    if (rec) {
+      clearInterval(rec.timer);
+      gitCommitPollTimers.delete(pollKey);
     }
   }
 
   function stopAllGitCommitPolls() {
-    for (const cid of Array.from(gitCommitPollTimers.keys())) {
-      stopGitCommitPoll(cid);
+    for (const key of Array.from(gitCommitPollTimers.keys())) {
+      stopGitCommitPoll(key);
     }
   }
 
-  function startGitCommitPoll(convId, jobId) {
-    if (!convId || !jobId) return;
-    stopGitCommitPoll(convId);
+  function startGitCommitPoll(convId, jobId, repoRoot = '') {
+    let pollKey = resolveGitCommitJobKey(convId, { repoRoot });
+    if (!pollKey || !jobId) return;
+    if (gitCommitPollTimers.get(pollKey)?.jobId === jobId) return;
+    for (const [existingKey, rec] of gitCommitPollTimers.entries()) {
+      if (rec?.jobId === jobId || existingKey === pollKey) {
+        stopGitCommitPoll(existingKey);
+      }
+    }
+    const rec = { timer: null, jobId, convId };
     const poll = async () => {
       if (state.disposed) {
-        stopGitCommitPoll(convId);
+        stopGitCommitPoll(pollKey);
         return;
       }
       try {
         const res = await callHost('git.smartCommitStatus', { conversationId: convId, jobId }, 8000);
+        if (state.disposed || gitCommitPollTimers.get(pollKey) !== rec) return;
         if (res?.status) {
-          setBoundedMapEntry(state.gitBranchCache, convId, res.status, 64);
-          syncAllBranchBars();
+          cacheGitBranchStatus(convId, res.status);
         }
+        const jobRepoRoot = String(res?.job?.repoRoot || res?.status?.repoRoot || repoRoot || '').trim();
         if (res?.job) {
-          setBoundedMapEntry(state.gitCommitJobs, convId, res.job, 32);
+          const nextKey = setGitCommitJob(convId, res.job, res.status);
+          if (nextKey && nextKey !== pollKey && gitCommitPollTimers.get(pollKey) === rec) {
+            gitCommitPollTimers.delete(pollKey);
+            gitCommitPollTimers.set(nextKey, rec);
+            pollKey = nextKey;
+          }
           if (res.job.state === 'done') {
-            stopGitCommitPoll(convId);
+            stopGitCommitPoll(pollKey);
             const cnt = res.job.commits?.length || 0;
             showToast(res.job.pushed ? `已按功能提交 ${cnt} 笔并推送到远端` : `已按功能提交 ${cnt} 笔`);
           } else if (res.job.state === 'error') {
-            stopGitCommitPoll(convId);
+            stopGitCommitPoll(pollKey);
             showToast(res.job.error || '后台提交未完成', true);
           }
         }
-        if (state.activePopover?.kind === 'branch' && state.activePopover.convId === convId && state.activePopover.el?.isConnected) {
-          state.activePopover.el.__aglgRefreshBranchPopover?.();
+        if (res?.status || res?.job) {
+          syncAllBranchBars();
+        }
+        if (state.activePopover?.kind === 'branch' && state.activePopover.el?.isConnected) {
+          const popConvId = state.activePopover.convId;
+          const popRepoRoot = String(state.gitBranchCache.get(popConvId)?.repoRoot || '').trim();
+          if (popConvId === convId || (jobRepoRoot && popRepoRoot === jobRepoRoot)) {
+            state.activePopover.el.__aglgRefreshBranchPopover?.();
+          }
         }
       } catch {}
     };
-    const timer = setInterval(() => {
+    rec.timer = setInterval(() => {
       void poll();
     }, 1500);
-    gitCommitPollTimers.set(convId, timer);
+    gitCommitPollTimers.set(pollKey, rec);
   }
 
   function openBranchModelMenu(triggerBtn, onSelect) {
@@ -415,7 +493,7 @@
       labelEl.textContent = labelText;
     }
     const dirty = Number(status.dirtyCount) > 0;
-    const activeJob = state.gitCommitJobs.get(convId);
+    const activeJob = getGitCommitJob(convId, status);
     const isCommitting = activeJob?.state === 'running';
     if (dotEl) dotEl.hidden = !dirty || isCommitting;
     if (committingEl) committingEl.hidden = !isCommitting;
@@ -678,9 +756,9 @@
         footerEl.hidden = false;
         if (!creating) {
           const footerNodes = [];
-          let job = state.gitCommitJobs.get(convId) || null;
+          let job = getGitCommitJob(convId, status);
           if (job?.state === 'done' && dirty > 0) {
-            state.gitCommitJobs.delete(convId);
+            deleteGitCommitJob(convId, status);
             job = null;
           }
           if (job?.state === 'error' && !errMsg) {
@@ -880,14 +958,16 @@
       errMsg = '';
       errCode = '';
       const selectedModel = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
-      setBoundedMapEntry(state.gitCommitJobs, convId, {
+      const curStatus = state.gitBranchCache.get(convId);
+      setGitCommitJob(convId, {
         jobId: '',
+        repoRoot: curStatus?.repoRoot || '',
         model: selectedModel,
         phase: 'analyzing',
         state: 'running',
         commits: [],
         startedAt: Date.now()
-      }, 32);
+      }, curStatus);
       syncAllBranchBars();
       renderContent(false);
       if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
@@ -898,22 +978,22 @@
           model: selectedModel
         }, 20000);
         if (res?.ok && res.job) {
-          setBoundedMapEntry(state.gitCommitJobs, convId, res.job, 32);
           if (res.status) {
-            setBoundedMapEntry(state.gitBranchCache, convId, res.status, 64);
+            cacheGitBranchStatus(convId, res.status);
           }
+          setGitCommitJob(convId, res.job, res.status);
           syncAllBranchBars();
-          startGitCommitPoll(convId, res.job.jobId);
+          startGitCommitPoll(convId, res.job.jobId, res.job.repoRoot || res.status?.repoRoot || curStatus?.repoRoot || '');
           busy = false;
           renderContent(false);
           if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
           return;
         }
-        state.gitCommitJobs.delete(convId);
+        deleteGitCommitJob(convId, curStatus);
         errCode = res?.code || '';
         errMsg = res?.error || '启动智能提交失败';
       } catch (err) {
-        state.gitCommitJobs.delete(convId);
+        deleteGitCommitJob(convId, curStatus);
         errCode = '';
         const rawErr = String(err?.message || '');
         errMsg = /Unknown RPC method:\s*git\.smartCommit/i.test(rawErr)
@@ -935,7 +1015,7 @@
         const method = kind === 'create' ? 'git.createBranch' : 'git.checkout';
         const res = await callHost(method, { conversationId: convId, branch: targetName }, 10000);
         if (res?.ok && res.status) {
-          setBoundedMapEntry(state.gitBranchCache, convId, res.status, 64);
+          cacheGitBranchStatus(convId, res.status);
           syncAllBranchBars();
           closePopover(true);
           showToast(
@@ -984,14 +1064,24 @@
 
   function applyGitStatusSnapshot(cid, res) {
     if (state.disposed || !res || typeof res !== 'object') return;
-    setBoundedMapEntry(state.gitBranchCache, cid, { ...res, _fetchedAt: Date.now() }, 64);
+    cacheGitBranchStatus(cid, res);
+    const repoRoot = String(res.repoRoot || '').trim();
+    if (res.isGitRepo && res.activeCommitJob?.state === 'running' && res.activeCommitJob.jobId) {
+      setGitCommitJob(cid, res.activeCommitJob, res);
+      startGitCommitPoll(cid, res.activeCommitJob.jobId, res.activeCommitJob.repoRoot || repoRoot);
+    } else if (res.isGitRepo && Number(res.dirtyCount) > 0) {
+      const existing = getGitCommitJob(cid, res);
+      if (existing?.state === 'done' && (Date.now() - (existing.finishedAt || 0) > 2000)) {
+        deleteGitCommitJob(cid, res);
+      }
+    }
     syncAllBranchBars();
-    if (
-      state.activePopover?.kind === 'branch'
-      && state.activePopover.convId === cid
-      && state.activePopover.el?.isConnected
-    ) {
-      state.activePopover.el.__aglgRefreshBranchPopover?.();
+    if (state.activePopover?.kind === 'branch' && state.activePopover.el?.isConnected) {
+      const popConvId = state.activePopover.convId;
+      const popRepoRoot = String(state.gitBranchCache.get(popConvId)?.repoRoot || '').trim();
+      if (popConvId === cid || (repoRoot && popRepoRoot === repoRoot)) {
+        state.activePopover.el.__aglgRefreshBranchPopover?.();
+      }
     }
   }
 
