@@ -963,6 +963,17 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .md-code-sur
   background: var(--muted) !important;
 }
 
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is([data-testid="agent-response"], [data-side-panel-body="true"] [data-markdown-root]) :is(div, figure, section):has(> table):not([data-aglg-root]):not([data-aglg-root] *):not([data-step-rows]):not([data-step-rows] *):not(.md-code-surface):not(.md-code-surface *):not(pre):not(pre *) {
+  border-radius: 8px !important;
+  background: var(--sidebar) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is([data-testid="agent-response"], [data-side-panel-body="true"] [data-markdown-root]) table:not([data-aglg-root] *):not([data-step-rows] *):not(.md-code-surface *):not(pre *) thead th {
+  background: var(--muted) !important;
+}
+
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="agent-response"] :not(pre) > code {
   border-radius: 5px !important;
   background: var(--muted) !important;
