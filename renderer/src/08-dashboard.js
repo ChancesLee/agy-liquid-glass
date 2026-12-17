@@ -18,6 +18,33 @@
     );
   }
 
+  function getModelFamily(name) {
+    const s = String(name || '');
+    if (/claude/i.test(s)) return 'claude';
+    if (/gpt|\bo[134]\b|openai/i.test(s)) return 'gpt';
+    return 'gemini';
+  }
+
+  function buildSearchSvg() {
+    return svgEl(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: '13',
+        height: '13',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.7',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        className: 'aglg-req-search-icon',
+        'aria-hidden': 'true'
+      },
+      svgEl('circle', { cx: '7', cy: '7', r: '4.5' }),
+      svgEl('path', { d: 'm10.5 10.5 3 3' })
+    );
+  }
+
   function buildDataContextBar(data, summaryNode) {
     const rw = data?.rangeWindow;
     let rangeTitle = '切换统计周期';
@@ -1332,25 +1359,55 @@
       modelOpts.unshift(state.reqModelFilter);
     }
 
-    const headTitleEl = el('h3', { className: 'aglg-card-title' }, '请求事件');
     const chipsRowEl = el('div', { className: 'aglg-chips-row' });
     const bodyWrapEl = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
-    const reqErrCount = allReqs.filter(r => r.error || r.retries > 0).length;
-    const reqOkCount = allReqs.length - reqErrCount;
+    const isIssueReq = r => Boolean(r.error || r.retries > 0 || r.cacheAnomaly || r.isCompaction);
+    const reqIssueCount = allReqs.filter(isIssueReq).length;
+    const reqOkCount = allReqs.length - reqIssueCount;
     const totalReqCount = Number(data.requestsTotal) || allReqs.length;
     const isTruncated = Boolean(data.requestsTruncated) || totalReqCount > allReqs.length;
-    const summaryPrefix = isTruncated
-      ? `共 ${totalReqCount} 条请求（列表载入最新 ${allReqs.length} 条）`
-      : `共 ${allReqs.length} 条请求`;
-    const contextSummaryEl = el('span', null, `${summaryPrefix} · 正常 ${reqOkCount} · 异常 ${reqErrCount}`);
+
+    const quickBtns = [
+      { id: 'all', label: `全部 ${allReqs.length}`, dotTone: '' },
+      { id: 'ok', label: `正常 ${reqOkCount}`, dotTone: 'ok' },
+      { id: 'issues', label: `异常 / 压缩 ${reqIssueCount}`, dotTone: 'warn' }
+    ].map(opt => el('button', {
+      type: 'button',
+      className: 'aglg-req-quick-pill',
+      'data-req-quick': opt.id,
+      'aria-pressed': state.reqStatusFilter === opt.id ? 'true' : 'false',
+      onClick: () => {
+        state.reqStatusFilter = opt.id;
+        state.reqLimit = 80;
+        statusSelect.__aglgSetValue?.(opt.id);
+        refreshListOnly();
+      }
+    },
+      opt.dotTone ? el('span', { className: 'aglg-req-quick-dot', 'data-tone': opt.dotTone, 'aria-hidden': 'true' }) : null,
+      el('span', null, opt.label)
+    ));
+
+    const headerSummaryEl = el('div', { className: 'aglg-section-bar-left' },
+      el('h3', { className: 'aglg-settings-eyebrow' }, '请求事件'),
+      el('div', { className: 'aglg-req-quick-group', role: 'group', 'aria-label': '快速状态筛选' }, ...quickBtns),
+      isTruncated ? el('span', { className: 'aglg-section-bar-meta' }, `已载入最新 ${allReqs.length} / ${totalReqCount} 条`) : null
+    );
+
+    const syncQuickPills = () => {
+      for (const btn of quickBtns) {
+        btn.setAttribute('aria-pressed', state.reqStatusFilter === btn.dataset.reqQuick ? 'true' : 'false');
+      }
+    };
 
     const refreshListOnly = () => {
+      syncQuickPills();
       const q = state.searchFilter.trim().toLowerCase();
       const filtered = allReqs.filter(r => {
         if (state.reqModelFilter !== 'all' && r.modelName !== state.reqModelFilter) return false;
         if (state.reqScopeFilter === 'current' && activeConvId && r.conversationId !== activeConvId) return false;
         if (state.reqDayFilter && r.dayKey !== state.reqDayFilter) return false;
-        if (state.reqStatusFilter === 'ok' && (r.error || r.retries > 0)) return false;
+        if (state.reqStatusFilter === 'ok' && isIssueReq(r)) return false;
+        if (state.reqStatusFilter === 'issues' && !isIssueReq(r)) return false;
         if (state.reqStatusFilter === 'error' && !r.error && !(r.retries > 0)) return false;
         if (state.reqStatusFilter === 'cache-anomaly' && !r.cacheAnomaly) return false;
         if (state.reqStatusFilter === 'compaction' && !r.isCompaction) return false;
@@ -1362,10 +1419,6 @@
         }
         return true;
       });
-
-      headTitleEl.textContent = isTruncated
-        ? `请求事件（${filtered.length} / 最新 ${allReqs.length} 条）`
-        : `请求事件（${filtered.length} 条）`;
 
       const chips = [];
       const addChip = (label, onClear) => {
@@ -1386,7 +1439,7 @@
         addChip('范围: 当前会话', () => { state.reqScopeFilter = 'all'; renderDashboardViewportOnly(); });
       }
       if (state.reqStatusFilter !== 'all') {
-        const labelMap = { ok: '正常', error: '报错/重试', 'cache-anomaly': '缓存异常', compaction: '压缩' };
+        const labelMap = { ok: '正常', issues: '异常 / 压缩', error: '报错/重试', 'cache-anomaly': '缓存异常', compaction: '压缩' };
         addChip(`状态: ${labelMap[state.reqStatusFilter] || state.reqStatusFilter}`, () => { state.reqStatusFilter = 'all'; renderDashboardViewportOnly(); });
       }
       if (chips.length > 0) {
@@ -1394,7 +1447,7 @@
           el('button', {
             type: 'button',
             className: 'aglg-btn',
-            style: { minHeight: '24px', padding: '0 8px', fontSize: '11.5px' },
+            style: { minHeight: '24px', height: '24px', padding: '0 8px', fontSize: '11.5px', borderRadius: '6px' },
             onClick: () => {
               state.searchFilter = '';
               state.reqModelFilter = 'all';
@@ -1411,7 +1464,7 @@
       chipsRowEl.hidden = chips.length === 0;
 
       if (!filtered.length) {
-        bodyWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '8px 0' } }, '当前过滤条件下暂无请求记录'));
+        bodyWrapEl.replaceChildren(el('div', { className: 'aglg-muted', style: { padding: '14px 0', textAlign: 'center' } }, '当前过滤条件下暂无请求记录'));
         return;
       }
 
@@ -1431,37 +1484,43 @@
             el('th', null, '模型'),
             el('th', { className: 'aglg-num' }, '输入 / 缓存 / 输出'),
             el('th', { className: 'aglg-num' }, '缓存命中'),
-            el('th', { className: 'aglg-num' }, '速度 / 首字'),
+            el('th', { className: 'aglg-num' }, '速度 · 首字'),
             el('th', { className: 'aglg-num' }, '费用'),
-            el('th', null, '状态')
+            el('th', { className: 'aglg-num' }, '状态')
           )),
           el('tbody', null, ...shown.map(r => {
-            const statusBadge = r.error
+            const anomalyTitle = r.cacheAnomaly ? anomalyText(r.cacheAnomaly) : undefined;
+            const statusNode = r.error
               ? el('span', { className: 'aglg-badge', 'data-tone': r.errorKind === 'canceled' ? 'muted' : 'err' }, r.errorKind === 'canceled' ? '已取消' : '报错')
               : r.retries > 0
                 ? el('span', { className: 'aglg-badge', 'data-tone': 'warn' }, `重试 ${r.retries}`)
-                : el('span', { className: 'aglg-badge', 'data-tone': 'ok' }, '正常');
+                : r.cacheAnomaly
+                  ? el('span', {
+                      className: 'aglg-badge',
+                      'data-tone': r.cacheAnomaly.kind === 'missed' ? 'warn' : 'err',
+                      title: anomalyTitle
+                    }, r.cacheAnomaly.kind === 'cleared' ? '缓存清空' : r.cacheAnomaly.kind === 'dropped' ? '缓存骤降' : '缓存未命中')
+                  : r.isCompaction
+                    ? el('span', { className: 'aglg-badge', 'data-tone': 'info' }, '上下文压缩')
+                    : el('span', { className: 'aglg-status-ok-quiet' },
+                        el('span', { className: 'aglg-status-ok-dot', 'aria-hidden': 'true' }),
+                        el('span', null, '正常')
+                      );
 
             const hitCell = el('td', {
-              className: 'aglg-num',
-              title: r.cacheAnomaly ? anomalyText(r.cacheAnomaly) : undefined
-            },
-              el('span', null, r.cacheHitRate == null ? '-' : `${r.cacheHitRate}%`),
-              r.cacheAnomaly
-                ? el('span', {
-                    className: 'aglg-badge',
-                    'data-tone': r.cacheAnomaly.kind === 'missed' ? 'warn' : 'err',
-                    style: { marginLeft: '6px' }
-                  }, r.cacheAnomaly.kind === 'cleared' ? '清空' : r.cacheAnomaly.kind === 'dropped' ? '骤降' : '未命中')
-                : null
-            );
+              className: r.cacheAnomaly ? 'aglg-num aglg-hit-warn' : 'aglg-num',
+              title: anomalyTitle
+            }, r.cacheHitRate == null ? '-' : `${r.cacheHitRate}%`);
 
-            const speedCell = r.isCompaction
+            const speedPrimary = r.isCompaction
               ? (r.streamingMs ? `${(r.streamingMs / 1000).toFixed(1)}s` : '-')
-              : `${r.speed ? `${r.speed} tok/s` : '-'}${r.ttftMs ? ` · ${(r.ttftMs / 1000).toFixed(1)}s` : ''}`;
+              : (r.speed ? `${r.speed} tok/s` : '-');
+            const ttftSub = !r.isCompaction && r.ttftMs
+              ? el('span', { className: 'aglg-req-sub-muted' }, ` · ${(r.ttftMs / 1000).toFixed(1)}s`)
+              : null;
 
             return el('tr', null,
-              el('td', { className: 'aglg-nowrap' }, fmtTime(r.timestampMs)),
+              el('td', { className: 'aglg-nowrap aglg-req-sub-muted' }, fmtTime(r.timestampMs)),
               el('td', null,
                 el('button', {
                   type: 'button',
@@ -1471,20 +1530,20 @@
                 }, r.title)
               ),
               el('td', { className: 'aglg-nowrap' },
-                el('span', null, r.modelName),
-                r.isCompaction ? el('span', { className: 'aglg-badge', 'data-tone': 'info', style: { marginLeft: '6px' } }, '压缩') : null
+                el('span', { className: 'aglg-model-name-wrap' },
+                  el('span', { className: 'aglg-model-dot', 'data-family': getModelFamily(r.modelName), 'aria-hidden': 'true' }),
+                  el('span', null, r.modelName)
+                )
               ),
               el('td', { className: 'aglg-num' },
                 el('span', null, fmtTokens(r.inputTokens)),
-                el('span', { className: 'aglg-tok-sep' }, ' / '),
-                el('span', { className: 'aglg-tok-cache' }, fmtTokens(r.cacheReadTokens)),
-                el('span', { className: 'aglg-tok-sep' }, ' / '),
+                el('span', { className: 'aglg-tok-cache' }, ` / ${fmtTokens(r.cacheReadTokens)} / `),
                 el('span', null, fmtTokens(r.outputTokens))
               ),
               hitCell,
-              el('td', { className: 'aglg-num' }, speedCell),
+              el('td', { className: 'aglg-num' }, el('span', null, speedPrimary), ttftSub),
               el('td', { className: 'aglg-num' }, fmtMoney(r.totalUsd)),
-              el('td', null, statusBadge)
+              el('td', { className: 'aglg-num' }, statusNode)
             );
           }))
         )
@@ -1506,8 +1565,8 @@
 
     const searchInput = el('input', {
       type: 'search',
-      className: 'aglg-input',
-      style: { flex: '1 1 180px', minWidth: '140px' },
+      className: 'aglg-req-search-input',
+      'aria-label': '搜索请求记录',
       placeholder: '搜索模型 / 会话 / 错误内容...',
       value: state.searchFilter,
       onInput: debounce(e => {
@@ -1516,6 +1575,10 @@
         refreshListOnly();
       }, 120)
     });
+    const searchWrap = el('label', { className: 'aglg-req-search-wrap' },
+      buildSearchSvg(),
+      searchInput
+    );
 
     const modelSelect = createGlassSelect({
       value: state.reqModelFilter,
@@ -1550,10 +1613,11 @@
     const statusSelect = createGlassSelect({
       value: state.reqStatusFilter,
       ariaLabel: '按状态筛选',
-      minMenuWidth: 130,
+      minMenuWidth: 136,
       options: [
         { value: 'all', label: '全部结果' },
         { value: 'ok', label: '正常' },
+        { value: 'issues', label: '异常 / 压缩' },
         { value: 'error', label: '报错 / 重试' },
         { value: 'cache-anomaly', label: '缓存异常' },
         { value: 'compaction', label: '上下文压缩' }
@@ -1568,10 +1632,9 @@
     refreshListOnly();
 
     return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-      buildDataContextBar(data, contextSummaryEl),
+      buildDataContextBar(data, headerSummaryEl),
       el('section', { className: 'aglg-card aglg-requests-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-        el('div', { className: 'aglg-card-head aglg-requests-head', style: { marginBottom: 0 } }, headTitleEl),
-        el('div', { className: 'aglg-toolbar-row' }, searchInput, modelSelect, scopeSelect, statusSelect),
+        el('div', { className: 'aglg-toolbar-row' }, searchWrap, modelSelect, scopeSelect, statusSelect),
         chipsRowEl,
         bodyWrapEl
       )
@@ -1629,31 +1692,40 @@
       void fetchLiveQuota(true);
     };
 
-    const toolbar = el('div', { className: 'aglg-view-bar' },
-      el('div', { className: 'aglg-view-meta' },
-        el('span', null, q.notice || (q.fetchedAt ? `更新于 ${fmtTime(q.fetchedAt)}` : 'Antigravity 实时额度'))
+    const statusMeta = q.notice
+      ? `· ${q.notice}`
+      : (q.fetchedAt ? `· 更新于 ${fmtTime(q.fetchedAt)}` : '');
+
+    const toolbar = el('div', { className: 'aglg-section-bar' },
+      el('div', { className: 'aglg-section-bar-left' },
+        el('h3', { className: 'aglg-settings-eyebrow' }, '实时配额池'),
+        statusMeta ? el('span', { className: 'aglg-section-bar-meta' }, statusMeta) : null
       ),
-      el('div', { className: 'aglg-view-actions' },
+      el('div', { className: 'aglg-section-bar-right' },
+        el('span', { className: 'aglg-quota-legend' },
+          el('span', { className: 'aglg-quota-legend-bar', 'aria-hidden': 'true' }),
+          el('span', null, '本周匀速基准')
+        ),
         el('button', {
           type: 'button',
-          className: 'aglg-btn aglg-btn-icon',
+          className: 'aglg-btn aglg-quota-refresh-btn',
           disabled: q.loading,
           title: cooldownLeft > 0 ? `${cooldownLeft} 秒后可再次强制刷新` : '立即拉取最新额度',
           'aria-label': '刷新额度',
           onClick: handleRefreshClick
-        }, buildRefreshSvg(q.loading))
+        }, buildRefreshSvg(q.loading), el('span', null, '刷新'))
       )
     );
 
     if (q.loading && !q.groups.length) {
-      return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      return el('div', { className: 'aglg-quota-stack' },
         toolbar,
         el('div', { className: 'aglg-card aglg-muted' }, '正在读取实时额度...')
       );
     }
 
     if (q.error && !q.groups.length) {
-      return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      return el('div', { className: 'aglg-quota-stack' },
         toolbar,
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
@@ -1668,70 +1740,107 @@
       );
     }
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+    const bucketTone = bucket => {
+      if (!bucket || bucket.remainingFraction == null) return 'ok';
+      const pct = bucket.remainingFraction * 100;
+      return pct < 10 ? 'err' : pct < 25 ? 'warn' : 'ok';
+    };
+
+    const toneRank = tone => (tone === 'err' ? 2 : tone === 'warn' ? 1 : 0);
+
+    return el('div', { className: 'aglg-quota-stack' },
       toolbar,
-      ...q.groups.map(group => {
-        const poolKey = /argon/i.test(group.displayName)
-          ? 'argon'
-          : /claude|gpt/i.test(group.displayName)
-            ? 'claude'
-            : 'gemini';
-        const localStat = poolUsage[poolKey];
-        const orderedBuckets = [
-          ...group.buckets.filter(b => b.window === '5h'),
-          ...group.buckets.filter(b => b.window === 'weekly')
-        ];
+      el('div', { className: 'aglg-quota-pool-list' },
+        ...q.groups.map(group => {
+          const poolKey = /argon/i.test(group.displayName)
+            ? 'argon'
+            : /claude|gpt/i.test(group.displayName)
+              ? 'claude'
+              : 'gemini';
+          const localStat = poolUsage[poolKey];
+          const orderedBuckets = [
+            ...group.buckets.filter(b => b.window === '5h'),
+            ...group.buckets.filter(b => b.window === 'weekly')
+          ];
+          const worstTone = orderedBuckets.reduce((best, b) => {
+            const t = bucketTone(b);
+            return toneRank(t) > toneRank(best) ? t : best;
+          }, 'ok');
 
-        return el('section', { className: 'aglg-card' },
-          el('div', { className: 'aglg-card-head' },
-            el('h3', { className: 'aglg-card-title' }, group.displayName),
-            localStat && localStat.requests > 0
-              ? el('span', {
-                  className: 'aglg-muted',
-                  title: '基于当前设备本地 SQLite 会话记录统计（不含其他设备或独立 CLI 消耗）'
-                }, `本机本轮 ${localStat.requests} 次 · ${fmtTokens(localStat.totalTokens)} · ${fmtMoney(localStat.totalUsd)}`)
-              : null
-          ),
-          el('div', { className: 'aglg-grid-2' },
-            ...orderedBuckets.map(bucket => {
-              const frac = bucket.remainingFraction;
-              const pctNum = frac == null ? null : frac * 100;
-              const tone = pctNum == null ? 'ok' : pctNum < 10 ? 'err' : pctNum < 25 ? 'warn' : 'ok';
-              const isWeekly = bucket.window === 'weekly';
-              const pace = computeWeeklyPace(bucket, now);
-              const paceLabel = pace
-                ? (pace.deltaPct > 2
-                    ? `结余 +${pace.deltaPct}%`
-                    : pace.deltaPct < -2
-                      ? `超前 ${Math.abs(pace.deltaPct)}%`
-                      : '平稳')
-                : '';
+          return el('section', { className: 'aglg-card aglg-quota-card' },
+            el('div', { className: 'aglg-quota-card-head' },
+              el('div', { className: 'aglg-quota-pool-title' },
+                el('span', { className: 'aglg-quota-pool-dot', 'data-tone': worstTone, 'aria-hidden': 'true' }),
+                el('h4', { className: 'aglg-card-title' }, group.displayName)
+              ),
+              localStat && localStat.requests > 0
+                ? el('span', {
+                    className: 'aglg-quota-local-pill',
+                    title: '基于当前设备本地 SQLite 会话记录统计（不含其他设备或独立 CLI 消耗）'
+                  }, `本机本轮 ${localStat.requests} 次 · ${fmtTokens(localStat.totalTokens)} · ${fmtMoney(localStat.totalUsd)}`)
+                : el('span', { className: 'aglg-muted' }, '暂无本机本轮消耗')
+            ),
+            el('div', { className: 'aglg-quota-cols', 'data-cols': String(orderedBuckets.length || 1) },
+              ...orderedBuckets.map(bucket => {
+                const frac = bucket.remainingFraction;
+                const pctNum = frac == null ? null : frac * 100;
+                const tone = bucketTone(bucket);
+                const isWeekly = bucket.window === 'weekly';
+                const pace = computeWeeklyPace(bucket, now);
+                const paceLabel = pace
+                  ? (pace.deltaPct > 2
+                      ? `结余 +${pace.deltaPct}%`
+                      : pace.deltaPct < -2
+                        ? `超前 ${Math.abs(pace.deltaPct)}%`
+                        : '平稳')
+                  : '';
+                const paceTone = pace
+                  ? (pace.deltaPct > 2 ? 'ok' : pace.deltaPct < -2 ? 'warn' : 'muted')
+                  : 'muted';
 
-              return el('div', { className: 'aglg-quota-bucket' },
-                el('div', { className: 'aglg-quota-bucket-head' },
-                  el('span', { className: 'aglg-setting-label' }, isWeekly ? '周限额' : '5 小时限额'),
-                  el('span', { className: 'aglg-quota-pct', 'data-tone': tone }, pctNum == null ? '-' : `${pctNum.toFixed(1)}%`)
-                ),
-                el('div', {
-                  className: 'aglg-quota-track',
-                  title: pace ? `第 ${pace.dayIndex}/7 天 · 匀速参考剩余 ${pace.expectedPct}%` : undefined
-                },
+                let rightTag = null;
+                if (isWeekly && paceLabel) {
+                  rightTag = el('span', { className: 'aglg-quota-pill', 'data-tone': paceTone }, paceLabel);
+                } else if (!isWeekly) {
+                  if (pctNum != null && pctNum >= 99.9) {
+                    rightTag = el('span', { className: 'aglg-quota-pill', 'data-tone': 'muted' }, '满额待命');
+                  } else if (tone !== 'ok') {
+                    rightTag = el('span', { className: 'aglg-quota-pill', 'data-tone': tone }, '低余量');
+                  } else if (pctNum != null) {
+                    rightTag = el('span', { className: 'aglg-muted' }, '充裕');
+                  }
+                }
+
+                return el('div', { className: 'aglg-quota-col' },
+                  el('div', { className: 'aglg-quota-col-head' },
+                    el('span', { className: 'aglg-quota-window-label' }, isWeekly ? '周限额' : '5 小时限额'),
+                    rightTag
+                  ),
+                  el('div', { className: 'aglg-quota-readout' },
+                    el('span', { className: 'aglg-quota-num', 'data-tone': tone }, pctNum == null ? '-' : pctNum.toFixed(1)),
+                    pctNum != null ? el('span', { className: 'aglg-quota-unit' }, '% 剩余') : null
+                  ),
                   el('div', {
-                    className: 'aglg-quota-fill',
-                    'data-tone': tone,
-                    style: { width: `${Math.max(0, Math.min(100, pctNum ?? 0))}%` }
-                  }),
-                  pace ? el('div', { className: 'aglg-quota-pace', style: { left: `${pace.tickPct}%` } }) : null
-                ),
-                el('div', { className: 'aglg-quota-meta' },
-                  el('span', { title: bucket.resetTimeMs ? fmtDateFull(bucket.resetTimeMs) : undefined }, fmtResetRelative(bucket.resetTimeMs, now)),
-                  paceLabel ? el('span', null, paceLabel) : null
-                )
-              );
-            })
-          )
-        );
-      })
+                    className: 'aglg-quota-track',
+                    title: pace ? `第 ${pace.dayIndex}/7 天 · 匀速参考剩余 ${pace.expectedPct}%` : undefined
+                  },
+                    el('div', {
+                      className: 'aglg-quota-fill',
+                      'data-tone': tone,
+                      style: { width: `${Math.max(0, Math.min(100, pctNum ?? 0))}%` }
+                    }),
+                    pace ? el('div', { className: 'aglg-quota-pace', style: { left: `${pace.tickPct}%` } }) : null
+                  ),
+                  el('div', { className: 'aglg-quota-meta' },
+                    el('span', { title: bucket.resetTimeMs ? fmtDateFull(bucket.resetTimeMs) : undefined }, fmtResetRelative(bucket.resetTimeMs, now)),
+                    el('span', null, pace ? `基准 ${pace.expectedPct}%` : (isWeekly ? '7 天滚动窗口' : '5 小时滑动窗口'))
+                  )
+                );
+              })
+            )
+          );
+        })
+      )
     );
   }
 
@@ -1744,10 +1853,10 @@
     const hasAnyCustom = rows.some(r => r.isCustom);
     const prevPricingRefreshing = state._prevPricingRefreshing;
     state._prevPricingRefreshing = Boolean(state.pricingRefreshing);
-    const rateNote = isCny ? `（≈ 1:${USD_TO_CNY} CNY）` : '';
+    const rateNote = isCny ? ` (≈ 1:${USD_TO_CNY} CNY)` : '';
     const syncText = pricingInfo.checkedAt
-      ? `官方同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))} · 单位 USD / 1M Tokens${rateNote}`
-      : `内置官方标准价基线 · 单位 USD / 1M Tokens${rateNote}`;
+      ? `· 同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))}${rateNote}`
+      : `· 官方标准价基线${rateNote}`;
 
     const parseNonNeg = raw => {
       const s = String(raw ?? '').trim();
@@ -1756,185 +1865,238 @@
       return Number.isFinite(n) && n >= 0 ? n : null;
     };
 
-    return el('section', { className: 'aglg-card' },
-      el('div', { className: 'aglg-card-head' },
-        el('div', null,
-          el('h3', { className: 'aglg-card-title' }, '模型单价'),
-          el('div', { className: 'aglg-muted', style: { marginTop: '2px' } }, syncText)
-        ),
-        el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-          createDropletActionButton({
-            label: '↻ 拉取官方价格',
-            busyLabel: '拉取中...',
-            busy: Boolean(state.pricingRefreshing),
-            prevBusy: prevPricingRefreshing,
-            disabled: Boolean(state.pricingRefreshing),
-            primary: false,
-            onClick: async () => {
-              state.pricingRefreshing = true;
-              state.pricingError = '';
-              renderDashboardViewportOnly();
-              try {
-                await callHost('pricing.refresh');
-                await loadDashboardData();
-              } catch (err) {
-                state.pricingError = err?.message || '拉取官方价格失败';
-              } finally {
-                state.pricingRefreshing = false;
-                if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
-              }
-            }
-          }),
-          el('button', {
-            type: 'button',
-            className: 'aglg-btn',
-            disabled: !hasAnyCustom,
-            onClick: async () => {
-              try {
-                const next = await callHost('pricing.reset');
-                if (next) state.settings = next;
-                state.pricingError = '';
-                await loadDashboardData();
-              } catch (err) {
-                state.pricingError = err?.message || '恢复默认失败';
-                if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
-              }
-            }
-          }, '全部恢复默认')
-        )
+    const headerBar = el('div', { className: 'aglg-section-bar' },
+      el('div', { className: 'aglg-section-bar-left' },
+        el('h3', { className: 'aglg-settings-eyebrow' }, '模型单价配置'),
+        el('span', { className: 'aglg-unit-pill' }, 'USD / 1M Tokens'),
+        el('span', { className: 'aglg-section-bar-meta' }, syncText)
       ),
-      state.pricingError
-        ? el('div', { style: { color: 'var(--studio-danger-ink)', fontSize: '12px', marginBottom: '10px' } }, state.pricingError)
-        : null,
-      el('div', { className: 'aglg-table-wrap' },
-        el('table', { className: 'aglg-table aglg-pricing-table' },
-          el('thead', null, el('tr', null,
-            el('th', null, '模型'),
-            el('th', null, '输入 (USD / 1M)'),
-            el('th', null, '缓存 (USD / 1M)'),
-            el('th', null, '输出 (USD / 1M)'),
-            el('th', null, '操作')
-          )),
-          el('tbody', null, ...rows.map(row => {
-            const origVals = [Number(row.inputPerM), Number(row.cacheReadPerM), Number(row.outputPerM)];
-            const fieldSpecs = [
-              { orig: origVals[0], label: `${row.displayName} 输入单价`, step: '0.01' },
-              { orig: origVals[1], label: `${row.displayName} 缓存单价`, step: '0.005' },
-              { orig: origVals[2], label: `${row.displayName} 输出单价`, step: '0.01' }
-            ];
-            let saving = false;
-            const saveLabel = row.isCustom ? '更新' : '保存';
-            const saveBtn = el('button', {
+      el('div', { className: 'aglg-section-bar-right' },
+        createDropletActionButton({
+          label: '拉取官方价格',
+          busyLabel: '拉取中...',
+          busy: Boolean(state.pricingRefreshing),
+          prevBusy: prevPricingRefreshing,
+          disabled: Boolean(state.pricingRefreshing),
+          primary: false,
+          onClick: async () => {
+            state.pricingRefreshing = true;
+            state.pricingError = '';
+            renderDashboardViewportOnly();
+            try {
+              await callHost('pricing.refresh');
+              await loadDashboardData();
+            } catch (err) {
+              state.pricingError = err?.message || '拉取官方价格失败';
+            } finally {
+              state.pricingRefreshing = false;
+              if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+            }
+          }
+        }),
+        hasAnyCustom
+          ? el('button', {
               type: 'button',
-              className: 'aglg-btn aglg-price-save-btn',
-              disabled: true
-            }, saveLabel);
-
-            const cells = [];
-            const syncRowState = () => {
-              const vals = cells.map(c => parseNonNeg(c.input.value));
-              const allValid = vals.every(v => v !== null);
-              let anyDirty = false;
-              for (let i = 0; i < cells.length; i++) {
-                const v = vals[i];
-                const changed = v !== null && v !== cells[i].orig;
-                if (changed) anyDirty = true;
-                cells[i].field.classList.toggle('is-dirty', changed);
-                if (cells[i].sub) {
-                  cells[i].sub.textContent = v != null ? `≈ ${fmtUnitRate(v)}` : '≈ -';
+              className: 'aglg-btn',
+              onClick: async () => {
+                try {
+                  const next = await callHost('pricing.reset');
+                  if (next) state.settings = next;
+                  state.pricingError = '';
+                  await loadDashboardData();
+                } catch (err) {
+                  state.pricingError = err?.message || '恢复默认失败';
+                  if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
                 }
               }
-              const canSave = !saving && allValid && anyDirty;
-              saveBtn.disabled = !canSave;
-              saveBtn.classList.toggle('aglg-btn-primary', canSave);
-              return { allValid, anyDirty, vals };
-            };
+            }, '恢复默认')
+          : null
+      )
+    );
 
-            const doSave = async () => {
-              const { allValid, anyDirty, vals } = syncRowState();
-              if (saving || !allValid || !anyDirty) return;
-              saving = true;
-              saveBtn.disabled = true;
-              saveBtn.classList.remove('aglg-btn-primary');
-              saveBtn.textContent = '保存中...';
-              try {
-                const next = await callHost('pricing.set', {
-                  modelKey: row.modelKey,
-                  inputPerM: vals[0],
-                  cacheReadPerM: vals[1],
-                  outputPerM: vals[2]
-                });
-                if (next) state.settings = next;
-                state.pricingError = '';
-                await loadDashboardData();
-              } catch (err) {
-                state.pricingError = err?.message || '保存单价失败';
-                if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
-              } finally {
-                saving = false;
-              }
-            };
+    return el('div', { className: 'aglg-pricing-stack' },
+      headerBar,
+      state.pricingError
+        ? el('div', { className: 'aglg-cli-error', style: { marginTop: 0 } }, state.pricingError)
+        : null,
+      el('section', { className: 'aglg-card aglg-pricing-card' },
+        el('div', { className: 'aglg-table-wrap' },
+          el('table', { className: 'aglg-table aglg-pricing-table' },
+            el('thead', null, el('tr', null,
+              el('th', null, '模型'),
+              el('th', { className: 'aglg-num' }, '输入'),
+              el('th', { className: 'aglg-num' }, '缓存读取'),
+              el('th', { className: 'aglg-num' }, '输出'),
+              el('th', { className: 'aglg-num' }, '状态 / 操作')
+            )),
+            el('tbody', null, ...rows.map(row => {
+              const origVals = [Number(row.inputPerM), Number(row.cacheReadPerM), Number(row.outputPerM)];
+              const fieldSpecs = [
+                { orig: origVals[0], label: `${row.displayName} 输入单价`, step: '0.01' },
+                { orig: origVals[1], label: `${row.displayName} 缓存单价`, step: '0.005' },
+                { orig: origVals[2], label: `${row.displayName} 输出单价`, step: '0.01' }
+              ];
+              let saving = false;
+              const cells = [];
+              const actionCellEl = el('td', { className: 'aglg-num' });
 
-            saveBtn.addEventListener('click', () => void doSave());
-
-            const makePriceCell = spec => {
-              const input = el('input', {
-                type: 'number',
-                inputmode: 'decimal',
-                step: spec.step,
-                min: '0',
-                className: 'aglg-price-input',
-                'aria-label': spec.label,
-                value: String(spec.orig),
-                onInput: () => syncRowState(),
-                onKeydown: e => {
-                  if (e.key === 'Enter') {
-                    const st = syncRowState();
-                    if (!saving && st.allValid && st.anyDirty) {
-                      e.preventDefault();
-                      void doSave();
+              const renderActionCell = ({ allValid, anyDirty }) => {
+                if (saving) {
+                  actionCellEl.replaceChildren(el('span', { className: 'aglg-price-status-muted' }, '保存中...'));
+                  return;
+                }
+                if (anyDirty) {
+                  const saveBtn = el('button', {
+                    type: 'button',
+                    className: 'aglg-btn aglg-btn-primary aglg-price-act-btn',
+                    disabled: !allValid,
+                    onClick: () => void doSave()
+                  }, '保存');
+                  const revertBtn = el('button', {
+                    type: 'button',
+                    className: 'aglg-btn aglg-price-act-btn',
+                    onClick: () => {
+                      for (const c of cells) c.input.value = String(c.orig);
+                      syncRowState();
                     }
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    for (const c of cells) c.input.value = String(c.orig);
-                    syncRowState();
-                    input.blur?.();
+                  }, '撤销');
+                  actionCellEl.replaceChildren(el('div', { className: 'aglg-price-actions' }, saveBtn, revertBtn));
+                  return;
+                }
+                if (row.isCustom) {
+                  const resetBtn = el('button', {
+                    type: 'button',
+                    className: 'aglg-btn aglg-price-reset-btn',
+                    onClick: () => void doResetSingle()
+                  }, '重置');
+                  actionCellEl.replaceChildren(
+                    el('div', { className: 'aglg-price-actions' },
+                      el('span', { className: 'aglg-price-status-custom' }, '已自定义'),
+                      resetBtn
+                    )
+                  );
+                  return;
+                }
+                actionCellEl.replaceChildren(el('span', { className: 'aglg-price-status-muted' }, '官方基准'));
+              };
+
+              const syncRowState = () => {
+                const vals = cells.map(c => parseNonNeg(c.input.value));
+                const allValid = vals.every(v => v !== null);
+                let anyDirty = false;
+                for (let i = 0; i < cells.length; i++) {
+                  const v = vals[i];
+                  const changed = v !== null && v !== cells[i].orig;
+                  if (changed) anyDirty = true;
+                  cells[i].field.classList.toggle('is-dirty', changed);
+                  if (cells[i].sub) {
+                    cells[i].sub.textContent = v != null ? `≈ ${fmtUnitRate(v)}` : '≈ -';
                   }
                 }
-              });
-              const field = el('label', { className: 'aglg-price-field' },
-                el('span', { className: 'aglg-price-prefix' }, '$'),
-                input
+                renderActionCell({ allValid, anyDirty });
+                return { allValid, anyDirty, vals };
+              };
+
+              const doSave = async () => {
+                const { allValid, anyDirty, vals } = syncRowState();
+                if (saving || !allValid || !anyDirty) return;
+                saving = true;
+                renderActionCell({ allValid, anyDirty });
+                try {
+                  const next = await callHost('pricing.set', {
+                    modelKey: row.modelKey,
+                    inputPerM: vals[0],
+                    cacheReadPerM: vals[1],
+                    outputPerM: vals[2]
+                  });
+                  if (next) state.settings = next;
+                  state.pricingError = '';
+                  await loadDashboardData();
+                } catch (err) {
+                  saving = false;
+                  state.pricingError = err?.message || '保存单价失败';
+                  if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+                }
+              };
+
+              const doResetSingle = async () => {
+                if (saving || !row.isCustom) return;
+                saving = true;
+                renderActionCell({ allValid: true, anyDirty: false });
+                try {
+                  const nextCustomPricing = { ...(state.settings.customPricing || {}) };
+                  delete nextCustomPricing[row.modelKey];
+                  const next = await callHost('settings.set', { customPricing: nextCustomPricing });
+                  if (next) state.settings = next;
+                  state.pricingError = '';
+                  await loadDashboardData();
+                } catch (err) {
+                  saving = false;
+                  state.pricingError = err?.message || '重置单价失败';
+                  if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+                }
+              };
+
+              const makePriceCell = spec => {
+                const input = el('input', {
+                  type: 'number',
+                  inputmode: 'decimal',
+                  step: spec.step,
+                  min: '0',
+                  className: 'aglg-price-input',
+                  'aria-label': spec.label,
+                  value: String(spec.orig),
+                  onInput: () => syncRowState(),
+                  onKeydown: e => {
+                    if (e.key === 'Enter') {
+                      const st = syncRowState();
+                      if (!saving && st.allValid && st.anyDirty) {
+                        e.preventDefault();
+                        void doSave();
+                      }
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      for (const c of cells) c.input.value = String(c.orig);
+                      syncRowState();
+                      input.blur?.();
+                    }
+                  }
+                });
+                const field = el('label', { className: 'aglg-price-field' },
+                  el('span', { className: 'aglg-price-prefix' }, '$'),
+                  input
+                );
+                const sub = isCny ? el('span', { className: 'aglg-price-sub' }, `≈ ${fmtUnitRate(spec.orig)}`) : null;
+                const wrap = el('div', { className: 'aglg-price-cell' }, field, sub);
+                cells.push({ orig: spec.orig, input, field, sub, wrap });
+                return wrap;
+              };
+
+              const cellEls = fieldSpecs.map(makePriceCell);
+              syncRowState();
+
+              return el('tr', null,
+                el('td', null,
+                  el('div', { className: 'aglg-price-model' },
+                    el('span', { className: 'aglg-model-dot', 'data-family': getModelFamily(row.displayName || row.modelKey), 'aria-hidden': 'true' }),
+                    el('span', { className: 'aglg-price-model-name', title: row.displayName }, row.displayName),
+                    row.above200k
+                      ? el('span', {
+                          className: 'aglg-price-tier-tag',
+                          title: `单次上下文 > 200K 时自动按阶梯价计费：输入 $${row.above200k.inputPerM} / 缓存 $${row.above200k.cacheReadPerM} / 输出 $${row.above200k.outputPerM} (USD / 1M)`
+                        }, '>200K')
+                      : null
+                  )
+                ),
+                ...cellEls.map(c => el('td', null, c)),
+                actionCellEl
               );
-              const sub = isCny ? el('span', { className: 'aglg-price-sub' }, `≈ ${fmtUnitRate(spec.orig)}`) : null;
-              const wrap = el('div', { className: 'aglg-price-cell' }, field, sub);
-              cells.push({ orig: spec.orig, input, field, sub, wrap });
-              return wrap;
-            };
-
-            const cellEls = fieldSpecs.map(makePriceCell);
-
-            return el('tr', null,
-              el('td', null,
-                el('div', { className: 'aglg-price-model' },
-                  el('span', { className: 'aglg-price-model-name', title: row.displayName }, row.displayName),
-                  row.isCustom
-                    ? el('span', { className: 'aglg-badge', 'data-tone': 'info' }, '自定义')
-                    : (row.above200k
-                        ? el('span', {
-                            className: 'aglg-badge',
-                            title: `单次上下文 > 200K 时自动按阶梯价计费：输入 $${row.above200k.inputPerM} / 缓存 $${row.above200k.cacheReadPerM} / 输出 $${row.above200k.outputPerM} (USD / 1M)`
-                          }, '>200K 阶梯')
-                        : null)
-                )
-              ),
-              ...cellEls.map(c => el('td', null, c)),
-              el('td', null, saveBtn)
-            );
-          }))
+            }))
+          )
         )
-      )
+      ),
+      el('div', { className: 'aglg-pricing-hint' }, '点击任意单价数字可直接修改；按 Enter 保存、Esc 撤销，仅修改行显示操作按钮。')
     );
   }
 
@@ -2711,7 +2873,7 @@
     else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
 
     if (animateTab && !isReducedMotion()) {
-      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-settings-section, .aglg-settings-stack > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
+      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-settings-section, .aglg-settings-stack > .aglg-card, .aglg-quota-pool-list > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
       cards.forEach((card, i) => {
         card.dataset.aglgStagger = '1';
         card.style.setProperty('--aglg-stagger-i', String(Math.min(i, 8)));

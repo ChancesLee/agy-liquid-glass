@@ -1694,10 +1694,6 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-card-h
   background: var(--secondary) !important;
 }
 
-html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-requests-card .aglg-requests-head {
-  display: none !important;
-}
-
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-tok-sep {
   color: var(--studio-ink-muted);
   opacity: 0.55;
@@ -1822,11 +1818,58 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-op
   box-shadow: none !important;
 }
 
-html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-quota-bucket {
-  border-radius: 8px !important;
-  background: var(--muted) !important;
-  box-shadow: none !important;
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-pricing-card {
+  padding: 4px 16px 6px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-quota-card {
+  padding: 16px 20px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-view-actions .aglg-btn-icon {
+  width: 30px !important;
+  min-height: 30px !important;
+  height: 30px !important;
+  border-radius: var(--aglg-r-ctrl, 8px) !important;
+  background: var(--secondary) !important;
   border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-view-actions .aglg-btn-icon:hover {
+  background: var(--accent) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-req-search-wrap {
+  min-height: 30px !important;
+  height: 30px !important;
+  border-radius: var(--aglg-r-ctrl, 8px) !important;
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-req-search-wrap:focus-within {
+  border-color: var(--studio-line-strong) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-req-quick-pill, .aglg-quota-local-pill, .aglg-unit-pill) {
+  border-radius: var(--aglg-r-micro, 6px) !important;
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-req-quick-pill[aria-pressed="true"] {
+  background: var(--secondary) !important;
+  border-color: var(--studio-line-strong) !important;
+  color: var(--studio-ink) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-price-field:is(:focus-within, .is-dirty) {
+  background: color-mix(in srgb, var(--studio-token-decision) 12%, var(--muted)) !important;
+  border-color: var(--studio-token-decision) !important;
+  box-shadow: none !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-chip {
