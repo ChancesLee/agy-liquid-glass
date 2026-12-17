@@ -648,20 +648,20 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 1. Liquid Glow (liquid): luminous color-core sweep & soft halo condensation */
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
+  /* 1. Liquid Glow (liquid, default): luminous color-core sweep & soft halo condensation */
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-liquid !important;
     animation-duration: calc(760ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
     animation-name: aglg-stream-liquid-preserve !important;
     animation-duration: calc(760ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, div:has(> table))[style*="fade-in"] {
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-liquid-block !important;
     animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
@@ -692,26 +692,26 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  /* 3. Paragraph Float (editorial, default): crisp 14px vertical block lift + 6px inline rise */
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, li, blockquote, hr, div:has(> table))[style*="fade-in"] {
+  /* 3. Paragraph Float (editorial): crisp 14px vertical block lift + 6px inline rise */
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, li, blockquote, hr, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-editorial !important;
     animation-duration: calc(540ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-editorial-tok !important;
     animation-duration: calc(480ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img) {
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img) {
     animation-name: aglg-stream-fluid-tok !important;
     animation-duration: calc(440ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) button.inline-pill[style*="fade-in"] {
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="editorial"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) button.inline-pill[style*="fade-in"] {
     animation-name: aglg-stream-editorial-pill !important;
     animation-duration: calc(480ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;

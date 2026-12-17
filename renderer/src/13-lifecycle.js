@@ -581,7 +581,7 @@
     const strictlyGenerating = inConvSwitchWindow ? isHostStrictlyGeneratingNow() : false;
     const needBubbleCheck = isPluginUiActive()
       && !isReducedMotion()
-      && (state.settings.sendBubbleStyle || 'editorial') !== 'off';
+      && (state.settings.sendBubbleStyle || 'glass') !== 'off';
     if (nowPerf - lastCancelCheckPerf >= 120) {
       lastCancelCheckPerf = nowPerf;
       if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {

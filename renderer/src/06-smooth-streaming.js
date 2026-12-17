@@ -366,11 +366,11 @@
 
   function getSmoothStreamStyle() {
     const raw = state.settings.smoothStreamingStyle;
-    return VALID_SMOOTH_STREAM_STYLES.has(raw) ? raw : 'editorial';
+    return VALID_SMOOTH_STREAM_STYLES.has(raw) ? raw : 'liquid';
   }
 
   function getSmoothScrollSpringPreset() {
-    const mode = state.settings.smoothStreamingScrollMode || 'silk';
+    const mode = state.settings.smoothStreamingScrollMode || 'off';
     if (mode === 'off') return null;
     return STREAM_SCROLL_SPRING_PRESETS[mode] || STREAM_SCROLL_SPRING_PRESETS.silk;
   }

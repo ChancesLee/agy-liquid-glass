@@ -143,7 +143,7 @@
     if (!bubbleEl?.isConnected || !state.settings.enabled || isReducedMotion() || typeof bubbleEl.animate !== 'function') {
       return;
     }
-    const styleId = state.settings.sendBubbleStyle || 'editorial';
+    const styleId = state.settings.sendBubbleStyle || 'glass';
     if (styleId === 'off') {
       bubbleEl.dataset.aglgBubbleAnimated = '1';
       return;
