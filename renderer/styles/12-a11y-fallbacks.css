@@ -165,10 +165,6 @@
     transform: translate3d(var(--pill-x, 0px), var(--pill-y, 0px), 0) !important;
   }
 
-  html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl .agy-card[data-aglg-tilting="1"] {
-    transform: none !important;
-  }
-
   .aglg-switch:active .aglg-switch-thumb,
   .aglg-switch[data-aglg-swelling="1"] .aglg-switch-thumb,
   body[data-agy-theme] .agy-dialog button[role="switch"]:active > span,

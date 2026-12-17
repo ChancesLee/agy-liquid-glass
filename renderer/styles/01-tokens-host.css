@@ -130,11 +130,14 @@ body.theme-light {
     var(--studio-stage-edge),
     0 8px 22px rgb(16 12 8 / 20%);
   --studio-card-edge:
-    inset 0 0 0 0.5px rgb(255 255 255 / 24%),
-    inset 0 0.5px 0 rgb(255 255 255 / 42%);
-  --studio-segment-bg: rgb(255 255 255 / 26%);
-  --studio-segment-ink: #ffffff;
-  --studio-segment-shadow: var(--studio-card-edge), 0 1px 4px rgb(20 18 16 / 20%);
+    inset 0 1px 0 rgb(255 252 245 / 20%),
+    inset 0 0 0 0.5px rgb(255 250 242 / 10%);
+  --studio-segment-bg: rgb(255 250 242 / 19%);
+  --studio-segment-ink: #fcfbf8;
+  --studio-segment-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 34%),
+    0 0 0 0.5px rgb(20 18 15 / 20%),
+    0 3px 10px rgb(16 14 12 / 22%);
   --studio-surface-1: rgb(255 255 255 / 10%);
   --studio-surface-2: rgb(255 255 255 / 15%);
   --studio-surface-3: rgb(255 255 255 / 22%);
@@ -156,16 +159,13 @@ body.theme-light {
   --studio-danger-ink: #ffd1cb;
   --studio-danger-bg: #f3b3aa;
   --studio-danger-border: rgb(255 209 203 / 42%);
-  --studio-token-decision: #b8dfca;
+  --studio-token-decision: #8dd4b3;
   --studio-badge-amber: #f5d29c;
 
-  /* Depth studio stage: organic soft light pockets for glass refraction */
+  /* Depth studio stage: purified Warm Stone limestone */
   --studio-stage-bg:
-    radial-gradient(ellipse 46% 36% at 14% 18%, rgb(245 214 166 / 44%) 0%, rgb(245 214 166 / 10%) 50%, transparent 80%),
-    radial-gradient(ellipse 54% 40% at 84% 10%, rgb(255 246 230 / 48%) 0%, rgb(228 216 196 / 14%) 52%, transparent 82%),
-    radial-gradient(ellipse 44% 38% at 34% 84%, rgb(184 223 202 / 22%) 0%, transparent 74%),
-    radial-gradient(ellipse 50% 42% at 88% 86%, rgb(247 198 163 / 28%) 0%, transparent 74%),
-    linear-gradient(125deg, #524c44 0%, #7d7569 38%, #5d564d 68%, #3e3933 100%);
+    radial-gradient(ellipse 50% 36% at 18% 12%, rgb(242 222 192 / 16%) 0%, transparent 72%),
+    linear-gradient(150deg, #4b4741 0%, #58534c 52%, #433f3a 100%);
 
 }
 
@@ -183,133 +183,131 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) bod
   --body-background: transparent !important;
   --color-background: transparent !important;
   --color-sidebar: transparent !important;
-  --link: #E4BF93 !important;
-  --code-foreground: #EDE0C8 !important;
-  --studio-sidebar-glass: rgb(18 17 16 / 48%);
-  --studio-sidebar-sticky-bg: rgb(28 26 24 / 97%);
-  --studio-main-tint: rgb(18 17 16 / 26%);
-  --studio-code-inline-bg: rgb(255 252 245 / 9%);
-  --glass: rgb(27 26 25 / 74%) !important;
-  --glass-border: rgb(255 252 245 / 16%) !important;
-  --glass-highlight: rgb(255 252 245 / 18%) !important;
+  --link: #93c5fd !important;
+  --code-foreground: #e2e8f0 !important;
+  --studio-sidebar-glass: rgb(16 18 22 / 74%);
+  --studio-sidebar-sticky-bg: rgb(18 20 25 / 96%);
+  --studio-main-tint: rgb(12 14 18 / 22%);
+  --studio-code-inline-bg: rgb(255 255 255 / 7%);
+  --glass: rgb(22 25 31 / 74%) !important;
+  --glass-border: rgb(255 255 255 / 11%) !important;
+  --glass-highlight: rgb(255 255 255 / 14%) !important;
   --glass-shadow: var(--studio-glass-shadow) !important;
   --nux-chip-shadow: var(--studio-stage-shadow) !important;
 
-  --background: #1C1B1A !important;
-  --foreground: #F4F2ED !important;
-  --card: #242321 !important;
-  --card-foreground: #E5E2DC !important;
-  --card-border: #363431 !important;
-  --card-edge: #46433F !important;
-  --popover: #222120 !important;
-  --popover-foreground: #F4F2ED !important;
-  --sidebar: #161514 !important;
-  --sidebar-foreground: #E5E2DC !important;
-  --sidebar-secondary: #1F1E1C !important;
-  --sidebar-muted: #242320 !important;
-  --sidebar-accent: #2D2B28 !important;
-  --sidebar-border: #2F2D2A !important;
-  --secondary: #2A2826 !important;
-  --secondary-foreground: #E5E2DC !important;
-  --muted: #21201E !important;
-  --muted-foreground: #A19C92 !important;
-  --accent: #312F2C !important;
-  --accent-foreground: #F4F2ED !important;
-  --border: #34322F !important;
-  --input: #3D3B37 !important;
-  --primary: #E9E7E1 !important;
-  --primary-foreground: #1C1B19 !important;
-  --ring: #D6D3CB !important;
-  --onyx-frame: #161514 !important;
-  --onyx-well: #1B1A18 !important;
-  --onyx-raised: #242321 !important;
-  --onyx-selected: #44413D !important;
-  --onyx-key: #33312E !important;
-  --success: #ABC5B5 !important;
-  --warning: #E4BF93 !important;
-  --error: #EBB9B3 !important;
+  --background: #0f1115 !important;
+  --foreground: #f3f5f8 !important;
+  --card: #171a20 !important;
+  --card-foreground: #cbd2dc !important;
+  --card-border: #262b34 !important;
+  --card-edge: #313743 !important;
+  --popover: #181b21 !important;
+  --popover-foreground: #f3f5f8 !important;
+  --sidebar: #111318 !important;
+  --sidebar-foreground: #cbd2dc !important;
+  --sidebar-secondary: #191c22 !important;
+  --sidebar-muted: #1c2027 !important;
+  --sidebar-accent: #222630 !important;
+  --sidebar-border: #232831 !important;
+  --secondary: #1f232b !important;
+  --secondary-foreground: #cbd2dc !important;
+  --muted: #16191f !important;
+  --muted-foreground: #848e9c !important;
+  --accent: #252a34 !important;
+  --accent-foreground: #f3f5f8 !important;
+  --border: #252a33 !important;
+  --input: #2c313c !important;
+  --primary: #eef1f6 !important;
+  --primary-foreground: #0f1216 !important;
+  --ring: #cbd2dc !important;
+  --onyx-frame: #111318 !important;
+  --onyx-well: #14171c !important;
+  --onyx-raised: #1a1e25 !important;
+  --onyx-selected: #282d37 !important;
+  --onyx-key: #272b34 !important;
+  --success: #34d399 !important;
+  --warning: #eab308 !important;
+  --error: #ebb9b3 !important;
 
-  /* Kollektiva exact Liquid Glass tokens (dark mode) */
+  /* Obsidian Graphite Liquid Glass tokens (dark mode 1A) */
   --studio-color-scheme: dark;
-  --studio-bg-solid: #1c1b1a;
-  --studio-bg-glass: rgb(25 24 23 / 66%);
-  --studio-popover-bg: rgb(27 26 25 / 74%);
-  --studio-dialog-bg: rgb(27 26 25 / 80%);
-  --studio-tooltip-bg: rgb(27 26 25 / 80%);
-  --studio-backdrop: rgb(12 12 11 / 36%);
-  --studio-backdrop-solid: rgb(12 12 12 / 58%);
-  --studio-glass-light: linear-gradient(180deg, rgb(255 248 237 / 6%), transparent 44%);
-  --studio-dialog-light: linear-gradient(180deg, rgb(255 248 237 / 4%), transparent 28%);
-  --studio-glass-contact: 0 0 0 0.5px rgb(0 0 0 / 32%);
+  --studio-bg-solid: #0f1115;
+  --studio-bg-glass: rgb(22 25 31 / 70%);
+  --studio-popover-bg: rgb(24 27 33 / 78%);
+  --studio-dialog-bg: rgb(20 23 28 / 86%);
+  --studio-tooltip-bg: rgb(24 27 33 / 88%);
+  --studio-backdrop: rgb(6 8 11 / 42%);
+  --studio-backdrop-solid: rgb(6 8 11 / 64%);
+  --studio-glass-light: linear-gradient(180deg, rgb(255 255 255 / 5.5%), transparent 44%);
+  --studio-dialog-light: linear-gradient(180deg, rgb(255 255 255 / 4%), transparent 28%);
+  --studio-glass-contact: 0 0 0 0.5px rgb(0 0 0 / 38%);
   --studio-glass-edge:
-    inset 0 0 0 0.5px rgb(255 255 255 / 22%),
-    inset 0 1px 2px rgb(255 255 255 / 24%),
-    inset 0 -1px 2px rgb(255 255 255 / 9%),
-    inset 0 0 14px rgb(255 255 255 / 5%);
+    inset 0 0 0 0.5px rgb(255 255 255 / 12%),
+    inset 0 1px 1.5px rgb(255 255 255 / 16%),
+    inset 0 -1px 1.5px rgb(255 255 255 / 6%);
   --studio-glass-hairline:
-    inset 0 0 0 0.5px rgb(255 252 245 / 14%),
-    inset 0 0.5px 0 rgb(255 252 245 / 22%),
-    inset 0 -0.5px 0 rgb(255 252 245 / 8%);
+    inset 0 0 0 0.5px rgb(255 255 255 / 9%),
+    inset 0 0.5px 0 rgb(255 255 255 / 16%),
+    inset 0 -0.5px 0 rgb(255 255 255 / 5%);
   --studio-glass-shadow:
     var(--studio-glass-contact),
-    0 18px 42px rgb(0 0 0 / 36%),
-    0 3px 10px rgb(0 0 0 / 18%);
+    0 20px 48px -10px rgb(0 0 0 / 56%),
+    0 4px 12px rgb(0 0 0 / 24%);
   --studio-glass-rim: linear-gradient(
     135deg,
-    rgb(255 255 255 / 44%) 0%,
-    rgb(255 255 255 / 10%) 18%,
+    rgb(255 255 255 / 38%) 0%,
+    rgb(255 255 255 / 9%) 18%,
     transparent 36% 64%,
-    rgb(255 255 255 / 8%) 82%,
-    rgb(255 255 255 / 28%) 100%
+    rgb(255 255 255 / 7%) 82%,
+    rgb(255 255 255 / 24%) 100%
   );
-  --studio-glass-brightness: 0.96;
-  --studio-stage-glass: rgb(24 23 22 / 46%);
+  --studio-glass-brightness: 0.98;
+  --studio-stage-glass: rgb(22 25 31 / 58%);
   --studio-stage-edge:
-    inset 0 0 0 0.5px rgb(255 255 255 / 32%),
-    inset 0 1px 1.5px rgb(255 255 255 / 26%),
-    inset 0 -1px 1.5px rgb(255 255 255 / 10%),
-    inset 0 0 10px rgb(255 255 255 / 7%);
+    inset 0 0 0 0.5px rgb(255 255 255 / 16%),
+    inset 0 1px 1px rgb(255 255 255 / 14%),
+    inset 0 -1px 1px rgb(255 255 255 / 6%);
   --studio-stage-shadow:
     var(--studio-glass-contact),
     var(--studio-stage-edge),
-    0 8px 22px rgb(0 0 0 / 28%);
+    0 8px 22px rgb(0 0 0 / 30%);
   --studio-card-edge:
-    inset 0 0 0 0.5px rgb(255 252 245 / 15%),
-    inset 0 0.5px 0 rgb(255 252 245 / 18%);
-  --studio-segment-bg: #44413d;
-  --studio-segment-ink: #ffffff;
-  --studio-segment-shadow: var(--studio-card-edge), 0 1px 4px rgb(0 0 0 / 30%);
-  --studio-surface-1: rgb(255 252 245 / 5%);
-  --studio-surface-2: rgb(255 252 245 / 9%);
-  --studio-surface-3: rgb(255 252 245 / 14%);
-  --studio-field-bg: rgb(19 18 17 / 58%);
-  --studio-field-bg-focus: #22211f;
-  --studio-picker-bg: #252422;
-  --studio-accent-bg: #e9e7e1;
+    inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 7.5%);
+  --studio-segment-bg: rgb(255 255 255 / 12%);
+  --studio-segment-ink: #f3f5f8;
+  --studio-segment-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 12%),
+    0 2px 8px rgb(0 0 0 / 28%);
+  --studio-surface-1: rgb(255 255 255 / 4.2%);
+  --studio-surface-2: rgb(255 255 255 / 7.5%);
+  --studio-surface-3: rgb(255 255 255 / 12%);
+  --studio-field-bg: rgb(15 17 21 / 62%);
+  --studio-field-bg-focus: #191c22;
+  --studio-picker-bg: #1b1f26;
+  --studio-accent-bg: #eef1f6;
   --studio-accent-hover: #ffffff;
-  --studio-accent-ink: #1c1b19;
-  --studio-ink: #f4f2ed;
-  --studio-ink-body: #e5e2dc;
-  --studio-ink-muted: #a19c92;
-  --studio-line-faint: rgb(255 252 245 / 8%);
-  --studio-line: rgb(255 252 245 / 15%);
-  --studio-line-strong: rgb(255 252 245 / 28%);
-  --studio-canvas-bg: rgb(22 21 20 / 48%);
-  --studio-card-bg: rgb(47 45 42 / 55%);
-  --studio-focus-ring: rgb(233 231 225 / 72%);
+  --studio-accent-ink: #0f1216;
+  --studio-ink: #f3f5f8;
+  --studio-ink-body: #cbd2dc;
+  --studio-ink-muted: #848e9c;
+  --studio-line-faint: rgb(255 255 255 / 7%);
+  --studio-line: rgb(255 255 255 / 11%);
+  --studio-line-strong: rgb(255 255 255 / 20%);
+  --studio-canvas-bg: rgb(16 18 22 / 52%);
+  --studio-card-bg: rgb(255 255 255 / 4.2%);
+  --studio-focus-ring: rgb(238 241 246 / 65%);
   --studio-danger-ink: #ebb9b3;
   --studio-danger-bg: #f1b6ad;
   --studio-danger-border: rgb(241 182 173 / 36%);
-  --studio-token-decision: #abc5b5;
-  --studio-badge-amber: #e4bf93;
+  --studio-token-decision: #34d399;
+  --studio-badge-amber: #eab308;
 
-  /* Depth Dark Radial Light Stage */
+  /* Obsidian Graphite Radial Light Stage */
   --studio-stage-bg:
-    radial-gradient(ellipse 46% 36% at 14% 20%, rgb(245 210 156 / 20%) 0%, rgb(245 210 156 / 4%) 52%, transparent 80%),
-    radial-gradient(ellipse 52% 40% at 84% 12%, rgb(154 209 245 / 15%) 0%, rgb(154 209 245 / 3%) 54%, transparent 82%),
-    radial-gradient(ellipse 44% 38% at 36% 84%, rgb(184 223 202 / 12%) 0%, transparent 76%),
-    radial-gradient(ellipse 48% 40% at 88% 86%, rgb(243 179 170 / 13%) 0%, transparent 76%),
-    linear-gradient(130deg, #131210 0%, #26231f 42%, #1a1917 72%, #0e0d0c 100%);
+    radial-gradient(ellipse 56% 42% at 50% 0%, rgb(220 232 250 / 5.5%) 0%, transparent 72%),
+    linear-gradient(160deg, #0c0d10 0%, #121419 52%, #0b0c0f 100%);
 }
 
 html[data-aglg-color-mode="white"],
@@ -387,7 +385,7 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
   --onyx-raised: #FFFFFF !important;
   --onyx-selected: #FFFFFF !important;
   --onyx-key: #E5E7EB !important;
-  --success: #0F766E !important;
+  --success: #0D9488 !important;
   --warning: #B45309 !important;
   --error: #BE123C !important;
 
@@ -430,7 +428,7 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
     var(--studio-stage-edge),
     0 4px 14px rgb(15 23 42 / 8%);
   --studio-card-edge:
-    0 0 0 0.5px rgb(92 118 156 / 18%),
+    0 0 0 0.5px rgb(15 23 42 / 7.5%),
     inset 0 1px 0 rgb(255 255 255 / 96%);
   --studio-segment-bg: #FFFFFF;
   --studio-segment-ink: #0F172A;
@@ -459,7 +457,7 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
   --studio-danger-ink: #BE123C;
   --studio-danger-bg: #E11D48;
   --studio-danger-border: rgb(225 29 72 / 28%);
-  --studio-token-decision: #0F766E;
+  --studio-token-decision: #0D9488;
   --studio-badge-amber: #B45309;
 
   /* Apple Tahoe Neutral Cool-Silver Stage */

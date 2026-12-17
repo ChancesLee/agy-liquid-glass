@@ -12,4 +12,11 @@
   --motion-swap: cubic-bezier(0.23, 1, 0.32, 1);
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --motion-scale-press-sm: 0.96;
+
+  /* Unified concentric radius scale shared across Glass and Flat */
+  --aglg-r-modal: 22px;
+  --aglg-r-composer: 20px;
+  --aglg-r-card: 14px;
+  --aglg-r-ctrl: 8px;
+  --aglg-r-micro: 6px;
 }
