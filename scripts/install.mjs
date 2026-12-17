@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDebugPort, resolveDevToolsPortFile } from '../lib/cdp.mjs';
 import { configureLaunchers } from '../lib/launcher.mjs';
-import { atomicWriteJson, defaultDataDir, migrateLegacyDataDir } from '../lib/settings.mjs';
+import { atomicWriteJson, createSettingsStore, defaultDataDir, migrateLegacyDataDir } from '../lib/settings.mjs';
 
 const PLUGIN_ID = 'vantage';
 const SIDECAR_KEY = 'vantage/hub';
@@ -118,6 +118,7 @@ if (linkMode) {
   copyPluginFiles();
 }
 const migratedLegacyData = migrateLegacyDataDir();
+createSettingsStore(defaultDataDir()).ensurePersisted();
 updateConfigJson();
 let launcherRes = { updated: [] };
 try {

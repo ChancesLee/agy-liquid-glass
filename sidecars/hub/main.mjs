@@ -49,6 +49,7 @@ const getAssets = createAssetLoader(PLUGIN_ROOT);
 migrateLegacyDataDir();
 const dataDir = defaultDataDir();
 const settingsStore = createSettingsStore(dataDir);
+settingsStore.ensurePersisted();
 const draftsStore = createDraftsStore(dataDir);
 const pricingCache = createPricingCache(dataDir);
 const updaterMonitor = createUpdaterMonitor();
@@ -75,8 +76,8 @@ function buildSwarmI18nExpression(i18nBundle, enabled) {
   return `${i18nBundle}\nglobalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(enabled))});`;
 }
 
-function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto', uiStyle = 'default') {
-  const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100));
+function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'onyx', uiStyle = 'default') {
+  const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 130) / 100));
   const explicitMode = themeMode === 'glass'
     ? 'white'
     : (themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx' ? (themeMode === 'onyx' ? 'dark' : themeMode) : '');
@@ -366,11 +367,11 @@ ${isFlat ? `[class*="bg-[var(--card)]"] {
 }
 
 function buildEmbedGlassExpression(enabled, themeMode, intensity, uiStyle = 'default') {
-  const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100)));
+  const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 130) / 100)));
   const isFlat = uiStyle === 'flat' && themeMode !== 'glass';
-  const mode = themeMode === 'glass' || themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx'
+  const mode = themeMode === 'auto' || themeMode === 'glass' || themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx'
     ? themeMode
-    : 'auto';
+    : 'onyx';
 
   const cssMap = mode === 'auto'
     ? {
@@ -696,7 +697,7 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
         delete document.documentElement.dataset.aglgDarkTone;
         delete document.documentElement.dataset.aglgUiStyle;
       }
-      document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 100) / 100))))});
+      document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 130) / 100))))});
     })();`;
   const swarmI18nExpr = `globalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(settingsObj.enabled && settingsObj.localizeHostUi))});`;
   const swarmBundle = swarmClients.size > 0 && (assets.hostCss?.trim() || assets.i18n?.trim())
