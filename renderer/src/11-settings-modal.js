@@ -145,6 +145,9 @@
     for (const elNode of document.querySelectorAll('.aglg-settings-scroll-host')) {
       elNode.classList.remove('aglg-settings-scroll-host');
     }
+    for (const scroller of document.querySelectorAll('[data-aglg-scrolled]')) {
+      delete scroller.dataset.aglgScrolled;
+    }
     for (const dlg of document.querySelectorAll('[data-aglg-scope], [data-aglg-has-topbar], [data-aglg-native-search], [data-aglg-active-page-key]')) {
       if (settingsFallbackRafs?.has(dlg)) {
         cancelAnimationFrame(settingsFallbackRafs.get(dlg));
@@ -570,6 +573,16 @@
       });
 
       const growHost = dlg.querySelector('[data-testid="settings-main-scroller"] > .grow.w-full');
+      const mainScroller = dlg.querySelector('[data-testid="settings-main-scroller"]');
+      const syncScrollMask = () => {
+        if (!mainScroller || !mainScroller.isConnected) return;
+        if (mainScroller.scrollTop > 4) mainScroller.dataset.aglgScrolled = '1';
+        else delete mainScroller.dataset.aglgScrolled;
+      };
+      if (mainScroller) {
+        mainScroller.addEventListener('scroll', syncScrollMask, { passive: true });
+        syncScrollMask();
+      }
       if (growHost) {
         pageObserver.observe(growHost, { childList: true });
         for (const child of Array.from(growHost.children)) {
@@ -592,6 +605,10 @@
       dlg.addEventListener('click', onDlgClick);
       settingsDlgClickCleanups.add(() => {
         pageObserver.disconnect();
+        if (mainScroller) {
+          mainScroller.removeEventListener('scroll', syncScrollMask);
+          delete mainScroller.dataset.aglgScrolled;
+        }
         const rafs = getSettingsFallbackRafs();
         const rafId = rafs.get(dlg);
         if (rafId) {
