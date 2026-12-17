@@ -317,13 +317,10 @@
       }
     }
 
-    state.pendingSends = [];
-    state.recentSentFlights = [];
-    state.trackedQueuedItems = [];
-    state.lastInteractedQueueCard = null;
-    state.lastQueueActionTs = 0;
-    state.lastUserSendIntentTs = 0;
-    state.deferredMountAfterFlight = false;
+    for (const node of document.querySelectorAll('[data-aglg-bubble-animated]')) {
+      delete node.dataset.aglgBubbleAnimated;
+    }
+
     state.sidePanelBusyUntil = 0;
     state.uiTransitionUntil = 0;
     if (state.uiTransitionTimer) {
@@ -332,12 +329,6 @@
     }
     delete document.documentElement.dataset.aglgTransitioning;
     if (typeof cancelIdleMountQueue === 'function') cancelIdleMountQueue();
-    state.lastFocusedComposer = null;
-    state.activeSendFlight?.finish?.(false);
-    state.activeSendFlight = null;
-    if (typeof clearSendHoldLayer === 'function') clearSendHoldLayer();
-    for (const node of document.querySelectorAll('[data-aglg-root="send-hold"]')) node.remove();
-    if (typeof clearStaleFlyingAttrs === 'function') clearStaleFlyingAttrs();
 
     globalThis.__aglgI18n?.setEnabled?.(false);
 
@@ -519,6 +510,14 @@
     return persistSettingsPatch(cleanPatch);
   }
 
+  function setSendBubbleStyle(style) {
+    const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'editorial';
+    state.settings.sendBubbleStyle = clean;
+    writeStoredSendBubbleStyle(clean);
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ sendBubbleStyle: clean });
+  }
+
   function setOrbsSettings(patch) {
     Object.assign(state.settings, patch);
     if (patch.orbsMode && patch.orbsMode !== 'auto' && VALID_ORB_STATES.has(patch.orbsMode)) {
@@ -582,6 +581,14 @@
     if (!commit) return null;
     syncSettingsUiAfterChange();
     return persistSettingsPatch(cleanPatch);
+  }
+
+  function setSendBubbleStyle(style) {
+    const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'editorial';
+    state.settings.sendBubbleStyle = clean;
+    writeStoredSendBubbleStyle(clean);
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ sendBubbleStyle: clean });
   }
 
   function setMacAutoRelaunch(enabled) {
@@ -683,6 +690,9 @@
     const prevLayoutRefinement = prevSettings.layoutRefinementEnabled;
     const prevSmoothStreaming = prevSettings.smoothStreamingEnabled;
     const prevStreamConfig = sanitizeSmoothStreamingConfig(prevSettings);
+    const prevSendBubbleStyle = VALID_SEND_BUBBLE_STYLES.has(prevSettings.sendBubbleStyle)
+      ? prevSettings.sendBubbleStyle
+      : readStoredSendBubbleStyle();
     const prevLocalizeHostUi = prevSettings.localizeHostUi;
     const prevMacAutoRelaunch = prevSettings.macAutoRelaunch;
     const prevShowQuotaPill = prevSettings.showQuotaPill;
@@ -715,6 +725,13 @@
       merged.smoothStreamingSpeed = prevStreamConfig.smoothStreamingSpeed;
     } else {
       merged.smoothStreamingSpeed = sanitizeSmoothStreamingConfig(nextSettings).smoothStreamingSpeed;
+    }
+    if (!nextSettings.sendBubbleStyle) {
+      merged.sendBubbleStyle = prevSendBubbleStyle;
+    } else {
+      merged.sendBubbleStyle = VALID_SEND_BUBBLE_STYLES.has(nextSettings.sendBubbleStyle)
+        ? nextSettings.sendBubbleStyle
+        : 'editorial';
     }
     if (nextSettings.localizeHostUi === undefined) {
       merged.localizeHostUi = prevLocalizeHostUi;
@@ -780,6 +797,9 @@
     }
     if (!['smoothStreamingStyle', 'smoothStreamingSpeed'].some(k => state.pendingSettingKeys.has(k))) {
       writeStoredSmoothStreamingConfig(merged);
+    }
+    if (!state.pendingSettingKeys.has('sendBubbleStyle')) {
+      writeStoredSendBubbleStyle(merged.sendBubbleStyle);
     }
     if (!state.pendingSettingKeys.has('localizeHostUi')) {
       writeStoredLocalizeHostUi(merged.localizeHostUi);

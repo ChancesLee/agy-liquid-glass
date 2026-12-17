@@ -444,109 +444,6 @@
     return { y, v };
   }
 
-  function getActiveGpuGlideOffsetY(elNode) {
-    if (!smoothStream.gpuAnim || !smoothStream.gpuContentEl || !elNode) return 0;
-    if (!smoothStream.gpuContentEl.contains(elNode)) return 0;
-    return evalGpuGlideState().y;
-  }
-
-  function getActiveGpuGlideRemainingMs(elNode) {
-    const anim = smoothStream.gpuAnim;
-    const g = smoothStream.gpuGlide;
-    if (!anim || !g || !smoothStream.gpuContentEl || !elNode) return 0;
-    if (anim.playState === 'finished' || anim.playState === 'idle') return 0;
-    if (!smoothStream.gpuContentEl.contains(elNode)) return 0;
-    const rawCt = anim.currentTime;
-    const elapsedMs = (typeof rawCt === 'number' && Number.isFinite(rawCt) && rawCt > 0)
-      ? rawCt
-      : Math.max(0, performance.now() - g.startedAt);
-    return Math.max(0, Math.round(g.durSec * 1000 - elapsedMs));
-  }
-
-  function triggerSendScrollGlide(scroller, jump, newTop, preferredDurMs = 225) {
-    const targets = resolveGpuGlideTargets(scroller);
-    if (!targets || typeof targets.contentEl.animate !== 'function') return 0;
-    const { clipEl, contentEl } = targets;
-
-    let curY = 0;
-    let curV = 0;
-    if (smoothStream.gpuContentEl === contentEl && smoothStream.gpuAnim) {
-      const stateNow = evalGpuGlideState();
-      curY = stateNow.y;
-      curV = stateNow.v;
-    } else if (smoothStream.gpuAnim || smoothStream.gpuClipEl || smoothStream.gpuContentEl) {
-      clearGpuGlide({ bakeIntoScrollTop: false });
-    }
-
-    const maxOffset = Math.min(340, Math.max(120, scroller.clientHeight * 0.48));
-    const newY0 = Math.min(newTop, maxOffset, curY + jump);
-    if (newY0 <= 0.5) {
-      if (smoothStream.gpuAnim) clearGpuGlide({ bakeIntoScrollTop: false });
-      return 0;
-    }
-
-    const durSec = Math.max(0.18, Math.min(0.27, (Number(preferredDurMs) || 225) / 1000));
-    const durMs = Math.round(durSec * 1000);
-    const omega = Math.max(5.5 / durSec, (-curV) / Math.max(1, newY0));
-    const initV = Math.abs(curV) < 1 ? (-0.68 * omega * newY0) : curV;
-    const c = initV + omega * newY0;
-    const endY = (newY0 + c * durSec) * Math.exp(-omega * durSec);
-
-    const steps = 20;
-    const frames = new Array(steps + 1);
-    frames[0] = { transform: `translate3d(0, ${newY0.toFixed(2)}px, 0)` };
-    for (let i = 1; i < steps; i++) {
-      const ratio = i / steps;
-      const s = ratio * durSec;
-      const y = Math.max(0, (newY0 + c * s) * Math.exp(-omega * s) - endY * ratio * ratio * ratio);
-      frames[i] = { transform: `translate3d(0, ${y.toFixed(2)}px, 0)` };
-    }
-    frames[steps] = { transform: 'translate3d(0, 0px, 0)' };
-
-    const prevAnim = smoothStream.gpuAnim;
-    smoothStream.gpuAnim = null;
-    if (prevAnim) {
-      try {
-        prevAnim.onfinish = null;
-        prevAnim.cancel();
-      } catch {}
-    }
-
-    clipEl.dataset.aglgGpuClip = '1';
-    contentEl.dataset.aglgGpuGliding = '1';
-    smoothStream.gpuClipEl = clipEl;
-    smoothStream.gpuContentEl = contentEl;
-
-    let anim = null;
-    try {
-      anim = contentEl.animate(frames, {
-        duration: durMs,
-        easing: 'linear',
-        fill: 'none'
-      });
-    } catch {
-      clearGpuGlide({ bakeIntoScrollTop: false });
-      return 0;
-    }
-
-    smoothStream.gpuAnim = anim;
-    smoothStream.gpuGlide = {
-      y0: newY0,
-      v0: initV,
-      omega,
-      durSec,
-      endY,
-      startedAt: performance.now()
-    };
-    anim.onfinish = () => {
-      if (smoothStream.gpuAnim === anim) {
-        clearGpuGlide({ bakeIntoScrollTop: false });
-      }
-    };
-    state.activeSendFlight?.onHostScrollGlide?.(jump, durMs);
-    return durMs;
-  }
-
   function clearGpuGlide({ bakeIntoScrollTop = false } = {}) {
     const curY = bakeIntoScrollTop ? evalGpuGlideState().y : 0;
     const anim = smoothStream.gpuAnim;
@@ -702,26 +599,6 @@
       }
 
       const now = performance.now();
-      const hasFreshSendSnap = (now - (state.lastUserSendIntentTs || 0)) < 700
-        || Boolean(state.activeSendFlight)
-        || (state.pendingSends?.length > 0 && state.pendingSends.some(p => p && (now - p.ts) < 700));
-
-      if (hasFreshSendSnap) {
-        const maxSendJump = Math.max(460, scroller.clientHeight * 0.72);
-        if (
-          isPluginUiActive()
-          && !isReducedMotion()
-          && !smoothStream.scrollbarDrag
-          && now > smoothStream.userScrollUntil
-          && jump <= maxSendJump
-          && (maxScroll - newTop) <= 64
-        ) {
-          triggerSendScrollGlide(scroller, jump, newTop);
-        } else if (jump > maxSendJump) {
-          clearGpuGlide({ bakeIntoScrollTop: false });
-        }
-        return res;
-      }
 
       if (!isSmoothStreamingActive()) {
         return res;

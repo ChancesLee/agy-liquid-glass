@@ -409,75 +409,6 @@ html[data-aglg-color-mode="white"] .aglg-smooth-caret::before {
 }
 
 
-/* Codex-style Send Flight Layer (keep visibility: visible so browser pre-rasterizes bubble textures during flight) */
-[data-aglg-flying="1"],
-[data-aglg-flying-step="1"] {
-  opacity: 0 !important;
-  pointer-events: none !important;
-  transition: none !important;
-}
-
-.aglg-send-hold {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 2147483639;
-  pointer-events: none;
-  will-change: transform, opacity;
-  contain: layout style;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow: hidden;
-  box-sizing: border-box;
-}
-
-.aglg-send-flight {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 2147483640;
-  pointer-events: none;
-  will-change: transform;
-  contain: layout style;
-  box-sizing: border-box;
-}
-
-.aglg-send-flight-corr {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  will-change: transform;
-  box-sizing: border-box;
-}
-
-.aglg-send-flight-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  will-change: transform, opacity;
-  box-sizing: border-box;
-}
-
-.aglg-send-flight-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  will-change: opacity, transform;
-  transform-origin: center;
-}
-
-.aglg-send-flight-body {
-  position: relative;
-  z-index: 1;
-  pointer-events: none;
-  overflow: hidden;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-}
-
 html:not([data-aglg-glass="on"]) {
   --aglg-stream-ink: var(--foreground, #1f1e1c);
   --aglg-stream-glow: #1e40af;
@@ -947,7 +878,7 @@ body[data-agy-theme] [data-main-content-body="true"] [data-testid="agent-respons
   contain-intrinsic-block-size: auto 260px;
 }
 
-body[data-agy-theme] [data-main-content-body="true"] [data-testid="user-input-step"]:not([data-aglg-flying="1"]) {
+body[data-agy-theme] [data-main-content-body="true"] [data-testid="user-input-step"] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 84px;
 }

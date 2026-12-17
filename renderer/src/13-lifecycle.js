@@ -89,7 +89,6 @@
     }
     if (
       (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
-      || state.activeSendFlight
       || isUiTransitioning()
     ) {
       scheduleMount();
@@ -184,17 +183,15 @@
     }
     if (
       (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
-      || state.activeSendFlight
       || isUiTransitioning()
     ) {
-      if (state.activeSendFlight) state.deferredMountAfterFlight = true;
       scheduleMount();
       return;
     }
-    state.deferredMountAfterFlight = false;
     syncPaneSurfaceAttrs();
     mountForkBannerTray();
     mountComposerCapsules();
+    if (typeof ensureHostQuotaSubscription === 'function') ensureHostQuotaSubscription();
     mountGitBranchBar();
     if (typeof mountDraftTrays === 'function') mountDraftTrays();
     mountSidebarEntry();
@@ -206,8 +203,7 @@
     if (convId !== state.lastObservedConvId || curPath !== state.lastTrackedConvUrl) {
       state.convSettledAt = performance.now();
       state.lastTrackedConvUrl = curPath;
-      state.trackedQueuedItems = [];
-      state.lastInteractedQueueCard = null;
+      if (typeof markExistingUserBubblesAnimated === 'function') markExistingUserBubblesAnimated();
       void refreshActiveGitBranch(true);
     }
     const mainBody = document.querySelector('[data-main-content-body="true"]');
@@ -237,8 +233,6 @@
         mountAttachmentClickability();
         if (typeof mountAttachmentRefBadges === 'function') mountAttachmentRefBadges();
         if (typeof mountUpdaterProgress === 'function') mountUpdaterProgress();
-        scanVisibleQueueCards();
-        refreshTrackedQueuedItemRects();
         refreshActiveResponseExitSnapshots();
       }
     ]);
@@ -248,69 +242,12 @@
     if (state.disposed || state.mountTimer !== null) return;
     const nowPerf = performance.now();
     const isSideBusy = isSidePanelTransitioning(nowPerf);
-    const isBusyMotion = Boolean(state.activeSendFlight)
-      || isSideBusy
+    const isBusyMotion = isSideBusy
       || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling());
     const delayMs = isSideBusy
       ? Math.max(140, Math.min(600, Math.ceil((state.sidePanelBusyUntil - nowPerf) + 30)))
       : (isBusyMotion ? 320 : 250);
     state.mountTimer = setTimeout(runMount, delayMs);
-  }
-
-  function captureSendActionFromEventTarget(target, { isPointerDown = false } = {}) {
-    if (!target || !isPluginUiActive() || isReducedMotion()) return;
-    const targetEl = target.nodeType === 1 ? target : target.parentElement;
-    if (!targetEl || targetEl.closest?.('[data-aglg-root]')) return;
-
-    const btn = targetEl.closest?.('button, [role="button"]');
-    if (btn && !btn.closest?.('[role="menu"], [role="listbox"], .surface-composer-card')) {
-      const queueCard = findQueueCardForButton(btn);
-      if (queueCard) {
-        const snap = snapshotQueueCard(queueCard);
-        if (snap) state.lastInteractedQueueCard = snap;
-        state.lastQueueActionTs = performance.now();
-        if (classifySendTrigger(btn) === 'immediate' || !isQueueDestructiveOrEditButton(btn)) {
-          capturePendingFromQueueCard(queueCard, 'immediate', snap);
-        }
-        return;
-      }
-    }
-
-    if (isPointerDown) return;
-
-    const menuBtn = targetEl.closest?.('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"], [data-testid*="menu"] button');
-    if (menuBtn) {
-      const mode = classifySendTrigger(menuBtn, { inMenu: true });
-      if (mode === 'immediate') {
-        const prevLen = state.pendingSends.length;
-        capturePendingSend(resolveActiveComposer(), 'immediate');
-        if (state.pendingSends.length === prevLen) {
-          const now = performance.now();
-          const fallbackItem = (state.lastInteractedQueueCard && (now - state.lastInteractedQueueCard.ts) < 10_000)
-            ? state.lastInteractedQueueCard
-            : state.trackedQueuedItems[0];
-          if (fallbackItem) {
-            capturePendingFromQueueCard(fallbackItem.el?.isConnected ? fallbackItem.el : null, 'immediate', fallbackItem);
-          }
-        }
-      } else if (mode) {
-        capturePendingSend(resolveActiveComposer(), mode);
-      }
-      return;
-    }
-
-    const composerBtn = targetEl.closest?.('.surface-composer button, .surface-composer [role="button"]');
-    if (composerBtn) {
-      const mode = classifySendTrigger(composerBtn, { inComposer: true });
-      if (mode) {
-        capturePendingSend(composerBtn.closest('.surface-composer'), mode);
-      }
-      return;
-    }
-
-    if (btn && classifySendTrigger(btn) === 'immediate') {
-      capturePendingSend(resolveActiveComposer(), 'immediate');
-    }
   }
 
   const onDocPointerDown = e => {
@@ -323,7 +260,6 @@
           markSidePanelTransition(420);
         }
       }
-      captureSendActionFromEventTarget(e.target, { isPointerDown: true });
     }
   };
   document.addEventListener('pointerdown', onDocPointerDown, true);
@@ -389,7 +325,6 @@
         markSidePanelTransition(480);
       }
     }
-    captureSendActionFromEventTarget(e.target, { isPointerDown: false });
     if (e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
         if (!state.disposed) {
@@ -401,15 +336,6 @@
   };
   document.addEventListener('click', onDocClick, true);
   cleanupFns.push(() => document.removeEventListener('click', onDocClick, true));
-
-  const onFocusIn = e => {
-    const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
-    if (editable) {
-      state.lastFocusedComposer = editable.closest('.surface-composer');
-    }
-  };
-  document.addEventListener('focusin', onFocusIn, true);
-  cleanupFns.push(() => document.removeEventListener('focusin', onFocusIn, true));
 
   const onDocContextMenu = e => {
     if (!isPluginUiActive()) return;
@@ -442,14 +368,6 @@
       else if (state.activePopover) closePopover();
       else if (state.activeFallbackDrawer) closeFallbackDrawer();
       else if (state.dashboardOpen) closeDashboard();
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      if (!isPluginUiActive()) return;
-      const editable = e.target?.closest?.('.surface-composer [contenteditable="true"], .surface-composer textarea');
-      if (editable) {
-        const composerEl = editable.closest('.surface-composer');
-        state.lastFocusedComposer = composerEl;
-        capturePendingSend(composerEl, (e.metaKey || e.ctrlKey || e.altKey) ? 'immediate' : 'send');
-      }
     } else if ((e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
         if (!state.disposed) {
@@ -470,7 +388,6 @@
     closeDropdown(true);
     if (state.activePopover) positionPopover(state.activePopover.el, state.activePopover.anchorEl);
     if (state.dashboardOpen) syncSidebarOffset();
-    refreshTrackedQueuedItemRects();
     const active = document.activeElement;
     if (active && caretEntries.has(active)) scheduleSmoothCaret(active);
   };
@@ -484,143 +401,7 @@
     if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
   });
 
-  function clearStaleFlyingAttrs() {
-    if (typeof clearSendHoldLayer === 'function') clearSendHoldLayer();
-    for (const node of document.querySelectorAll('[data-aglg-flying]')) {
-      delete node.dataset.aglgFlying;
-    }
-    for (const node of document.querySelectorAll('[data-aglg-flying-step]')) {
-      delete node.dataset.aglgFlyingStep;
-    }
-  }
-
-  function matchPendingForBubble(bubble, isLastBubble) {
-    const list = state.pendingSends;
-    if (!list.length || !bubble) return null;
-    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
-    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
-
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      const snippet = p.textSnippet || '';
-      if (snippet && bubbleSnippet) {
-        if (snippet.length === 1) {
-          if (bubbleSnippet === snippet) {
-            list.splice(i, 1);
-            return p;
-          }
-        } else {
-          const prefix = snippet.slice(0, Math.min(28, snippet.length));
-          const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
-          if (bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix)) {
-            list.splice(i, 1);
-            return p;
-          }
-        }
-      }
-    }
-
-    if (!bubbleSnippet && bubbleHasAtt) {
-      const idx = list.findIndex(p => !p.textSnippet && p.hasAttachment);
-      if (idx >= 0) return list.splice(idx, 1)[0];
-    }
-
-    if (isLastBubble && list.length === 1) {
-      const only = list[0];
-      if (!only.textSnippet || !bubbleSnippet || bubbleSnippet.includes(only.textSnippet.slice(0, 12))) {
-        list.shift();
-        return only;
-      }
-    }
-    return null;
-  }
-
-  function matchTrackedQueueItemForBubble(bubble) {
-    const items = state.trackedQueuedItems;
-    if (!items.length || !bubble) return null;
-    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
-    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      const snippet = item?.textSnippet || '';
-      let matched = false;
-      if (snippet && bubbleSnippet) {
-        if (snippet.length === 1) {
-          matched = bubbleSnippet === snippet;
-        } else {
-          const prefix = snippet.slice(0, Math.min(28, snippet.length));
-          const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
-          matched = bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix);
-        }
-      } else if (!bubbleSnippet && bubbleHasAtt && !snippet && item.hasAttachment) {
-        matched = true;
-      }
-      if (!matched) continue;
-      items.splice(i, 1);
-      const liveRect = item.el?.isConnected ? item.el.getBoundingClientRect() : null;
-      const cardRect = (liveRect && liveRect.width > 0 && liveRect.height > 0) ? liveRect : item.lastRect;
-      if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return null;
-      const textRect = item.el?.isConnected ? measureCardTextRect(item.el) : (item.lastTextRect || cardRect);
-      const now = performance.now();
-      return {
-        ts: now,
-        expiresAt: now + 15000,
-        mode: 'dequeue',
-        sourceKind: 'queue-card',
-        sourceCardEl: item.el || null,
-        composerRect: cardRect,
-        inputRect: cardRect,
-        textRect,
-        fontStyle: item.fontStyle || null,
-        textSnippet: snippet,
-        hasAttachment: Boolean(item.hasAttachment)
-      };
-    }
-    return null;
-  }
-
-  function matchInteractedQueueCardForBubble(bubble) {
-    const item = state.lastInteractedQueueCard;
-    if (!item || !bubble) return null;
-    if ((performance.now() - item.ts) > 15_000) {
-      state.lastInteractedQueueCard = null;
-      return null;
-    }
-    const bubbleSnippet = normalizeFlightText(bubble.textContent || '');
-    const bubbleHasAtt = Boolean(bubble.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
-    const snippet = item.textSnippet || '';
-    let matched = false;
-    if (snippet && bubbleSnippet) {
-      if (snippet.length === 1) matched = bubbleSnippet === snippet;
-      else {
-        const prefix = snippet.slice(0, Math.min(28, snippet.length));
-        const bubblePrefix = bubbleSnippet.slice(0, Math.min(28, bubbleSnippet.length));
-        matched = bubbleSnippet.includes(prefix) || snippet.includes(bubblePrefix);
-      }
-    } else if (!bubbleSnippet && bubbleHasAtt && !snippet && item.hasAttachment) {
-      matched = true;
-    }
-    if (!matched) return null;
-    state.lastInteractedQueueCard = null;
-    const cardRect = item.lastRect;
-    if (!cardRect || cardRect.width <= 0 || cardRect.height <= 0) return null;
-    return {
-      ts: performance.now(),
-      expiresAt: performance.now() + 15000,
-      mode: 'immediate',
-      sourceKind: 'queue-card',
-      sourceCardEl: item.el || null,
-      composerRect: cardRect,
-      inputRect: cardRect,
-      textRect: item.lastTextRect || cardRect,
-      fontStyle: item.fontStyle || null,
-      textSnippet: snippet,
-      hasAttachment: Boolean(item.hasAttachment)
-    };
-  }
-
   let lastCancelCheckPerf = 0;
-  let hadFlyingState = false;
   let orbsSyncRaf = 0;
   let branchSwitchRaf = 0;
   const ORB_WATCH_SELECTOR = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], [data-testid="tool-group-elapsed"], .animate-shimmer-text';
@@ -640,6 +421,12 @@
       markUiTransition(380);
       syncPaneSurfaceAttrs();
       mountForkBannerTray();
+      if (
+        typeof markExistingUserBubblesAnimated === 'function'
+        && (document.querySelectorAll('[data-testid="user-message-bubble"]').length > 1 || document.querySelector('[data-testid="agent-response"]'))
+      ) {
+        markExistingUserBubblesAnimated();
+      }
       if (!branchSwitchRaf && typeof mountGitBranchBar === 'function') {
         branchSwitchRaf = requestAnimationFrame(() => {
           branchSwitchRaf = 0;
@@ -653,32 +440,16 @@
     const nowPerf = performance.now();
     const inConvSwitchWindow = routeSwitched || (nowPerf - smoothStream.convSwitchedAt) <= 700;
     const strictlyGenerating = inConvSwitchWindow ? isHostStrictlyGeneratingNow() : false;
-    const needBubbleCheck = !inConvSwitchWindow && (
-      state.pendingSends.length > 0
-      || state.trackedQueuedItems.length > 0
-      || Boolean(state.lastInteractedQueueCard)
-      || (nowPerf - smoothStream.lastGeneratingTs) < 12_000
-      || (nowPerf - state.lastQueueActionTs) < 12_000
-    );
+    const needBubbleCheck = isPluginUiActive()
+      && !isReducedMotion()
+      && (state.settings.sendBubbleStyle || 'editorial') !== 'off';
     if (nowPerf - lastCancelCheckPerf >= 120) {
       lastCancelCheckPerf = nowPerf;
       if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
         smoothStream.lastGeneratingTs = nowPerf;
       }
     }
-    if (state.pendingSends.length) {
-      state.pendingSends = state.pendingSends.filter(p => p && nowPerf < p.expiresAt);
-    }
-    const hasFlyingNow = state.pendingSends.length > 0 || Boolean(state.activeSendFlight);
-    if (hasFlyingNow) {
-      hadFlyingState = true;
-    } else if (hadFlyingState) {
-      hadFlyingState = false;
-      clearStaleFlyingAttrs();
-    }
-    const checkComposerPending = state.pendingSends.some(p => p.sourceKind === 'composer');
     const addedUserBubbles = [];
-    const addedNonBubbleNodes = [];
     let hasRemovedNodes = false;
     let hasAddedElements = false;
     let needFilePreviewSync = false;
@@ -686,8 +457,6 @@
     const agentResponseRecords = [];
     const isNonPluginNode = n => n?.nodeType === 1 && !n.hasAttribute?.('data-aglg-root') && !n.closest?.('[data-aglg-root]');
     const fastSkipBulk = (inConvSwitchWindow || isUiTransitioning(nowPerf))
-      && !hasFlyingNow
-      && state.trackedQueuedItems.length === 0
       && records.length > 16;
 
     if (fastSkipBulk) {
@@ -828,19 +597,13 @@
           needFilePreviewSync = true;
         }
         if (needBubbleCheck) {
-          let matchedBubble = false;
           if (node.matches?.('[data-testid="user-message-bubble"]')) {
             addedUserBubbles.push(node);
-            matchedBubble = true;
           } else if (node.querySelectorAll) {
             const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
             if (innerBubbles.length) {
               for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
-              matchedBubble = true;
             }
-          }
-          if (!matchedBubble && checkComposerPending) {
-            addedNonBubbleNodes.push(node);
           }
         }
       }
@@ -854,86 +617,32 @@
     }
     }
 
-    if ((hasAddedElements || hasRemovedNodes) && state.activeSendFlight) {
-      if (hasAddedElements) state.activeSendFlight.syncExternalFooters?.();
-      state.activeSendFlight.markLayoutDirty?.();
-    }
-
-    if ((hasRemovedNodes || addedUserBubbles.length > 0) && state.trackedQueuedItems.length > 0) {
-      refreshTrackedQueuedItemRects();
-    }
-
-    if (addedUserBubbles.length > 0 && addedUserBubbles.length <= 2) {
-      const allBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
-      const lastGlobalBubble = allBubbles[allBubbles.length - 1];
-      for (const candidate of addedUserBubbles) {
-        if (candidate.dataset.aglgFlown === '1') continue;
-        const directPending = matchPendingForBubble(candidate, candidate === lastGlobalBubble);
-        let pending = directPending
-          || matchTrackedQueueItemForBubble(candidate)
-          || matchInteractedQueueCardForBubble(candidate);
-        if (
-          !pending
+    if (addedUserBubbles.length > 0) {
+      if (addedUserBubbles.length > 2) {
+        for (const bubble of addedUserBubbles) {
+          bubble.dataset.aglgBubbleAnimated = '1';
+        }
+      } else {
+        const allBubbles = [...document.querySelectorAll('[data-testid="user-message-bubble"]')];
+        const minTailIdx = Math.max(0, allBubbles.length - addedUserBubbles.length);
+        const isFirstMessageInNewConv = allBubbles.length === 1
           && addedUserBubbles.length === 1
-          && candidate === lastGlobalBubble
-          && isPluginUiActive()
-          && !isReducedMotion()
-          && (nowPerf - state.convSettledAt) > 1200
+          && !document.querySelector('[data-testid="agent-response"]');
+        const canAnimate = isFirstMessageInNewConv || (
+          !inConvSwitchWindow
+          && !isUiTransitioning(nowPerf)
+          && (nowPerf - state.convSettledAt) > 500
           && location.pathname === state.lastTrackedConvUrl
-          && ((nowPerf - smoothStream.lastGeneratingTs) < 12_000 || (nowPerf - state.lastQueueActionTs) < 12_000)
-        ) {
-          pending = buildSyntheticQueueOriginPending(candidate);
-        }
-        if (pending) {
-          const bSnippet = normalizeFlightText(candidate.textContent || '');
-          const bHasAtt = Boolean(candidate.querySelector('img, [data-testid*="attachment"], [data-testid*="media"], [data-testid*="chip"]'));
-          if (
-            (!directPending || pending.sourceKind === 'queue-card')
-            && isRecentlyFlownForText(bSnippet || pending.textSnippet, bHasAtt || pending.hasAttachment, pending.sourceCardEl)
-          ) {
-            clearConsumedQueueTracking(pending, candidate);
-            continue;
+        );
+        for (const candidate of addedUserBubbles) {
+          if (candidate.dataset.aglgBubbleAnimated === '1') continue;
+          const idx = allBubbles.indexOf(candidate);
+          if (canAnimate && idx >= minTailIdx && typeof animateNativeUserBubble === 'function') {
+            animateNativeUserBubble(candidate);
+          } else {
+            candidate.dataset.aglgBubbleAnimated = '1';
           }
-          candidate.dataset.aglgFlown = '1';
-          recordSentFlightFingerprint(pending, candidate);
-          clearConsumedQueueTracking(pending, candidate);
-          state.activeSendFlight?.finish?.(false);
-          state.activeSendFlight = null;
-          clearStaleFlyingAttrs();
-          animateSentMessageBubble(candidate, pending);
         }
-      }
-    }
-
-    if (addedNonBubbleNodes.length > 0 && state.pendingSends.some(p => p.sourceKind === 'composer')) {
-      for (let i = 0; i < state.pendingSends.length; i++) {
-        const pending = state.pendingSends[i];
-        if (pending.sourceKind !== 'composer') continue;
-        const cardEl = findQueuedCardCandidate(addedNonBubbleNodes, pending);
-        if (!cardEl) continue;
-        state.pendingSends.splice(i, 1);
-        i -= 1;
-        const cardRect = cardEl.getBoundingClientRect();
-        state.trackedQueuedItems.push({
-          el: cardEl,
-          textSnippet: pending.textSnippet || extractCardMessageText(cardEl),
-          hasAttachment: pending.hasAttachment,
-          fontStyle: pending.fontStyle,
-          lastRect: cardRect,
-          lastTextRect: measureCardTextRect(cardEl),
-          ts: nowPerf
-        });
-        while (state.trackedQueuedItems.length > 12) state.trackedQueuedItems.shift();
-        state.activeSendFlight?.finish?.(false);
-        state.activeSendFlight = null;
-        clearStaleFlyingAttrs();
-        animateMessageFlight(cardEl, pending, { isBubble: false });
-        requestAnimationFrame(() => {
-          if (!state.disposed) refreshTrackedQueuedItemRects();
-        });
-        setTimeout(() => {
-          if (!state.disposed) refreshTrackedQueuedItemRects();
-        }, 220);
       }
     }
     if (responseMarkdownRecords.length > 0) handleResponseMarkdownMutations(responseMarkdownRecords);
@@ -1088,7 +797,6 @@
     pointerRafId = 0;
     if (
       state.disposed
-      || state.activeSendFlight
       || isSidePanelTransitioning()
       || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
     ) {
@@ -1117,7 +825,6 @@
     if (
       state.disposed
       || document.hidden
-      || state.activeSendFlight
       || isSidePanelTransitioning()
       || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
     ) {
@@ -1172,11 +879,7 @@
         });
     }
     if (!isPluginUiActive()) return;
-    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || state.activeSendFlight || isSidePanelTransitioning()) return;
-    if (isHostGeneratingNow() || state.trackedQueuedItems.length > 0) {
-      scanVisibleQueueCards();
-      if (state.trackedQueuedItems.length > 0) refreshTrackedQueuedItemRects();
-    }
+    if ((typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling()) || isSidePanelTransitioning()) return;
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
     const liveExec = readLiveExecutionStatus(convId);
@@ -1190,9 +893,6 @@
     if (turnJustFinished) {
       void refreshActiveTelemetry(true);
       void refreshActiveGitBranch(true);
-      if (!state.liveQuota.loading && now - (state.liveQuota.fetchedAt || 0) >= 15_000 && typeof fetchLiveQuota === 'function') {
-        void fetchLiveQuota(false);
-      }
       if (state.dashboardOpen && typeof loadDashboardData === 'function') {
         void loadDashboardData({ silent: true });
       }
@@ -1207,25 +907,8 @@
     ) {
       void loadDashboardData({ silent: true });
     }
-    if (
-      state.dashboardOpen
-      && state.activeTab === 'quota'
-      && !state.liveQuota.loading
-      && (!state.liveQuota.fetchedAt || now - state.liveQuota.fetchedAt >= 30_000)
-      && typeof fetchLiveQuota === 'function'
-    ) {
-      void fetchLiveQuota(false);
-    }
     if (now - state.lastGitFetchMs >= 10_000) {
       void refreshActiveGitBranch(false);
-    }
-    if (
-      activeGroup
-      && !state.liveQuota.loading
-      && (!state.liveQuota.fetchedAt || now - state.liveQuota.fetchedAt >= 60_000)
-      && typeof fetchLiveQuota === 'function'
-    ) {
-      void fetchLiveQuota(false);
     }
     if (!state.receivedRunningProjectsPush || now - state.lastRunningProjectsFetchMs >= 30_000) {
       void refreshRunningProjects();
@@ -1261,6 +944,7 @@
     teardownMountedUi();
     if (typeof stopAllGitCommitPolls === 'function') stopAllGitCommitPolls();
     if (typeof stopAllCompactPolls === 'function') stopAllCompactPolls();
+    if (typeof disposeHostQuotaSubscription === 'function') disposeHostQuotaSubscription();
     orbIo?.disconnect?.();
     orbInstances.clear();
     globalThis.__aglgI18n?.dispose?.();

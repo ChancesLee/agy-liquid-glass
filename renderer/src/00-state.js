@@ -13,8 +13,11 @@
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const SMOOTH_STREAMING_CONFIG_STORAGE_KEY = 'aglg.smoothStreamingConfig';
   const VALID_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
+  const SEND_BUBBLE_STYLE_STORAGE_KEY = 'aglg.sendBubbleStyle';
+  const VALID_SEND_BUBBLE_STYLES = new Set(['off', 'editorial', 'spring', 'corner', 'glass', 'diagonal']);
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
+  const LIVE_QUOTA_SNAPSHOT_STORAGE_KEY = 'aglg.liveQuotaSnapshot';
   const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
   const USD_TO_CNY = 7.25;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -152,6 +155,21 @@
     } catch {}
   }
 
+  function readStoredSendBubbleStyle() {
+    try {
+      const v = localStorage.getItem(SEND_BUBBLE_STYLE_STORAGE_KEY);
+      if (VALID_SEND_BUBBLE_STYLES.has(v)) return v;
+    } catch {}
+    return 'editorial';
+  }
+
+  function writeStoredSendBubbleStyle(style) {
+    try {
+      const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'editorial';
+      localStorage.setItem(SEND_BUBBLE_STYLE_STORAGE_KEY, clean);
+    } catch {}
+  }
+
   function readStoredLocalizeHostUi() {
     try {
       const v = localStorage.getItem(I18N_STORAGE_KEY);
@@ -197,9 +215,63 @@
     } catch {}
   }
 
+  function sanitizeStoredQuotaGroups(rawGroups) {
+    if (!Array.isArray(rawGroups)) return [];
+    const out = [];
+    for (const g of rawGroups) {
+      if (!g || typeof g !== 'object') continue;
+      const displayName = String(g.displayName || '').trim() || '模型额度';
+      const rawBuckets = Array.isArray(g.buckets) ? g.buckets : [];
+      const buckets = [];
+      for (const b of rawBuckets) {
+        if (!b || typeof b !== 'object') continue;
+        const frac = typeof b.remainingFraction === 'number' && Number.isFinite(b.remainingFraction)
+          ? Math.max(0, Math.min(1, b.remainingFraction))
+          : null;
+        const resetTimeMs = typeof b.resetTimeMs === 'number' && Number.isFinite(b.resetTimeMs) && b.resetTimeMs > 0
+          ? b.resetTimeMs
+          : null;
+        buckets.push({
+          bucketId: String(b.bucketId || ''),
+          window: b.window === 'weekly' || /weekly/i.test(b.bucketId || '') ? 'weekly' : '5h',
+          remainingFraction: frac,
+          resetTimeMs
+        });
+      }
+      if (buckets.length > 0) {
+        out.push({ displayName, buckets });
+      }
+    }
+    return out;
+  }
+
+  function readStoredLiveQuotaSnapshot() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LIVE_QUOTA_SNAPSHOT_STORAGE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return { groups: [], fetchedAt: 0 };
+      const fetchedAt = Number(raw.fetchedAt);
+      if (!Number.isFinite(fetchedAt) || fetchedAt <= 0) return { groups: [], fetchedAt: 0 };
+      const groups = sanitizeStoredQuotaGroups(raw.groups);
+      return groups.length ? { groups, fetchedAt } : { groups: [], fetchedAt: 0 };
+    } catch {
+      return { groups: [], fetchedAt: 0 };
+    }
+  }
+
+  function writeStoredLiveQuotaSnapshot(groups, fetchedAt) {
+    try {
+      const ts = Number(fetchedAt);
+      if (!Array.isArray(groups) || !groups.length || !Number.isFinite(ts) || ts <= 0) return;
+      const sanitized = sanitizeStoredQuotaGroups(groups);
+      if (!sanitized.length) return;
+      localStorage.setItem(LIVE_QUOTA_SNAPSHOT_STORAGE_KEY, JSON.stringify({ groups: sanitized, fetchedAt: ts }));
+    } catch {}
+  }
+
   const storedOrbs = readStoredOrbsSettings();
   const storedGlassOptics = readStoredGlassOptics();
   const storedSmoothStreamingConfig = readStoredSmoothStreamingConfig();
+  const storedLiveQuota = readStoredLiveQuotaSnapshot();
 
   const state = {
     disposed: false,
@@ -211,6 +283,7 @@
       smoothStreamingEnabled: readStoredSmoothStreaming(),
       smoothStreamingStyle: storedSmoothStreamingConfig.smoothStreamingStyle,
       smoothStreamingSpeed: storedSmoothStreamingConfig.smoothStreamingSpeed,
+      sendBubbleStyle: readStoredSendBubbleStyle(),
       localizeHostUi: readStoredLocalizeHostUi(),
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
@@ -259,10 +332,10 @@
     liveQuota: {
       loading: false,
       error: '',
-      fetchedAt: 0,
-      lastForceAt: 0,
+      fetchedAt: storedLiveQuota.fetchedAt,
       notice: '',
-      groups: []
+      source: storedLiveQuota.groups.length ? 'cache' : 'empty',
+      groups: storedLiveQuota.groups
     },
     agyCli: {
       loading: false,
@@ -327,13 +400,6 @@
     lastRunningProjectsFetchMs: 0,
     receivedRunningProjectsPush: false,
     runningProjectsRpcUnsupported: false,
-    pendingSends: [],
-    recentSentFlights: [],
-    trackedQueuedItems: [],
-    lastInteractedQueueCard: null,
-    lastQueueActionTs: 0,
-    lastUserSendIntentTs: 0,
-    deferredMountAfterFlight: false,
     sidePanelBusyUntil: 0,
     uiTransitionUntil: 0,
     uiTransitionTimer: null,
@@ -342,9 +408,6 @@
     idleMountQueue: [],
     convSettledAt: performance.now(),
     lastTrackedConvUrl: '',
-    lastFocusedComposer: null,
-    activeSendFlight: null,
-    activeSendHold: null,
     activeFileMenu: null,
     activeFallbackDrawer: null,
     lastClickedFile: null,
