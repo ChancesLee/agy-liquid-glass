@@ -657,6 +657,14 @@
     return insertTextInEditable(inputEl, text);
   }
 
+  function readEditableText(inputEl) {
+    if (!inputEl) return '';
+    if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT' || inputEl.value !== undefined) {
+      return String(inputEl.value ?? '');
+    }
+    return String(inputEl.textContent || '').replace(/[\u200B\u200C\u200D\uFEFF]/g, '');
+  }
+
   function hasCompactSlashPill(inputEl) {
     if (!inputEl) return false;
     const ed = inputEl.__lexicalEditor;
@@ -859,71 +867,119 @@
         return;
       }
       const currentText = readEditableText(input).trim();
-      if (currentText && currentText !== '/compact' && !hasCompactSlashPill(input)) {
-        showToast('输入框有未发送内容，请先清空后再一键压缩', true);
-        return;
+      const draftBinding = typeof resolveComposerDraftBinding === 'function'
+        ? resolveComposerDraftBinding(card)
+        : null;
+      const hasOnlyCompactCmd = (hasCompactSlashPill(input) || currentText === '/compact')
+        && (!draftBinding || draftBinding.getMedia().length === 0)
+        && (!currentText || currentText === '/compact' || currentText === 'compact');
+      const hasUnsentUserContent = !hasOnlyCompactCmd && (
+        (draftBinding && typeof hasComposerContent === 'function' && hasComposerContent(draftBinding))
+        || Boolean(currentText)
+      );
+
+      let savedDraft = null;
+      let savedFallbackText = '';
+      if (hasUnsentUserContent) {
+        if (draftBinding && typeof captureDraftSnapshot === 'function') {
+          savedDraft = captureDraftSnapshot(draftBinding);
+          if (typeof clearComposerState === 'function') {
+            clearComposerState(draftBinding);
+          }
+          if (savedDraft.media.length > 0) {
+            await waitNextFrame();
+            await waitNextFrame();
+            if (state.disposed) return;
+          }
+        } else {
+          savedFallbackText = currentText;
+        }
       }
 
-      if (!hasCompactSlashPill(input)) {
-        const injected = insertCompactSlashPillDirectly(card, input);
-        if (!injected) {
-          if (!clearEditableInput(input)) {
-            showToast('无法清空当前输入框', true);
-            return;
-          }
-          await waitNextFrame();
-          if (state.disposed) return;
-          document.documentElement.dataset.aglgSuppressSlashMenu = '1';
-          try {
-            if (!insertTextInEditable(input, '/compact')) {
-              showToast('无法写入 /compact 指令', true);
+      try {
+        if (!hasCompactSlashPill(input)) {
+          const injected = insertCompactSlashPillDirectly(card, input);
+          if (!injected) {
+            if (!clearEditableInput(input)) {
+              showToast('无法清空当前输入框', true);
               return;
             }
-            const optEl = await waitUntilCondition(() => hasCompactSlashPill(input) || findCompactSlashOption(), 900, 40);
+            await waitNextFrame();
             if (state.disposed) return;
-            if (optEl && optEl !== true) {
-              selectCompactSlashOption(optEl, input);
+            document.documentElement.dataset.aglgSuppressSlashMenu = '1';
+            try {
+              if (!insertTextInEditable(input, '/compact')) {
+                showToast('无法写入 /compact 指令', true);
+                return;
+              }
+              const optEl = await waitUntilCondition(() => hasCompactSlashPill(input) || findCompactSlashOption(), 900, 40);
+              if (state.disposed) return;
+              if (optEl && optEl !== true) {
+                selectCompactSlashOption(optEl, input);
+              }
+              await waitUntilCondition(() => hasCompactSlashPill(input), 600, 40);
+              if (state.disposed) return;
+            } finally {
+              delete document.documentElement.dataset.aglgSuppressSlashMenu;
             }
-            await waitUntilCondition(() => hasCompactSlashPill(input), 600, 40);
-            if (state.disposed) return;
-          } finally {
-            delete document.documentElement.dataset.aglgSuppressSlashMenu;
           }
         }
-      }
 
-      if (!hasCompactSlashPill(input)) {
-        clearEditableInput(input);
-        showToast('未检测到原生 /compact 斜杠菜单，请在输入框输入 /compact 后从菜单点选', true);
-        return;
-      }
-
-      await waitNextFrame();
-      if (state.disposed) return;
-
-      const submitInfo = typeof resolveComposerSubmitHandle === 'function'
-        ? resolveComposerSubmitHandle(card)
-        : null;
-      if (submitInfo && !submitInfo.sendBlock && typeof submitInfo.submit === 'function') {
-        try {
-          submitInfo.submit(submitInfo.editor, undefined);
-        } catch {
-          const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-          if (sendBtn) sendBtn.click();
-          else dispatchEnterOnInput(input);
+        if (!hasCompactSlashPill(input)) {
+          clearEditableInput(input);
+          showToast('未检测到原生 /compact 斜杠菜单，请在输入框输入 /compact 后从菜单点选', true);
+          return;
         }
-      } else {
-        const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-        if (sendBtn) {
-          sendBtn.click();
-        } else {
-          dispatchEnterOnInput(input);
-          await new Promise(resolve => setTimeout(resolve, 90));
-          if (state.disposed) return;
-          if (hasCompactSlashPill(input) || readEditableText(input).trim()) {
-            const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
-            if (btnRetry) btnRetry.click();
+
+        await waitNextFrame();
+        if (state.disposed) return;
+
+        const submitInfo = typeof resolveComposerSubmitHandle === 'function'
+          ? resolveComposerSubmitHandle(card)
+          : null;
+        if (submitInfo && !submitInfo.sendBlock && typeof submitInfo.submit === 'function') {
+          try {
+            submitInfo.submit(submitInfo.editor, undefined);
+          } catch {
+            const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+            if (sendBtn) sendBtn.click();
             else dispatchEnterOnInput(input);
+          }
+        } else {
+          const sendBtn = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+          if (sendBtn) {
+            sendBtn.click();
+          } else {
+            dispatchEnterOnInput(input);
+            await new Promise(resolve => setTimeout(resolve, 90));
+            if (state.disposed) return;
+            if (hasCompactSlashPill(input) || readEditableText(input).trim()) {
+              const btnRetry = card.querySelector('[data-testid="send-button"]:not(:disabled), .agy-send-button:not(:disabled), button[type="submit"]:not(:disabled)');
+              if (btnRetry) btnRetry.click();
+              else dispatchEnterOnInput(input);
+            }
+          }
+        }
+
+        if (savedDraft || savedFallbackText) {
+          await waitUntilCondition(() => !hasCompactSlashPill(input) && !readEditableText(input).trim(), 2000, 40);
+          if (!state.disposed) await waitNextFrame();
+        }
+      } finally {
+        if ((savedDraft || savedFallbackText) && !state.disposed) {
+          const restoreCard = card?.isConnected
+            ? card
+            : (anchorEl?.closest?.('.surface-composer-card') || document.querySelector('.surface-composer-card'));
+          if (restoreCard?.isConnected) {
+            const restoreBinding = typeof resolveComposerDraftBinding === 'function'
+              ? resolveComposerDraftBinding(restoreCard)
+              : null;
+            if (savedDraft && restoreBinding && typeof applyDraftSnapshot === 'function') {
+              applyDraftSnapshot(restoreBinding, savedDraft);
+            } else if (savedFallbackText) {
+              const restoreInput = restoreCard.querySelector?.('div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], .surface-composer textarea');
+              if (restoreInput) setComposerInputText(restoreInput, savedFallbackText);
+            }
           }
         }
       }
