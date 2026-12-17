@@ -274,6 +274,30 @@ html[data-aglg-color-mode="white"][data-aglg-specular="on"] .aglg-popover:hover 
   html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-popover::after {
     opacity: 0.94;
   }
+
+  html[data-aglg-glass="on"]:not([data-aglg-color-mode="white"]):not([data-aglg-ui-style="flat"])[data-aglg-specular="on"] .aglg-popover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1px;
+    opacity: 0.16;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    -webkit-mask-composite: xor;
+    background: var(--studio-glass-rim);
+    transition: opacity var(--motion-short) var(--motion-ease);
+  }
+
+  html[data-aglg-glass="on"]:not([data-aglg-color-mode="white"]):not([data-aglg-ui-style="flat"])[data-aglg-specular="on"] .aglg-popover:hover::after {
+    opacity: 0.72;
+    background:
+      radial-gradient(200px circle at var(--aglg-mx, 50%) var(--aglg-my, 0%), rgb(255 255 255 / 54%), rgb(255 255 255 / 14%) 45%, transparent 74%),
+      var(--studio-glass-rim);
+  }
 }
 
 .aglg-popover[data-aglg-closing="1"] {
@@ -618,6 +642,19 @@ html[data-aglg-color-mode="white"] .aglg-ctx-compact-btn[data-state="done"] {
 .aglg-branch-trigger:active {
   transform: scale(0.98);
   outline: none !important;
+}
+
+.aglg-branch-trigger svg {
+  transition: transform 260ms var(--motion-lens-spring);
+}
+
+.aglg-branch-trigger:hover svg {
+  transform: scale(1.08);
+}
+
+.aglg-branch-trigger:hover svg path {
+  stroke-dasharray: 22;
+  animation: aglg-icon-stroke-pulse 420ms var(--motion-swap);
 }
 
 html[data-aglg-color-mode="dark"] .aglg-branch-trigger,
@@ -1886,6 +1923,14 @@ html[data-aglg-glass="on"] .aglg-draft-tray[data-aglg-placement="top-left"] {
 
 .aglg-draft-btn:active {
   transform: scale(0.94);
+}
+
+.aglg-draft-btn svg {
+  transition: transform 240ms var(--motion-lens-spring);
+}
+
+.aglg-draft-btn:hover svg {
+  transform: translate3d(0, -1px, 0) scale(1.08);
 }
 
 .aglg-draft-btn-save[data-empty="1"] {

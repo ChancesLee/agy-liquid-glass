@@ -425,3 +425,53 @@ html[data-aglg-color-mode="white"] [data-testid="status-unread-dot"] > div:last-
   }
 }
 
+/* Sidebar icon hover micro-interactions (lucide-animated style) */
+div.bg-sidebar :is([data-testid="new-conversation-button"], button:has(svg.lucide-plus)) svg {
+  transition: transform 280ms var(--motion-lens-spring);
+}
+
+div.bg-sidebar :is([data-testid="new-conversation-button"], button:has(svg.lucide-plus)):hover svg {
+  transform: rotate(90deg) scale(1.06);
+}
+
+div.bg-sidebar :is(button:has(svg.lucide-settings), [data-testid*="settings" i]) svg {
+  transition: transform 320ms var(--motion-lens-spring);
+}
+
+div.bg-sidebar :is(button:has(svg.lucide-settings), [data-testid*="settings" i]):hover svg {
+  transform: rotate(52deg);
+}
+
+/* Empty-conversation central welcome Logo caustic breathe & click ripple */
+[data-aglg-welcome-logo="1"] {
+  cursor: pointer;
+  transform-origin: center;
+  transition: transform 280ms var(--motion-lens-spring);
+}
+
+[data-aglg-welcome-logo="1"]:hover {
+  transform: translate3d(0, -2px, 0) scale(1.045);
+}
+
+[data-aglg-welcome-logo="1"]:active {
+  transform: scale(0.95);
+}
+
+html[data-aglg-glass="on"]:not([data-aglg-ui-style="flat"]):not([data-aglg-hidden="1"]) [data-aglg-welcome-logo="1"] {
+  animation: aglg-logo-breathe 6s ease-in-out infinite;
+}
+
+.aglg-logo-ripple-ring {
+  position: fixed;
+  z-index: 2147483640;
+  pointer-events: none;
+  border-radius: 999px;
+  border: 1.5px solid var(--studio-line-strong);
+  box-shadow: 0 0 12px rgb(255 255 255 / 18%);
+  animation: aglg-logo-ripple 620ms var(--motion-swap) forwards;
+}
+
+html[data-aglg-color-mode="white"] .aglg-logo-ripple-ring {
+  box-shadow: 0 0 12px rgb(15 23 42 / 14%);
+}
+
