@@ -494,6 +494,15 @@ body[data-agy-theme] .agy-takeover-card {
   color: var(--studio-ink) !important;
 }
 
+body[data-agy-theme] .surface-glass:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
+body[data-agy-theme] .agy-overlay:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])) {
+  border-radius: var(--aglg-r-card, 14px) !important;
+}
+
+body[data-agy-theme] .compact-tooltip {
+  border-radius: 10px !important;
+}
+
 html[data-aglg-color-mode="white"] :is(
   .surface-glass:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
   .agy-overlay:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
@@ -766,7 +775,7 @@ body[data-agy-theme] .agy-scroll-bottom,
 }
 
 [role="tooltip"]:not(.aglg-heatmap-tip) {
-  border-radius: 12px !important;
+  border-radius: 10px !important;
   background: var(--studio-glass-light) var(--studio-tooltip-bg) !important;
   backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
   -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
@@ -1093,5 +1102,18 @@ html[data-aglg-color-mode="white"] .md-code-surface > div:first-child.border-b {
 :is(html body[data-agy-theme], html[data-aglg-glass="on"] body) .agy-dialog .bg-sidebar :is([data-sidebar-scroll-container="true"], .overflow-y-auto, .overflow-auto, .overflow-y-scroll, [data-overlay-scrollbar-viewport])::-webkit-scrollbar-thumb {
   display: block !important;
   background: var(--studio-line) !important;
+}
+
+/* Motion Filter Relief: downgrade expensive SVG displacement refraction during switch or scroll */
+html[data-aglg-glass="on"][data-aglg-glass-style="refract"][data-aglg-filter-relief="on"]:is(
+  [data-aglg-transitioning="1"],
+  [data-aglg-scrolling="1"]
+) :is(
+  .surface-composer-card::before,
+  body[data-agy-theme] [data-testid="queued-messages-card"],
+  body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"]
+) {
+  backdrop-filter: blur(calc(10px * var(--aglg-glass-scale, 1))) saturate(145%) brightness(1.03) !important;
+  -webkit-backdrop-filter: blur(calc(10px * var(--aglg-glass-scale, 1))) saturate(145%) brightness(1.03) !important;
 }
 
