@@ -1324,7 +1324,40 @@
     const normalizedConvId = convId || '';
     const cached = normalizedConvId ? state.convCache.get(normalizedConvId) : null;
     const convChanged = group.dataset.renderedConvId !== normalizedConvId;
-    const data = normalizedConvId ? (cached || (convChanged ? EMPTY_CONV_TELEMETRY : null)) : EMPTY_CONV_TELEMETRY;
+
+    if (cached && group.__aglgPendingTimer) {
+      clearTimeout(group.__aglgPendingTimer);
+      group.__aglgPendingTimer = null;
+      delete group.dataset.pendingConvId;
+    }
+
+    let data = null;
+    if (!normalizedConvId) {
+      if (group.__aglgPendingTimer) {
+        clearTimeout(group.__aglgPendingTimer);
+        group.__aglgPendingTimer = null;
+      }
+      delete group.dataset.pendingConvId;
+      data = EMPTY_CONV_TELEMETRY;
+    } else if (cached) {
+      data = cached;
+    } else if (convChanged) {
+      if (group.dataset.pendingConvId !== normalizedConvId) {
+        if (group.__aglgPendingTimer) clearTimeout(group.__aglgPendingTimer);
+        group.dataset.pendingConvId = normalizedConvId;
+        group.__aglgPendingTimer = setTimeout(() => {
+          group.__aglgPendingTimer = null;
+          if (state.disposed || !group.isConnected) return;
+          if (group.dataset.renderedConvId === normalizedConvId && !state.convCache.get(normalizedConvId)) {
+            delete group.dataset.pendingConvId;
+            updateComposerGroup(group, normalizedConvId);
+          }
+        }, 220);
+      }
+    } else if (group.dataset.pendingConvId !== normalizedConvId) {
+      data = EMPTY_CONV_TELEMETRY;
+    }
+
     if (convChanged) {
       group.dataset.renderedConvId = normalizedConvId;
     }
@@ -1350,7 +1383,7 @@
             svg.setAttribute('stroke-dashoffset', (c * (1 - pct / 100)).toFixed(2));
           }
           const label = ctxBtn.querySelector('.aglg-pill-text');
-          if (label) updateSlotLabel(label, pctStr, { animate: Boolean(label.__aglgSlotReady) });
+          if (label) updateSlotLabel(label, pctStr, { animate: !convChanged && Boolean(label.__aglgSlotReady) });
         }
       }
     }
@@ -1364,7 +1397,7 @@
         if (group.dataset.lastSpeed !== speedStr) {
           group.dataset.lastSpeed = speedStr;
           const label = speedBtn.querySelector('.aglg-pill-text');
-          if (label) updateSlotLabel(label, speedStr, { animate: Boolean(label.__aglgSlotReady) });
+          if (label) updateSlotLabel(label, speedStr, { animate: !convChanged && Boolean(label.__aglgSlotReady) });
         }
       }
     }
@@ -1383,7 +1416,7 @@
         quotaBtn.setAttribute('data-tone', tone);
         quotaBtn.title = titleStr;
         const label = quotaBtn.querySelector('.aglg-pill-text');
-        if (label) updateSlotLabel(label, pctStr, { animate: Boolean(label.__aglgSlotReady) });
+        if (label) updateSlotLabel(label, pctStr, { animate: !convChanged && Boolean(label.__aglgSlotReady) });
       }
     }
   }
