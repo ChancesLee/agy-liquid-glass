@@ -38,6 +38,7 @@ import {
   openAgyCliLogin,
   startSmartCommitAndPush
 } from '../../lib/git.mjs';
+import { applyPluginUpdate, checkForPluginUpdate, getLocalPluginInfo } from '../../lib/plugin-updater.mjs';
 import { createUpdaterMonitor } from '../../lib/updater-progress.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -396,6 +397,15 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'updater.status') {
     return updaterMonitor.getStatus();
+  }
+  if (method === 'pluginUpdate.info') {
+    return getLocalPluginInfo(PLUGIN_ROOT);
+  }
+  if (method === 'pluginUpdate.check') {
+    return checkForPluginUpdate({ pluginRoot: PLUGIN_ROOT });
+  }
+  if (method === 'pluginUpdate.apply') {
+    return applyPluginUpdate({ pluginRoot: PLUGIN_ROOT, dataDir });
   }
 
   const currentSettings = settingsStore.get();

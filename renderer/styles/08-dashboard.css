@@ -2176,3 +2176,86 @@ html[data-aglg-color-mode="white"] .aglg-cli-dot[data-tone="ok"] {
   display: none !important;
 }
 
+.aglg-update-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aglg-update-ver {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--studio-surface-2);
+  box-shadow: var(--studio-card-edge);
+  color: var(--studio-ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.aglg-update-ver[hidden],
+.aglg-update-notes[hidden] {
+  display: none !important;
+}
+
+.aglg-update-notes {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--studio-surface-2);
+  box-shadow: var(--studio-card-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aglg-update-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--studio-ink);
+}
+
+.aglg-update-notes-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--studio-ink-muted);
+}
+
+.aglg-update-notes-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--studio-ink-body);
+}
+
+.aglg-update-notes-more {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--studio-ink-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.aglg-update-notes-more:hover {
+  color: var(--studio-ink);
+}
+
+.aglg-update-notes-hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--studio-ink-muted);
+}
+

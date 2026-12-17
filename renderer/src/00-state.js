@@ -274,6 +274,22 @@
       path: '',
       error: ''
     },
+    pluginUpdate: {
+      infoLoaded: false,
+      checking: false,
+      updating: false,
+      restarting: false,
+      checked: false,
+      currentVersion: '',
+      latestVersion: '',
+      hasUpdate: false,
+      isSymlink: false,
+      notes: [],
+      notesSource: 'none',
+      notesExpanded: false,
+      checkedAt: 0,
+      error: ''
+    },
     searchFilter: '',
     reqModelFilter: 'all',
     reqScopeFilter: 'all',

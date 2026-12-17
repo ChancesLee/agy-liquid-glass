@@ -477,6 +477,89 @@
     }
   }
 
+  async function fetchPluginUpdateInfo() {
+    if (state.disposed || state.pluginUpdate.infoLoaded) return;
+    try {
+      const res = await callHost('pluginUpdate.info', {}, 8000);
+      if (res && !state.disposed) {
+        state.pluginUpdate.infoLoaded = true;
+        state.pluginUpdate.currentVersion = String(res.currentVersion || '');
+        state.pluginUpdate.isSymlink = Boolean(res.isSymlink);
+      }
+    } catch {}
+    syncAgyCliSettingsUi();
+  }
+
+  async function handleCheckPluginUpdate() {
+    const up = state.pluginUpdate;
+    if (state.disposed || up.checking || up.updating || up.restarting) return;
+    up.checking = true;
+    up.error = '';
+    syncAgyCliSettingsUi();
+    try {
+      const res = await callHost('pluginUpdate.check', {}, 20000);
+      up.infoLoaded = true;
+      up.checked = true;
+      up.currentVersion = String(res?.currentVersion || up.currentVersion || '');
+      up.latestVersion = String(res?.latestVersion || '');
+      up.hasUpdate = Boolean(res?.hasUpdate);
+      up.isSymlink = Boolean(res?.isSymlink);
+      up.notes = Array.isArray(res?.notes) ? res.notes : [];
+      up.notesSource = String(res?.notesSource || 'none');
+      up.notesExpanded = false;
+      up.checkedAt = Number(res?.checkedAt || Date.now());
+      up.error = '';
+      if (!up.hasUpdate && up.latestVersion) {
+        showToast(`当前已是最新版本 v${up.latestVersion}`);
+      }
+    } catch (err) {
+      const raw = String(err?.message || '');
+      up.error = /Unknown RPC method:\s*pluginUpdate\.check/i.test(raw)
+        ? '后台服务尚未加载更新接口，请在插件管理中重开 Vantage'
+        : (raw || '检查更新失败');
+      showToast(up.error, true);
+    } finally {
+      up.checking = false;
+      syncAgyCliSettingsUi();
+    }
+  }
+
+  async function handleApplyPluginUpdate() {
+    const up = state.pluginUpdate;
+    if (state.disposed || up.updating || up.restarting || !up.hasUpdate || up.isSymlink) return;
+    up.updating = true;
+    up.error = '';
+    syncAgyCliSettingsUi();
+    try {
+      const res = await callHost('pluginUpdate.apply', {}, 120000);
+      if (res?.ok) {
+        const nextVer = String(res.updatedVersion || up.latestVersion || '');
+        up.currentVersion = nextVer || up.currentVersion;
+        up.latestVersion = nextVer || up.latestVersion;
+        up.hasUpdate = false;
+        up.restarting = Boolean(res.relaunched);
+        up.error = '';
+        showToast(
+          res.relaunched
+            ? `已更新至 v${nextVer}，正在重启 Antigravity...`
+            : `已更新至 v${nextVer}，请手动重启 Antigravity 使新版本生效`
+        );
+      } else {
+        up.error = String(res?.error || '更新失败');
+        showToast(up.error, true);
+      }
+    } catch (err) {
+      const raw = String(err?.message || '');
+      up.error = /Unknown RPC method:\s*pluginUpdate\.apply/i.test(raw)
+        ? '后台服务尚未加载更新接口，请在插件管理中重开 Vantage'
+        : (raw || '更新失败');
+      showToast(up.error, true);
+    } finally {
+      up.updating = false;
+      syncAgyCliSettingsUi();
+    }
+  }
+
   function openSettingsTab() {
     if (!state.dashboardOpen) {
       state.activeTab = 'settings';
@@ -485,6 +568,7 @@
       drillToTab('settings');
     }
     void fetchAgyCliStatus(false);
+    void fetchPluginUpdateInfo();
   }
 
   let dashboardOpenRafId = 0;
@@ -524,8 +608,9 @@
         })
         .catch(() => {});
       void loadDashboardData({ silent: Boolean(state.dashboardData) });
-      if (state.activeTab === 'settings' && !state.agyCli.checked) {
-        void fetchAgyCliStatus(false);
+      if (state.activeTab === 'settings') {
+        if (!state.agyCli.checked) void fetchAgyCliStatus(false);
+        if (!state.pluginUpdate.infoLoaded) void fetchPluginUpdateInfo();
       }
     });
   }
@@ -2101,6 +2186,134 @@
       }
     });
 
+    const updateVerEl = el('span', { className: 'aglg-update-ver', hidden: true });
+    const updateSubEl = el('div', { className: 'aglg-cli-desc' });
+    const updateActionsEl = el('div', { className: 'aglg-cli-actions' });
+    const updateNotesEl = el('div', { className: 'aglg-update-notes', hidden: true });
+    const updateErrEl = el('div', { className: 'aglg-cli-error', hidden: true });
+    controlSyncFns.push(() => {
+      const up = state.pluginUpdate;
+      if (up.currentVersion) {
+        updateVerEl.textContent = `v${up.currentVersion}`;
+        updateVerEl.hidden = false;
+      } else {
+        updateVerEl.textContent = '';
+        updateVerEl.hidden = true;
+      }
+
+      let tone = 'muted';
+      let descText = '';
+      if (up.restarting) {
+        tone = 'ok';
+        descText = `已更新至 v${up.latestVersion || up.currentVersion}，正在重启 Antigravity...`;
+      } else if (up.updating) {
+        tone = 'warn';
+        descText = '正在拉取最新代码并替换插件文件，请稍候...';
+      } else if (up.checking) {
+        descText = '正在从 Gitee 检查更新...';
+      } else if (up.checked && up.hasUpdate) {
+        tone = 'warn';
+        descText = up.isSymlink
+          ? `发现新版本 v${up.latestVersion} · 开发软链接模式，请使用 git pull`
+          : `发现新版本 v${up.latestVersion}`;
+      } else if (up.checked && !up.hasUpdate) {
+        tone = 'ok';
+        descText = `已是最新版本${up.isSymlink ? ' · 本地开发模式' : ''}`;
+      } else {
+        descText = `手动检查 Gitee 最新版本${up.isSymlink ? ' · 本地开发模式' : ''}`;
+      }
+      updateSubEl.replaceChildren(
+        el('span', { className: 'aglg-cli-dot', 'data-tone': tone, 'aria-hidden': 'true' }),
+        el('span', null, descText)
+      );
+
+      const actionNodes = [];
+      const busy = up.checking || up.updating || up.restarting;
+      if (up.hasUpdate && !up.isSymlink && !up.restarting) {
+        actionNodes.push(
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn aglg-btn-primary',
+            disabled: busy,
+            onClick: () => void handleApplyPluginUpdate()
+          },
+            up.updating ? buildRefreshSvg(true) : null,
+            el('span', null, up.updating ? '更新中...' : '更新并重启')
+          ),
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            disabled: busy,
+            onClick: () => void handleCheckPluginUpdate()
+          }, '重新检查')
+        );
+      } else {
+        actionNodes.push(
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
+            disabled: busy,
+            onClick: () => void handleCheckPluginUpdate()
+          },
+            up.checking ? buildRefreshSvg(true) : null,
+            el('span', null, up.checking ? '检查中...' : '检查更新')
+          )
+        );
+      }
+      updateActionsEl.replaceChildren(...actionNodes);
+
+      if (up.hasUpdate && up.latestVersion) {
+        const tagLabel = up.notesSource === 'changelog' ? '更新日志' : up.notesSource === 'commits' ? '近期提交' : '';
+        const notesList = Array.isArray(up.notes) ? up.notes : [];
+        const visibleNotes = up.notesExpanded ? notesList : notesList.slice(0, 5);
+        const noteNodes = [
+          el('div', { className: 'aglg-update-notes-head' },
+            el('span', null, `v${up.latestVersion} 更新内容`),
+            tagLabel ? el('span', { className: 'aglg-update-notes-tag' }, tagLabel) : null
+          )
+        ];
+        if (visibleNotes.length) {
+          noteNodes.push(
+            el('ul', { className: 'aglg-update-notes-list' },
+              ...visibleNotes.map(item => el('li', null, item))
+            )
+          );
+          if (notesList.length > 5) {
+            noteNodes.push(
+              el('button', {
+                type: 'button',
+                className: 'aglg-update-notes-more',
+                onClick: () => {
+                  up.notesExpanded = !up.notesExpanded;
+                  syncAgyCliSettingsUi();
+                }
+              }, up.notesExpanded ? '收起' : `展开全部 ${notesList.length} 条`)
+            );
+          }
+        }
+        noteNodes.push(
+          el('div', { className: 'aglg-update-notes-hint' },
+            up.isSymlink
+              ? '当前为本地开发软链接模式，不会自动覆盖源码目录，请在仓库目录执行 git pull。'
+              : '更新过程会短暂关闭并重新打开 Antigravity，建议等待当前对话结束后再操作。'
+          )
+        );
+        updateNotesEl.replaceChildren(...noteNodes);
+        updateNotesEl.hidden = false;
+      } else {
+        updateNotesEl.replaceChildren();
+        updateNotesEl.hidden = true;
+      }
+
+      if (up.error) {
+        updateErrEl.textContent = up.error;
+        updateErrEl.hidden = false;
+      } else {
+        updateErrEl.textContent = '';
+        updateErrEl.hidden = true;
+      }
+    });
+
     const root = el('div', { className: 'aglg-settings-stack' },
       el('section', { className: 'aglg-card' },
         el('div', { className: 'aglg-card-head' },
@@ -2185,6 +2398,23 @@
           el('div', { className: 'aglg-setting-control' }, cliActionsEl)
         ),
         cliErrEl
+      ),
+      el('section', { className: 'aglg-card' },
+        el('div', { className: 'aglg-card-head' },
+          el('h3', { className: 'aglg-card-title' }, '版本与更新')
+        ),
+        el('div', { className: 'aglg-setting-row aglg-cli-row' },
+          el('div', { className: 'aglg-cli-meta' },
+            el('div', { className: 'aglg-update-title-row' },
+              el('span', { className: 'aglg-setting-label' }, 'Vantage'),
+              updateVerEl
+            ),
+            updateSubEl
+          ),
+          el('div', { className: 'aglg-setting-control' }, updateActionsEl)
+        ),
+        updateNotesEl,
+        updateErrEl
       )
     );
     root.__aglgSyncSettingsControls = () => {
@@ -2254,8 +2484,9 @@
               if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
                 void fetchLiveQuota(false);
               }
-              if (tab.id === 'settings' && !state.agyCli.checked) {
-                void fetchAgyCliStatus(false);
+              if (tab.id === 'settings') {
+                if (!state.agyCli.checked) void fetchAgyCliStatus(false);
+                if (!state.pluginUpdate.infoLoaded) void fetchPluginUpdateInfo();
               }
               renderDashboardViewportOnly({ animateTab: changed });
             }
