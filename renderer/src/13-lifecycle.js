@@ -128,6 +128,11 @@
       clearTimeout(state.uiTransitionTimer);
       state.uiTransitionTimer = null;
     }
+    if (state.transitionSettleRaf) {
+      cancelAnimationFrame(state.transitionSettleRaf);
+      state.transitionSettleRaf = 0;
+    }
+    state.transitionKind = '';
     delete document.documentElement.dataset.aglgTransitioning;
   });
 
@@ -139,14 +144,63 @@
     return isUiTransitioning(now);
   }
 
-  function markUiTransition(ms = 380) {
+  function finishUiTransition() {
+    if (state.uiTransitionTimer) {
+      clearTimeout(state.uiTransitionTimer);
+      state.uiTransitionTimer = null;
+    }
+    if (state.transitionSettleRaf) {
+      cancelAnimationFrame(state.transitionSettleRaf);
+      state.transitionSettleRaf = 0;
+    }
+    const kind = state.transitionKind;
+    state.transitionKind = '';
+    state.uiTransitionUntil = 0;
+    state.sidePanelBusyUntil = 0;
+    state.transitionQuietFrames = 0;
+    delete document.documentElement.dataset.aglgTransitioning;
+    if (state.disposed) return;
+
+    if (kind === 'conv') {
+      const settledNow = performance.now();
+      state.convSettledAt = settledNow;
+      if (typeof smoothStream !== 'undefined') {
+        smoothStream.convSettledAt = settledNow;
+        smoothStream.needsRouteSnapshot = false;
+      }
+      if (typeof snapshotExistingMarkdownRoots === 'function') snapshotExistingMarkdownRoots();
+      if (typeof markExistingUserBubblesAnimated === 'function') markExistingUserBubblesAnimated();
+      if (typeof playConversationSwitchTransition === 'function') playConversationSwitchTransition();
+    }
+    globalThis.__aglgI18n?.kickDeferred?.();
+    if (typeof updateOrbScheduler === 'function') updateOrbScheduler();
+    if (state.mountTimer !== null) {
+      clearTimeout(state.mountTimer);
+      state.mountTimer = null;
+    }
+    runMount();
+  }
+
+  function markUiTransition(ms = 380, opts = {}) {
     const now = performance.now();
-    const until = now + ms;
+    const kind = opts?.kind || (state.transitionKind === 'conv' && isUiTransitioning(now) ? 'conv' : 'ui');
+    const minMs = opts?.minMs ?? (kind === 'conv' ? 110 : 0);
+    const quietMs = opts?.quietMs ?? 85;
+    const maxMs = opts?.maxMs ?? ms;
+    const until = now + maxMs;
     if (until > (state.uiTransitionUntil || 0)) {
       state.uiTransitionUntil = until;
     }
+    if (kind === 'conv' || !state.transitionKind) {
+      state.transitionKind = kind;
+      state.transitionStartedAt = now;
+      state.transitionLastMainMutAt = now;
+      state.transitionQuietFrames = 0;
+    }
     if (!state.disposed && document.documentElement.dataset.aglgTransitioning !== '1') {
       document.documentElement.dataset.aglgTransitioning = '1';
+      cancelIdleMountQueue();
+      if (typeof updateOrbScheduler === 'function') updateOrbScheduler();
     }
     if (state.uiTransitionTimer) {
       clearTimeout(state.uiTransitionTimer);
@@ -157,13 +211,36 @@
       state.uiTransitionTimer = null;
       if (state.disposed) return;
       if (isUiTransitioning()) {
-        markUiTransition(Math.max(80, Math.ceil(Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0) - performance.now())));
+        markUiTransition(Math.max(80, Math.ceil(Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0) - performance.now())), { kind: state.transitionKind || 'ui' });
         return;
       }
-      delete document.documentElement.dataset.aglgTransitioning;
-      globalThis.__aglgI18n?.kickDeferred?.();
-      scheduleMount();
+      finishUiTransition();
     }, waitMs);
+
+    if (kind === 'conv' && !state.transitionSettleRaf && !state.disposed) {
+      const checkQuiet = () => {
+        state.transitionSettleRaf = 0;
+        if (state.disposed || state.transitionKind !== 'conv') return;
+        const tNow = performance.now();
+        if (tNow >= Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0)) {
+          finishUiTransition();
+          return;
+        }
+        const elapsed = tNow - state.transitionStartedAt;
+        const quietElapsed = tNow - state.transitionLastMainMutAt;
+        if (elapsed >= minMs && quietElapsed >= quietMs) {
+          state.transitionQuietFrames += 1;
+        } else {
+          state.transitionQuietFrames = 0;
+        }
+        if (state.transitionQuietFrames >= 2) {
+          finishUiTransition();
+          return;
+        }
+        state.transitionSettleRaf = requestAnimationFrame(checkQuiet);
+      };
+      state.transitionSettleRaf = requestAnimationFrame(checkQuiet);
+    }
   }
 
   function markSidePanelTransition(ms = 420) {
@@ -171,7 +248,7 @@
     if (until > (state.sidePanelBusyUntil || 0)) {
       state.sidePanelBusyUntil = until;
     }
-    markUiTransition(ms);
+    markUiTransition(ms, { kind: 'sidepanel' });
   }
 
   function runMount() {
@@ -200,20 +277,25 @@
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
     const curPath = location.pathname;
-    if (convId !== state.lastObservedConvId || curPath !== state.lastTrackedConvUrl) {
+    const convChanged = convId !== state.lastObservedConvId || curPath !== state.lastTrackedConvUrl;
+    if (convChanged) {
       state.convSettledAt = performance.now();
       state.lastTrackedConvUrl = curPath;
       if (typeof markExistingUserBubblesAnimated === 'function') markExistingUserBubblesAnimated();
       void refreshActiveGitBranch(true);
     }
-    const mainBody = document.querySelector('[data-main-content-body="true"]');
+    const mainBody = hostAdapter.getMainContentBody();
     const stepCount = mainBody
       ? mainBody.childElementCount + mainBody.querySelectorAll('[data-testid="agent-response"], [data-testid="user-message-bubble"]').length
       : -1;
-    if (convId !== state.lastObservedConvId || stepCount !== state.lastObservedStepCount) {
+    if (convChanged || stepCount !== state.lastObservedStepCount) {
       state.lastObservedConvId = convId;
       state.lastObservedStepCount = stepCount;
-      scheduleTelemetryRefresh(1100);
+      if (convChanged && convId && !state.convCache.has(convId)) {
+        void refreshActiveTelemetry(true);
+      } else {
+        scheduleTelemetryRefresh(convChanged ? 120 : 1100);
+      }
     }
 
     scheduleIdleMountSlices([
@@ -255,7 +337,7 @@
       const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
       if (isPluginUiActive() && targetEl && !targetEl.closest?.('[data-aglg-root]')) {
         if (targetEl.closest?.('div.bg-sidebar :is([data-testid="conversation-row-history"], .agy-sidebar-row, [data-testid="new-conversation-button"], a[href*="/c/"])')) {
-          markUiTransition(380);
+          markUiTransition(620, { kind: 'conv', minMs: 110, quietMs: 85, maxMs: 620 });
         } else if (targetEl.closest?.('[data-testid="aux-pane-split"] [data-tab-id], [data-testid="user-message-document-chip"], a[href^="file:"], [data-file-path], [data-path]')) {
           markSidePanelTransition(420);
         }
@@ -414,11 +496,56 @@
     });
   }
 
+  function triggerConversationRouteSwitch(nextPathname = '') {
+    if (state.disposed) return;
+    if (orbsSyncRaf) {
+      cancelAnimationFrame(orbsSyncRaf);
+      orbsSyncRaf = 0;
+    }
+    if (branchSwitchRaf) {
+      cancelAnimationFrame(branchSwitchRaf);
+      branchSwitchRaf = 0;
+    }
+    if (typeof syncSmoothStreamConvRoute === 'function') {
+      syncSmoothStreamConvRoute(nextPathname);
+    }
+    if (isPluginUiActive()) {
+      markUiTransition(620, { kind: 'conv', minMs: 110, quietMs: 85, maxMs: 620 });
+    }
+  }
+
+  if (typeof window.navigation?.addEventListener === 'function') {
+    const onNavigate = e => {
+      if (state.disposed || !isPluginUiActive()) return;
+      try {
+        const destUrl = new URL(e.destination?.url || '', location.href);
+        if (
+          destUrl.origin === location.origin
+          && destUrl.pathname !== location.pathname
+          && (hostAdapter.isConversationRoute(destUrl.pathname) || hostAdapter.isConversationRoute(location.pathname))
+        ) {
+          triggerConversationRouteSwitch(destUrl.pathname);
+        }
+      } catch {}
+    };
+    window.navigation.addEventListener('navigate', onNavigate);
+    cleanupFns.push(() => window.navigation?.removeEventListener?.('navigate', onNavigate));
+  }
+
+  const onPopStateRoute = () => {
+    if (state.disposed || !isPluginUiActive()) return;
+    if (hostAdapter.isConversationRoute(location.pathname)) {
+      triggerConversationRouteSwitch(location.pathname);
+    }
+  };
+  window.addEventListener('popstate', onPopStateRoute);
+  cleanupFns.push(() => window.removeEventListener('popstate', onPopStateRoute));
+
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
     const routeSwitched = syncSmoothStreamConvRoute();
     if (routeSwitched && isPluginUiActive()) {
-      markUiTransition(380);
+      triggerConversationRouteSwitch(location.pathname);
       syncPaneSurfaceAttrs();
       mountForkBannerTray();
       if (
@@ -438,7 +565,19 @@
     let needOrbsSync = false;
     let needScheduleMount = false;
     const nowPerf = performance.now();
-    const inConvSwitchWindow = routeSwitched || (nowPerf - smoothStream.convSwitchedAt) <= 700;
+    if (isUiTransitioning(nowPerf) && state.transitionKind === 'conv') {
+      for (const rec of records) {
+        if (rec.type !== 'childList') continue;
+        const targetNode = rec.target?.nodeType === 1 ? rec.target : rec.target?.parentElement;
+        if (targetNode?.closest?.('[data-aglg-root]')) continue;
+        if (targetNode?.closest?.('[data-main-content-body="true"], [data-testid="conversation-view"], main') || (rec.addedNodes?.length || 0) > 2) {
+          state.transitionLastMainMutAt = nowPerf;
+          state.transitionQuietFrames = 0;
+          break;
+        }
+      }
+    }
+    const inConvSwitchWindow = routeSwitched || isConvSwitching(nowPerf);
     const strictlyGenerating = inConvSwitchWindow ? isHostStrictlyGeneratingNow() : false;
     const needBubbleCheck = isPluginUiActive()
       && !isReducedMotion()
@@ -631,7 +770,7 @@
         const canAnimate = isFirstMessageInNewConv || (
           !inConvSwitchWindow
           && !isUiTransitioning(nowPerf)
-          && (nowPerf - state.convSettledAt) > 500
+          && (nowPerf - state.convSettledAt) > 180
           && location.pathname === state.lastTrackedConvUrl
         );
         for (const candidate of addedUserBubbles) {
@@ -967,6 +1106,8 @@
     delete globalThis.__aglgApplySettings;
     delete globalThis.__aglgApplyRunningProjects;
     delete globalThis.__aglgApplyUpdateStatus;
+    delete globalThis.__aglgApplyDrafts;
+    delete globalThis.__aglgReloadDrafts;
     delete globalThis.__aglgResolve;
     delete globalThis.__aglgHeartbeat;
     delete globalThis.__aglgDispose;

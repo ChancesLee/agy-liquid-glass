@@ -13,8 +13,12 @@
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const SMOOTH_STREAMING_CONFIG_STORAGE_KEY = 'aglg.smoothStreamingConfig';
   const VALID_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
+  const VALID_STREAM_SCROLL_MODES = new Set(['snappy', 'silk', 'cinematic', 'off']);
   const SEND_BUBBLE_STYLE_STORAGE_KEY = 'aglg.sendBubbleStyle';
   const VALID_SEND_BUBBLE_STYLES = new Set(['off', 'editorial', 'spring', 'corner', 'glass', 'diagonal']);
+  const CONV_SWITCH_STYLE_STORAGE_KEY = 'aglg.convSwitchStyle';
+  const VALID_CONV_SWITCH_STYLES = new Set(['off', 'fade', 'rise', 'slide']);
+  const MOTION_FILTER_RELIEF_STORAGE_KEY = 'aglg.motionFilterRelief';
   const I18N_STORAGE_KEY = 'aglg.localizeHostUi';
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const LIVE_QUOTA_SNAPSHOT_STORAGE_KEY = 'aglg.liveQuotaSnapshot';
@@ -137,7 +141,9 @@
     const clamped = Number.isFinite(num) ? Math.min(2, Math.max(0.5, num)) : 0.8;
     return {
       smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'editorial',
-      smoothStreamingSpeed: Math.round(clamped * 10) / 10
+      smoothStreamingSpeed: Math.round(clamped * 10) / 10,
+      smoothStreamingScrollMode: VALID_STREAM_SCROLL_MODES.has(src.smoothStreamingScrollMode) ? src.smoothStreamingScrollMode : 'silk',
+      smoothStreamingSkipCodeAnim: src.smoothStreamingSkipCodeAnim !== false
     };
   }
 
@@ -167,6 +173,36 @@
     try {
       const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'editorial';
       localStorage.setItem(SEND_BUBBLE_STYLE_STORAGE_KEY, clean);
+    } catch {}
+  }
+
+  function readStoredConvSwitchStyle() {
+    try {
+      const v = localStorage.getItem(CONV_SWITCH_STYLE_STORAGE_KEY);
+      if (VALID_CONV_SWITCH_STYLES.has(v)) return v;
+    } catch {}
+    return 'fade';
+  }
+
+  function writeStoredConvSwitchStyle(style) {
+    try {
+      const clean = VALID_CONV_SWITCH_STYLES.has(style) ? style : 'fade';
+      localStorage.setItem(CONV_SWITCH_STYLE_STORAGE_KEY, clean);
+    } catch {}
+  }
+
+  function readStoredMotionFilterRelief() {
+    try {
+      const v = localStorage.getItem(MOTION_FILTER_RELIEF_STORAGE_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    } catch {}
+    return true;
+  }
+
+  function writeStoredMotionFilterRelief(enabled) {
+    try {
+      localStorage.setItem(MOTION_FILTER_RELIEF_STORAGE_KEY, enabled ? '1' : '0');
     } catch {}
   }
 
@@ -283,7 +319,11 @@
       smoothStreamingEnabled: readStoredSmoothStreaming(),
       smoothStreamingStyle: storedSmoothStreamingConfig.smoothStreamingStyle,
       smoothStreamingSpeed: storedSmoothStreamingConfig.smoothStreamingSpeed,
+      smoothStreamingScrollMode: storedSmoothStreamingConfig.smoothStreamingScrollMode,
+      smoothStreamingSkipCodeAnim: storedSmoothStreamingConfig.smoothStreamingSkipCodeAnim,
       sendBubbleStyle: readStoredSendBubbleStyle(),
+      convSwitchStyle: readStoredConvSwitchStyle(),
+      motionFilterRelief: readStoredMotionFilterRelief(),
       localizeHostUi: readStoredLocalizeHostUi(),
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
@@ -403,6 +443,11 @@
     sidePanelBusyUntil: 0,
     uiTransitionUntil: 0,
     uiTransitionTimer: null,
+    transitionKind: '',
+    transitionStartedAt: 0,
+    transitionLastMainMutAt: 0,
+    transitionQuietFrames: 0,
+    transitionSettleRaf: 0,
     idleMountHandle: 0,
     idleMountIsIdle: false,
     idleMountQueue: [],

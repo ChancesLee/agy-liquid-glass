@@ -664,6 +664,13 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
     animation-duration: calc(420ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
   }
+
+  /* Skip Code & Table Animation: instant zero-jank display for large code blocks and tables */
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-skip-code="on"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, .md-code-surface, table, div:has(> table)) {
+    animation: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-in {
@@ -872,14 +879,19 @@ html[data-aglg-color-mode="white"] [data-aglg-timeline-link="down"]::after {
   }
 }
 
-/* Offscreen Chat Turn Virtualization: skip layout & paint for scrolled-away turns during split resize/switch */
-body[data-agy-theme] [data-main-content-body="true"] [data-testid="agent-response"] {
+/* Offscreen Chat Turn Virtualization: skip layout & paint for scrolled-away turns while keeping recent/live turns unclipped */
+:is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="agent-response"] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 260px;
 }
 
-body[data-agy-theme] [data-main-content-body="true"] [data-testid="user-input-step"] {
+:is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="user-input-step"] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 84px;
+}
+
+:is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="agent-response"]:is([data-aglg-live-turn="1"], :nth-last-child(-n+2)),
+:is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="user-input-step"]:nth-last-child(-n+2) {
+  content-visibility: visible;
 }
 

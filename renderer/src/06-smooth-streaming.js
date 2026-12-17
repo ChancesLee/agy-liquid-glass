@@ -322,21 +322,27 @@
     gpuGlide: null,
     gpuClipEl: null,
     gpuContentEl: null,
+    convSwitchAnim: null,
     bakingScroll: false,
     lastMaxScroll: 0,
     userScrollUntil: 0,
     lastUserScrollTs: 0,
     lastObservedTop: 0,
     scrollbarDrag: false,
+    scrollingTimer: null,
     bootstrappedAt: performance.now(),
     lastGeneratingTs: 0,
     lastStreamMutationTs: 0,
     lastConvId: '',
     lastPathname: typeof location !== 'undefined' ? location.pathname : '',
     convSwitchedAt: 0,
+    convSettledAt: performance.now(),
     needsRouteSnapshot: false,
     blockHorizon: 0,
     stepHorizon: 0,
+    burstSamples: [],
+    burstUntil: 0,
+    liveTurnEl: null,
     animatedBlocks: new WeakSet(),
     seenMarkdownRoots: new WeakSet(),
     seenAgentNodes: new WeakSet(),
@@ -347,10 +353,21 @@
   };
 
   const VALID_SMOOTH_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
+  const STREAM_SCROLL_SPRING_PRESETS = Object.freeze({
+    snappy: Object.freeze({ baseW: 22.0, slope: 0.05, minDur: 0.16, maxDur: 0.34, maxOffsetRatio: 0.28, maxOffsetCap: 200 }),
+    silk: Object.freeze({ baseW: 15.5, slope: 0.045, minDur: 0.24, maxDur: 0.54, maxOffsetRatio: 0.34, maxOffsetCap: 240 }),
+    cinematic: Object.freeze({ baseW: 10.5, slope: 0.032, minDur: 0.34, maxDur: 0.72, maxOffsetRatio: 0.40, maxOffsetCap: 280 })
+  });
 
   function getSmoothStreamStyle() {
     const raw = state.settings.smoothStreamingStyle;
     return VALID_SMOOTH_STREAM_STYLES.has(raw) ? raw : 'editorial';
+  }
+
+  function getSmoothScrollSpringPreset() {
+    const mode = state.settings.smoothStreamingScrollMode || 'silk';
+    if (mode === 'off') return null;
+    return STREAM_SCROLL_SPRING_PRESETS[mode] || STREAM_SCROLL_SPRING_PRESETS.silk;
   }
 
   function getSmoothStreamSpeed() {
@@ -365,6 +382,83 @@
 
   function isUserActivelyScrolling() {
     return (performance.now() - smoothStream.lastUserScrollTs) < 280;
+  }
+
+  function markUserScrolling(now = performance.now()) {
+    smoothStream.lastUserScrollTs = now;
+    if (!state.disposed && document.documentElement.dataset.aglgScrolling !== '1') {
+      document.documentElement.dataset.aglgScrolling = '1';
+    }
+    if (smoothStream.scrollingTimer) clearTimeout(smoothStream.scrollingTimer);
+    smoothStream.scrollingTimer = setTimeout(() => {
+      smoothStream.scrollingTimer = null;
+      if (!state.disposed && (performance.now() - smoothStream.lastUserScrollTs) >= 145) {
+        delete document.documentElement.dataset.aglgScrolling;
+      }
+    }, 160);
+  }
+
+  function isConvSwitching(now = performance.now()) {
+    if (document.documentElement.dataset.aglgTransitioning === '1') return true;
+    if (smoothStream.needsRouteSnapshot && (now - smoothStream.convSwitchedAt) <= 650) return true;
+    return (now - smoothStream.convSettledAt) < 140;
+  }
+
+  function isStreamBurstActive(now = performance.now()) {
+    return now < smoothStream.burstUntil;
+  }
+
+  function setStreamBurstActive(active, holdMs = 450) {
+    if (!active) {
+      smoothStream.burstUntil = 0;
+      smoothStream.burstSamples.length = 0;
+      return;
+    }
+    const nextUntil = performance.now() + holdMs;
+    if (nextUntil > smoothStream.burstUntil) smoothStream.burstUntil = nextUntil;
+  }
+
+  function recordStreamLoad(nodeCount) {
+    if (!isSmoothStreamingActive() || !(nodeCount > 0)) return;
+    const now = performance.now();
+    smoothStream.burstSamples.push({ ts: now, count: nodeCount });
+    const floor = now - 250;
+    let total = 0;
+    let keepFrom = 0;
+    for (let i = 0; i < smoothStream.burstSamples.length; i++) {
+      if (smoothStream.burstSamples[i].ts < floor) {
+        keepFrom = i + 1;
+      } else {
+        total += smoothStream.burstSamples[i].count;
+      }
+    }
+    if (keepFrom > 0) smoothStream.burstSamples.splice(0, keepFrom);
+
+    if (total >= 65) {
+      setStreamBurstActive(true, 450);
+    }
+  }
+
+  function syncLiveStreamingState(isStrictGenerating) {
+    const doc = document.documentElement;
+    if (isStrictGenerating && isSmoothStreamingActive()) {
+      if (doc.dataset.aglgStreaming !== '1') doc.dataset.aglgStreaming = '1';
+      const liveTurn = hostAdapter.getLiveConversationTurn();
+      if (smoothStream.liveTurnEl && smoothStream.liveTurnEl !== liveTurn) {
+        delete smoothStream.liveTurnEl.dataset.aglgLiveTurn;
+        smoothStream.liveTurnEl = null;
+      }
+      if (liveTurn && liveTurn.dataset.aglgLiveTurn !== '1') {
+        liveTurn.dataset.aglgLiveTurn = '1';
+        smoothStream.liveTurnEl = liveTurn;
+      }
+    } else {
+      if (doc.dataset.aglgStreaming !== undefined) delete doc.dataset.aglgStreaming;
+      if (smoothStream.liveTurnEl) {
+        delete smoothStream.liveTurnEl.dataset.aglgLiveTurn;
+        smoothStream.liveTurnEl = null;
+      }
+    }
   }
 
   function isInsideResponseMarkdown(node) {
@@ -386,27 +480,27 @@
   }
 
   function isHostStrictlyGeneratingNow() {
-    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
-      smoothStream.lastGeneratingTs = performance.now();
-      return true;
-    }
-    return false;
+    const strict = hostAdapter.isHostGeneratingStrict();
+    if (strict) smoothStream.lastGeneratingTs = performance.now();
+    syncLiveStreamingState(strict);
+    return strict;
   }
 
   function isHostGeneratingNow() {
     const now = performance.now();
-    if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
+    if (hostAdapter.isHostGeneratingStrict()) {
       smoothStream.lastGeneratingTs = now;
+      syncLiveStreamingState(true);
       return true;
     }
-    if ((now - smoothStream.lastGeneratingTs) < 2600) return true;
-    return smoothStream.lastGeneratingTs > 0 && (now - smoothStream.lastStreamMutationTs) < 900;
+    const active = (now - smoothStream.lastGeneratingTs) < 2600
+      || (smoothStream.lastGeneratingTs > 0 && (now - smoothStream.lastStreamMutationTs) < 900);
+    if (!active) syncLiveStreamingState(false);
+    return active;
   }
 
   function getActiveMainScroller() {
-    return document.querySelector('[data-main-content-body="true"] [data-testid="autoscroll-viewport"]')
-      || document.querySelector('[data-main-content-body="true"] .overflow-y-auto.md-table-bleed')
-      || document.querySelector('[data-main-content-body="true"] .overflow-y-auto');
+    return hostAdapter.getActiveMainScroller();
   }
 
   function getCurrentScrollerTop(scroller) {
@@ -414,11 +508,7 @@
   }
 
   function resolveGpuGlideTargets(scroller) {
-    const wrap = scroller?.firstElementChild;
-    const floorWrap = wrap?.firstElementChild;
-    const contentEl = floorWrap?.firstElementChild;
-    if (!floorWrap || !contentEl || floorWrap.children.length !== 1) return null;
-    return { clipEl: floorWrap, contentEl };
+    return hostAdapter.resolveScrollContentTargets(scroller);
   }
 
   function evalGpuGlideState() {
@@ -477,6 +567,8 @@
   }
 
   function triggerGpuGlideJump(scroller, jump, newTop) {
+    const preset = getSmoothScrollSpringPreset();
+    if (!preset) return;
     const targets = resolveGpuGlideTargets(scroller);
     if (!targets || typeof targets.contentEl.animate !== 'function') return;
     const { clipEl, contentEl } = targets;
@@ -491,7 +583,7 @@
       clearGpuGlide({ bakeIntoScrollTop: false });
     }
 
-    const maxOffset = Math.min(240, Math.max(96, scroller.clientHeight * 0.34));
+    const maxOffset = Math.min(preset.maxOffsetCap, Math.max(96, scroller.clientHeight * preset.maxOffsetRatio));
     const newY0 = Math.min(newTop, maxOffset, curY + jump);
     if (newY0 <= 0.5) {
       if (smoothStream.gpuAnim) clearGpuGlide({ bakeIntoScrollTop: false });
@@ -500,18 +592,20 @@
 
     // Critically-damped spring sampled for GPU compositor WAAPI playback:
     // omega >= -curV / newY0 guarantees v0 + omega * y0 >= 0 (strictly monotonic, zero overshoot, C1 velocity continuity).
-    const baseW = 15.5 + Math.min(12, Math.max(0, newY0 - 60) * 0.045);
+    const baseW = preset.baseW + Math.min(12, Math.max(0, newY0 - 60) * preset.slope);
     const omega = Math.max(baseW, (-curV) / Math.max(1, newY0));
-    const durSec = Math.max(0.24, Math.min(0.58, (Math.log(Math.max(2, newY0 / 0.25)) + 1.4) / omega));
+    const durSec = Math.max(preset.minDur, Math.min(preset.maxDur, (Math.log(Math.max(2, newY0 / 0.25)) + 1.4) / omega));
     const durMs = Math.round(durSec * 1000);
     const c = curV + omega * newY0;
+    const endY = Math.max(0, (newY0 + c * durSec) * Math.exp(-omega * durSec));
 
-    const steps = 16;
+    const steps = 24;
     const frames = new Array(steps + 1);
     frames[0] = { transform: `translate3d(0, ${newY0.toFixed(2)}px, 0)` };
     for (let i = 1; i < steps; i++) {
-      const s = (i / steps) * durSec;
-      const y = Math.max(0, (newY0 + c * s) * Math.exp(-omega * s));
+      const ratio = i / steps;
+      const s = ratio * durSec;
+      const y = Math.max(0, (newY0 + c * s) * Math.exp(-omega * s) - endY * ratio * ratio * ratio);
       frames[i] = { transform: `translate3d(0, ${y.toFixed(2)}px, 0)` };
     }
     frames[steps] = { transform: 'translate3d(0, 0px, 0)' };
@@ -548,6 +642,7 @@
       v0: curV,
       omega,
       durSec,
+      endY,
       startedAt: performance.now()
     };
     anim.onfinish = () => {
@@ -580,6 +675,25 @@
     const prevOwnScrollDesc = hadOwnScroll ? Object.getOwnPropertyDescriptor(scroller, 'scroll') : null;
     const origScroll = scroller.scroll;
 
+    const canCompensateJump = (jump, newTop, maxScroll, now) => {
+      if (!isSmoothStreamingActive() || !getSmoothScrollSpringPreset()) return false;
+      const maxCompensateJump = Math.max(380, scroller.clientHeight * 0.65);
+      if (
+        smoothStream.scrollbarDrag
+        || now <= smoothStream.userScrollUntil
+        || !isHostGeneratingNow()
+        || isConvSwitching(now)
+        || jump > maxCompensateJump
+        || (maxScroll - newTop) > 64
+      ) {
+        if (jump > maxCompensateJump) {
+          clearGpuGlide({ bakeIntoScrollTop: false });
+        }
+        return false;
+      }
+      return true;
+    };
+
     const patchScrollMethod = origFn => function patchedScrollMethod(xOrOpts, y) {
       if (typeof origFn !== 'function') return undefined;
       const prevTop = getCurrentScrollerTop(scroller);
@@ -598,29 +712,9 @@
         return res;
       }
 
-      const now = performance.now();
-
-      if (!isSmoothStreamingActive()) {
-        return res;
+      if (canCompensateJump(jump, newTop, maxScroll, performance.now())) {
+        triggerGpuGlideJump(scroller, jump, newTop);
       }
-
-      const maxCompensateJump = Math.max(380, scroller.clientHeight * 0.65);
-
-      if (
-        smoothStream.scrollbarDrag
-        || now <= smoothStream.userScrollUntil
-        || !isHostGeneratingNow()
-        || ((now - smoothStream.convSwitchedAt) <= 320 && maxScroll > 240)
-        || jump > maxCompensateJump
-        || (maxScroll - newTop) > 64
-      ) {
-        if (jump > maxCompensateJump) {
-          clearGpuGlide({ bakeIntoScrollTop: false });
-        }
-        return res;
-      }
-
-      triggerGpuGlideJump(scroller, jump, newTop);
       return res;
     };
 
@@ -641,7 +735,7 @@
     const onWheel = e => {
       if (e.ctrlKey) return;
       const now = performance.now();
-      smoothStream.lastUserScrollTs = now;
+      markUserScrolling(now);
       if (e.deltaY < -0.5) {
         smoothStream.userScrollUntil = now + 1400;
         clearGpuGlide({ bakeIntoScrollTop: true });
@@ -660,7 +754,7 @@
       }
       if (smoothStream.scrollbarDrag) {
         const now = performance.now();
-        smoothStream.lastUserScrollTs = now;
+        markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
       }
     };
@@ -668,14 +762,14 @@
     const onTouchStart = () => {
       const now = performance.now();
       smoothStream.scrollbarDrag = true;
-      smoothStream.lastUserScrollTs = now;
+      markUserScrolling(now);
       smoothStream.userScrollUntil = now + 1400;
       clearGpuGlide({ bakeIntoScrollTop: true });
     };
 
     const onTouchMove = () => {
       const now = performance.now();
-      smoothStream.lastUserScrollTs = now;
+      markUserScrolling(now);
       smoothStream.userScrollUntil = now + 1400;
       clearGpuGlide({ bakeIntoScrollTop: true });
     };
@@ -700,7 +794,7 @@
       if (isMainChatOverlayScrollbar(elNode)) {
         const now = performance.now();
         smoothStream.scrollbarDrag = true;
-        smoothStream.lastUserScrollTs = now;
+        markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
         clearGpuGlide({ bakeIntoScrollTop: true });
         return;
@@ -710,7 +804,7 @@
         if (e.clientX >= sRect.right - 16 && scroller.clientWidth < scroller.offsetWidth) {
           const now = performance.now();
           smoothStream.scrollbarDrag = true;
-          smoothStream.lastUserScrollTs = now;
+          markUserScrolling(now);
           smoothStream.userScrollUntil = now + 1400;
           clearGpuGlide({ bakeIntoScrollTop: true });
         }
@@ -720,7 +814,7 @@
     const onPointerMove = () => {
       if (smoothStream.scrollbarDrag) {
         const now = performance.now();
-        smoothStream.lastUserScrollTs = now;
+        markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
       }
     };
@@ -738,7 +832,7 @@
       if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
       const now = performance.now();
       if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
-        smoothStream.lastUserScrollTs = now;
+        markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
         clearGpuGlide({ bakeIntoScrollTop: true });
       } else if (e.key === 'End') {
@@ -754,7 +848,7 @@
       if (!scrollBtn) return;
       const now = performance.now();
       if (scrollBtn.classList.contains('top-4')) {
-        smoothStream.lastUserScrollTs = now;
+        markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
       } else {
         smoothStream.userScrollUntil = 0;
@@ -848,10 +942,10 @@
     elNode.addEventListener('animationend', clean, { once: true });
   }
 
-  function syncSmoothStreamConvRoute() {
-    const curPath = typeof location !== 'undefined' ? location.pathname : '';
-    const activeConvId = document.querySelector('[data-aglg-root="composer"]')?.dataset?.convId || '';
-    const pathChanged = curPath !== smoothStream.lastPathname;
+  function syncSmoothStreamConvRoute(explicitPath = '') {
+    const curPath = explicitPath || (typeof location !== 'undefined' ? location.pathname : '');
+    const activeConvId = explicitPath ? '' : (document.querySelector('[data-aglg-root="composer"]')?.dataset?.convId || '');
+    const pathChanged = Boolean(curPath) && curPath !== smoothStream.lastPathname;
     const convChanged = Boolean(activeConvId) && activeConvId !== smoothStream.lastConvId;
     if (!pathChanged && !convChanged) return false;
     smoothStream.lastPathname = curPath;
@@ -861,9 +955,59 @@
     smoothStream.lastGeneratingTs = 0;
     smoothStream.blockHorizon = 0;
     smoothStream.stepHorizon = 0;
+    setStreamBurstActive(false);
+    delete document.documentElement.dataset.aglgStreamBurst;
+    syncLiveStreamingState(false);
     clearStreamExitGhosts();
     clearGpuGlide({ bakeIntoScrollTop: false });
     return true;
+  }
+
+  function playConversationSwitchTransition() {
+    const styleId = state.settings.convSwitchStyle || 'fade';
+    if (styleId === 'off' || isReducedMotion() || !isPluginUiActive()) return;
+    const scroller = getActiveMainScroller();
+    const target = resolveGpuGlideTargets(scroller)?.contentEl || scroller?.firstElementChild;
+    if (!target || !target.isConnected || typeof target.animate !== 'function') return;
+    if (target.closest?.('.surface-composer, .bg-sidebar')) return;
+    if (smoothStream.convSwitchAnim) {
+      try { smoothStream.convSwitchAnim.cancel(); } catch {}
+      smoothStream.convSwitchAnim = null;
+    }
+    let keyframes;
+    let duration = 145;
+    if (styleId === 'rise') {
+      keyframes = [
+        { opacity: 0.01, transform: 'translate3d(0, 6px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+      ];
+      duration = 165;
+    } else if (styleId === 'slide') {
+      keyframes = [
+        { opacity: 0.01, transform: 'translate3d(8px, 0, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+      ];
+      duration = 165;
+    } else {
+      keyframes = [
+        { opacity: 0.01 },
+        { opacity: 1 }
+      ];
+    }
+    try {
+      const anim = target.animate(keyframes, {
+        duration,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'none'
+      });
+      smoothStream.convSwitchAnim = anim;
+      anim.onfinish = () => {
+        if (smoothStream.convSwitchAnim === anim) smoothStream.convSwitchAnim = null;
+      };
+      anim.oncancel = () => {
+        if (smoothStream.convSwitchAnim === anim) smoothStream.convSwitchAnim = null;
+      };
+    } catch {}
   }
 
   function mountSmoothScroller() {
@@ -907,6 +1051,18 @@
 
   function disposeSmoothStreaming() {
     detachSmoothScroller();
+    if (smoothStream.convSwitchAnim) {
+      try { smoothStream.convSwitchAnim.cancel(); } catch {}
+      smoothStream.convSwitchAnim = null;
+    }
+    if (smoothStream.scrollingTimer) {
+      clearTimeout(smoothStream.scrollingTimer);
+      smoothStream.scrollingTimer = null;
+    }
+    setStreamBurstActive(false);
+    delete document.documentElement.dataset.aglgStreamBurst;
+    syncLiveStreamingState(false);
+    delete document.documentElement.dataset.aglgScrolling;
     removeLegacyStreamCursors();
     clearStreamExitGhosts();
     for (const timer of smoothStream.fadeTimers) {
@@ -924,6 +1080,7 @@
     const scroller = smoothStream.scroller;
     if (!isSmoothStreamingActive() || !scroller?.isConnected || !isHostGeneratingNow()) return;
     const now = performance.now();
+    if (isStreamBurstActive(now) || (typeof isUiTransitioning === 'function' && isUiTransitioning(now))) return;
     if (!force && (now - smoothStream.lastExitSnapshotTs) < 120) return;
     smoothStream.lastExitSnapshotTs = now;
 
@@ -934,21 +1091,26 @@
     const scrollLeft = scroller.scrollLeft || 0;
 
     const candidates = [];
+    const respStyleCache = new WeakMap();
     for (let i = Math.max(0, responses.length - 2); i < responses.length; i++) {
       const resp = responses[i];
       for (const elNode of resp.querySelectorAll(STREAM_STEP_EXIT_SELECTOR)) {
-        candidates.push(elNode);
+        candidates.push({ elNode, resp });
       }
     }
-    const start = Math.max(0, candidates.length - 40);
+    const start = Math.max(0, candidates.length - 20);
     for (let i = start; i < candidates.length; i++) {
-      const elNode = candidates[i];
+      const { elNode, resp } = candidates[i];
       if (elNode.closest?.('[data-aglg-root]') || elNode.classList?.contains('sr-only')) continue;
       if (elNode.matches?.(RESPONSE_MD_SELECTOR) || elNode.querySelector?.(RESPONSE_MD_SELECTOR)) continue;
       const rect = elNode.getBoundingClientRect();
       if (rect.width <= 4 || rect.height <= 4) continue;
       if (rect.bottom < scrollerRect.top - 120 || rect.top > scrollerRect.bottom + 120) continue;
-      const cs = getComputedStyle(elNode);
+      let cs = respStyleCache.get(resp);
+      if (!cs) {
+        cs = getComputedStyle(resp);
+        respStyleCache.set(resp, cs);
+      }
       smoothStream.exitSnapshots.set(elNode, {
         contentLeft: rect.left - scrollerRect.left + scrollLeft,
         contentTop: rect.top - scrollerRect.top + scrollTop,
@@ -969,7 +1131,8 @@
       || removedNode.nodeType !== 1
       || !isSmoothStreamingActive()
       || !isHostGeneratingNow()
-      || (now - smoothStream.convSwitchedAt) <= 700
+      || isStreamBurstActive(now)
+      || isConvSwitching(now)
       || (now - smoothStream.bootstrappedAt) <= 1000
       || !scroller?.isConnected
     ) {
@@ -1077,7 +1240,7 @@
     const now = performance.now();
     smoothStream.lastStreamMutationTs = now;
 
-    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
+    if (!isSmoothStreamingActive() || isConvSwitching(now) || (now - smoothStream.bootstrappedAt) <= 1000) {
       return;
     }
 
@@ -1091,6 +1254,12 @@
       snapshotExistingMarkdownRoots();
       return;
     }
+
+    let addedNodeLoad = 0;
+    for (const rec of records) {
+      addedNodeLoad += rec.addedNodes?.length || 0;
+    }
+    recordStreamLoad(addedNodeLoad);
 
     for (const rec of records) {
       if (rec.target?.closest?.(STREAM_SKIP_MUTATION_SELECTOR) || isInsideResponseMarkdown(rec.target)) continue;
@@ -1198,8 +1367,9 @@
       }
     }
 
+    // Phase 1: Batch DOM reads before any style/class writes to eliminate forced reflow
     const candidateSet = new Set(uniqueCandidates);
-    const targets = [];
+    const readEligible = [];
     for (const node of uniqueCandidates) {
       if (!node.isConnected) continue;
       if (node.classList.contains('aglg-stream-step-in') || node.classList.contains('aglg-stream-block-in') || node.classList.contains('aglg-stream-in')) continue;
@@ -1210,12 +1380,21 @@
           if (candidateSet.has(p)) { covered = true; break; }
         }
       }
-      if (!covered) {
-        const r = node.getBoundingClientRect?.();
-        if (r && r.height > 0 && r.bottom >= 0) targets.push(node);
-      }
+      if (!covered) readEligible.push(node);
     }
 
+    const measuredRects = new Array(readEligible.length);
+    for (let i = 0; i < readEligible.length; i++) {
+      measuredRects[i] = readEligible[i].getBoundingClientRect?.() || null;
+    }
+
+    const targets = [];
+    for (let i = 0; i < readEligible.length; i++) {
+      const r = measuredRects[i];
+      if (r && r.height > 0 && r.bottom >= 0) targets.push(readEligible[i]);
+    }
+
+    // Phase 2: Batch DOM writes
     if (targets.length > 0) {
       const batch = targets.slice(0, 16);
       smoothStream.stepHorizon = now;
@@ -1261,7 +1440,7 @@
 
     if (syncSmoothStreamConvRoute()) return;
 
-    if (!isSmoothStreamingActive() || (now - smoothStream.convSwitchedAt) <= 700 || (now - smoothStream.bootstrappedAt) <= 1000) {
+    if (!isSmoothStreamingActive() || isConvSwitching(now) || (now - smoothStream.bootstrappedAt) <= 1000) {
       return;
     }
 
@@ -1274,7 +1453,14 @@
       return;
     }
 
+    let addedCount = 0;
+    for (const rec of records) {
+      addedCount += rec.addedNodes?.length || 0;
+    }
+    recordStreamLoad(addedCount);
+
     const streamStyle = getSmoothStreamStyle();
+    const skipCodeAnim = state.settings.smoothStreamingSkipCodeAnim !== false;
     const rawCandidates = [];
 
     const hasOwnFadeIn = elNode => {
@@ -1283,16 +1469,25 @@
       return anim.includes('fade-in') || animName === 'fade-in';
     };
 
+    const isCodeOrTableBlock = elNode => (
+      elNode.tagName === 'PRE'
+      || elNode.tagName === 'TABLE'
+      || elNode.classList?.contains('md-code-surface')
+      || Boolean(elNode.querySelector?.('pre, .md-code-surface'))
+    );
+
     const collectBlockCandidate = elNode => {
       if (!elNode || elNode.nodeType !== 1 || elNode.closest?.('[data-aglg-root]')) return;
       if (smoothStream.animatedBlocks.has(elNode) || hasOwnFadeIn(elNode)) return;
       if (STREAM_FADE_TAGS.has(elNode.tagName) || elNode.classList?.contains('md-code-surface')) {
+        if (skipCodeAnim && isCodeOrTableBlock(elNode)) return;
         if (streamStyle !== 'editorial' && elNode.querySelector?.('span[style*="fade-in"]')) return;
         rawCandidates.push(elNode);
       } else if (elNode.children.length > 0 && elNode.children.length <= 24) {
         for (const child of elNode.children) {
           if (smoothStream.animatedBlocks.has(child) || hasOwnFadeIn(child)) continue;
           if (STREAM_FADE_TAGS.has(child.tagName) || child.classList?.contains('md-code-surface')) {
+            if (skipCodeAnim && isCodeOrTableBlock(child)) continue;
             if (streamStyle !== 'editorial' && child.querySelector?.('span[style*="fade-in"]')) continue;
             rawCandidates.push(child);
           }
@@ -1350,6 +1545,12 @@
     }
 
     if (!targets.length) return;
+    if (isStreamBurstActive(now) && targets.length > 6) {
+      for (const target of targets) {
+        smoothStream.animatedBlocks.add(target);
+      }
+      return;
+    }
     const batch = targets.slice(0, 24);
     smoothStream.blockHorizon = now;
     const blockCls = streamStyle === 'editorial'

@@ -596,6 +596,7 @@
 
     const deferredMainRoots = new Set();
     const deferredSidePanelRoots = new Set();
+    let knownMarkdownNodes = new WeakSet();
     let deferredTimer = 0;
     let deferredRaf = 0;
     let pruneTimer = 0;
@@ -844,7 +845,13 @@
 
     const inResponseMarkdown = node => {
       const elNode = node?.nodeType === 1 ? node : node?.parentElement;
-      return Boolean(elNode?.closest?.(responseBody));
+      if (!elNode) return false;
+      if (knownMarkdownNodes.has(elNode)) return true;
+      if (elNode.closest?.(responseBody)) {
+        knownMarkdownNodes.add(elNode);
+        return true;
+      }
+      return false;
     };
 
     const inCodeViewer = node => {
@@ -948,7 +955,7 @@
       for (const node of added) {
         if (coveredByAncestor(node)) continue;
         if (
-          (isUiTransitioningNow && records.length > 12 && (node.nodeType !== 1 || !node.matches?.(`${nativeMenuPopup},${menuRoles}`)))
+          (isUiTransitioningNow && (node.nodeType !== 1 || !node.matches?.(`${nativeMenuPopup},${menuRoles}`)))
           || (
             batchMainDefer
             && inMainChatBody(node)
@@ -959,6 +966,10 @@
           continue;
         }
         scan(node);
+      }
+      if (isUiTransitioningNow) {
+        if (removedAny) schedulePruneDisconnected();
+        return;
       }
       const scannedAttrTargets = new Set();
       for (const record of records) {
@@ -1038,6 +1049,7 @@
       if (disposed) return;
       cancelDeferredWork();
       translationCache.clear();
+      knownMarkdownNodes = new WeakSet();
       if (!enabled || hasExternalChineseLocalizer()) {
         ensureObserving(false);
         if (originals.size || attrs.size) restoreAllTracked();
@@ -1081,6 +1093,7 @@
       ensureObserving(false);
       restoreAllTracked();
       translationCache.clear();
+      knownMarkdownNodes = new WeakSet();
       if (globalThis.__aglgI18n?.dispose === dispose) {
         delete globalThis.__aglgI18n;
       }

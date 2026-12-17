@@ -2671,6 +2671,24 @@
       syncRangeFill(streamSpeedInput);
     });
 
+    const streamScrollModes = [
+      { id: 'snappy', label: '紧跟' },
+      { id: 'silk', label: '丝滑' },
+      { id: 'cinematic', label: '电影' },
+      { id: 'off', label: '关闭' }
+    ].map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-theme-seg-btn',
+        'aria-pressed': (s.smoothStreamingScrollMode || 'silk') === opt.id ? 'true' : 'false',
+        onClick: () => void setSmoothStreamingConfig({ smoothStreamingScrollMode: opt.id }, { commit: true })
+      }, opt.label);
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingScrollMode || 'silk') === opt.id ? 'true' : 'false');
+      });
+      return btn;
+    });
+
     const streamGroupEl = el('div', { className: s.smoothStreamingEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled' },
       settingRow({
         title: '流式风格',
@@ -2682,10 +2700,38 @@
         title: '动画速度',
         desc: '调节流式字符推进倍率（0.5x – 2.0x）',
         control: el('div', { className: 'aglg-range-wrap' }, streamSpeedInput, streamSpeedValEl)
+      }),
+      settingRow({
+        title: '跟滚弹簧阻尼',
+        desc: '调节流式吐字时视图自动跟滚的物理缓冲手感',
+        control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '跟滚弹簧阻尼' }, ...streamScrollModes)
+      }),
+      settingRow({
+        title: '代码块免动画直出',
+        desc: '流式生成代码块与表格时跳过动画，显著降低长代码掉帧',
+        control: switchControl(() => state.settings.smoothStreamingSkipCodeAnim !== false, '代码块免动画直出', v => setSmoothStreamingConfig({ smoothStreamingSkipCodeAnim: v }, { commit: true }))
       })
     );
     controlSyncFns.push(() => {
       streamGroupEl.className = state.settings.smoothStreamingEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled';
+    });
+
+    const convSwitchStyleButtons = [
+      { id: 'fade', label: '柔淡入' },
+      { id: 'rise', label: '轻上浮' },
+      { id: 'slide', label: '轻推入' },
+      { id: 'off', label: '关闭' }
+    ].map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-theme-seg-btn',
+        'aria-pressed': (s.convSwitchStyle || 'fade') === opt.id ? 'true' : 'false',
+        onClick: () => void setConvSwitchStyle(opt.id)
+      }, opt.label);
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', (state.settings.convSwitchStyle || 'fade') === opt.id ? 'true' : 'false');
+      });
+      return btn;
     });
 
     const sendBubbleStyleOptionMeta = [
@@ -2949,8 +2995,18 @@
           title: '发送气泡动效',
           desc: '选择发送消息时的原生气泡入场手感（无克隆层、零错位）',
           stacked: true,
-          noBorder: true,
           control: el('div', { className: 'aglg-stream-grid', role: 'group', 'aria-label': '发送气泡动效' }, ...sendBubbleStyleButtons)
+        }),
+        settingRow({
+          title: '会话切换动效',
+          desc: '仅对主聊天内容层播放轻量转场，不拖慢外层毛玻璃',
+          control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '会话切换动效' }, ...convSwitchStyleButtons)
+        }),
+        settingRow({
+          title: '运动期毛玻璃减压',
+          desc: '切换会话、快速滚动或高速吐字时临时简化玻璃折射滤镜以稳帧',
+          noBorder: true,
+          control: switchControl(() => state.settings.motionFilterRelief !== false, '运动期毛玻璃减压', v => setMotionFilterRelief(v))
         })
       ),
       sectionGroup('界面与遥测',

@@ -113,3 +113,126 @@
     map.set(key, value);
   }
 
+  // ---------------------------------------------------------------------------
+  // Host Adapter (multi-tier DOM probing with graceful fallback across upgrades)
+  // ---------------------------------------------------------------------------
+  const hostAdapter = {
+    getMainContentBody() {
+      return document.querySelector('[data-main-content-body="true"]')
+        || document.querySelector('main[role="main"]')
+        || document.querySelector('main');
+    },
+
+    getActiveMainScroller() {
+      const mainBody = this.getMainContentBody();
+      if (!mainBody) return null;
+      const direct = mainBody.querySelector('[data-testid="autoscroll-viewport"]')
+        || mainBody.querySelector('.overflow-y-auto.md-table-bleed')
+        || mainBody.querySelector('.overflow-y-auto');
+      if (direct) return direct;
+
+      let best = null;
+      let bestHeight = 0;
+      const candidates = mainBody.querySelectorAll('div, section');
+      for (let i = 0; i < candidates.length && i < 80; i++) {
+        const elNode = candidates[i];
+        if (elNode.closest?.('[data-aglg-root], .surface-composer')) continue;
+        const ch = elNode.clientHeight || 0;
+        if (ch <= 120 || elNode.scrollHeight < ch) continue;
+        const ovY = getComputedStyle(elNode).overflowY;
+        if (ovY === 'auto' || ovY === 'scroll' || ovY === 'overlay') {
+          if (ch > bestHeight) {
+            best = elNode;
+            bestHeight = ch;
+          }
+        }
+      }
+      return best;
+    },
+
+    resolveScrollContentTargets(scroller) {
+      if (!scroller) return null;
+      const isUnsafePos = node => {
+        if (!node || node.nodeType !== 1) return true;
+        const pos = getComputedStyle(node).position;
+        return pos === 'fixed' || pos === 'sticky' || pos === 'absolute';
+      };
+
+      // Fast path: classic 3-level host wrapper chain
+      const wrap = scroller.firstElementChild;
+      const floorWrap = wrap?.firstElementChild;
+      const contentEl = floorWrap?.firstElementChild;
+      if (floorWrap && contentEl && floorWrap.children.length === 1 && !isUnsafePos(contentEl)) {
+        return { clipEl: floorWrap, contentEl };
+      }
+
+      // Fallback path: probe up to 4 single-child levels or find primary conversation turn host
+      let cur = scroller;
+      for (let depth = 0; depth < 4 && cur; depth++) {
+        const childCount = cur.children.length;
+        if (childCount === 1) {
+          const onlyChild = cur.firstElementChild;
+          if (!onlyChild || isUnsafePos(onlyChild)) break;
+          if (
+            depth >= 1
+            && (
+              onlyChild.querySelector?.('[data-testid="agent-response"], [data-testid="user-input-step"]')
+              || onlyChild.children.length > 1
+            )
+          ) {
+            return { clipEl: cur, contentEl: onlyChild };
+          }
+          cur = onlyChild;
+          continue;
+        }
+        if (childCount > 1) {
+          let turnHolder = null;
+          let maxH = 0;
+          for (const child of cur.children) {
+            if (isUnsafePos(child)) continue;
+            if (child.matches?.('[data-testid="agent-response"], [data-testid="user-input-step"]')) {
+              if (cur.parentElement && cur !== scroller && !isUnsafePos(cur)) {
+                return { clipEl: cur.parentElement, contentEl: cur };
+              }
+              return null;
+            }
+            if (child.querySelector?.('[data-testid="agent-response"], [data-testid="user-input-step"]')) {
+              const h = child.offsetHeight || 0;
+              if (h >= maxH) {
+                maxH = h;
+                turnHolder = child;
+              }
+            }
+          }
+          if (turnHolder) {
+            return { clipEl: cur, contentEl: turnHolder };
+          }
+        }
+        break;
+      }
+      return null;
+    },
+
+    isHostGeneratingStrict() {
+      if (document.querySelector('[data-testid="input-cancel-button"], .agy-stop-button')) {
+        return true;
+      }
+      return Boolean(document.querySelector(
+        '.surface-composer button:is([aria-label*="Stop" i], [aria-label*="Cancel" i], [data-testid*="cancel" i], [data-testid*="stop" i])'
+      ));
+    },
+
+    getLiveConversationTurn(mainBody = null) {
+      const root = mainBody || this.getMainContentBody();
+      if (!root) return null;
+      const responses = root.querySelectorAll('[data-testid="agent-response"]');
+      return responses.length ? responses[responses.length - 1] : null;
+    },
+
+    isConversationRoute(pathname = '') {
+      const path = String(pathname || '');
+      if (!path) return false;
+      return path === '/' || /^\/c(?:\/|$)/.test(path) || UUID_RE.test(path);
+    }
+  };
+

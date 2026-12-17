@@ -1007,7 +1007,8 @@
         entry.visible = true;
       }
     }
-    if (orbReduced || document.hidden) {
+    const isTransitionPaused = document.documentElement.dataset.aglgTransitioning === '1';
+    if (orbReduced || document.hidden || isTransitionPaused) {
       if (orbRaf) { cancelAnimationFrame(orbRaf); orbRaf = 0; }
       if (orbReduced) {
         const now = performance.now();
@@ -1031,7 +1032,7 @@
     if (!orbRaf) {
       const tick = now => {
         orbRaf = 0;
-        if (state.disposed || orbReduced || document.hidden) return;
+        if (state.disposed || orbReduced || document.hidden || document.documentElement.dataset.aglgTransitioning === '1') return;
         const elapsed = now - orbLastFrameMs;
         if (orbLastFrameMs > 0 && elapsed < ORB_FRAME_INTERVAL_MS) {
           orbRaf = requestAnimationFrame(tick);

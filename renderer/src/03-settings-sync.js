@@ -219,7 +219,13 @@
       state.toastHostEl = null;
     }
 
-    for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) node.remove();
+    for (const node of document.querySelectorAll('[data-aglg-root="composer"]')) {
+      if (node.__aglgPendingTimer) {
+        clearTimeout(node.__aglgPendingTimer);
+        node.__aglgPendingTimer = null;
+      }
+      node.remove();
+    }
     if (typeof removeBranchBars === 'function') removeBranchBars();
     else for (const node of document.querySelectorAll('[data-aglg-root="branch-bar"]')) node.remove();
     if (typeof removeDraftTrays === 'function') removeDraftTrays();
@@ -320,9 +326,20 @@
     for (const node of document.querySelectorAll('[data-aglg-bubble-animated]')) {
       delete node.dataset.aglgBubbleAnimated;
     }
+    for (const node of document.querySelectorAll('[data-aglg-live-turn]')) {
+      delete node.dataset.aglgLiveTurn;
+    }
 
     state.sidePanelBusyUntil = 0;
     state.uiTransitionUntil = 0;
+    state.transitionKind = '';
+    state.transitionStartedAt = 0;
+    state.transitionLastMainMutAt = 0;
+    state.transitionQuietFrames = 0;
+    if (state.transitionSettleRaf) {
+      cancelAnimationFrame(state.transitionSettleRaf);
+      state.transitionSettleRaf = 0;
+    }
     if (state.uiTransitionTimer) {
       clearTimeout(state.uiTransitionTimer);
       state.uiTransitionTimer = null;
@@ -336,6 +353,12 @@
     delete document.documentElement.dataset.aglgLayout;
     delete document.documentElement.dataset.aglgSmoothStream;
     delete document.documentElement.dataset.aglgStreamStyle;
+    delete document.documentElement.dataset.aglgStreamSkipCode;
+    delete document.documentElement.dataset.aglgStreamBurst;
+    delete document.documentElement.dataset.aglgStreaming;
+    delete document.documentElement.dataset.aglgScrolling;
+    delete document.documentElement.dataset.aglgFilterRelief;
+    delete document.documentElement.dataset.aglgConvSwitchStyle;
     delete document.documentElement.dataset.aglgColorMode;
     delete document.documentElement.dataset.aglgDarkTone;
     delete document.documentElement.dataset.aglgUiStyle;
@@ -419,6 +442,9 @@
     document.documentElement.dataset.aglgLayout = layoutOn ? 'on' : 'off';
     document.documentElement.dataset.aglgSmoothStream = smoothStreamOn ? 'on' : 'off';
     document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'editorial';
+    document.documentElement.dataset.aglgStreamSkipCode = state.settings.smoothStreamingSkipCodeAnim !== false ? 'on' : 'off';
+    document.documentElement.dataset.aglgFilterRelief = state.settings.motionFilterRelief !== false ? 'on' : 'off';
+    document.documentElement.dataset.aglgConvSwitchStyle = state.settings.convSwitchStyle || 'fade';
     const streamSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8));
     document.documentElement.style.setProperty('--aglg-stream-speed', String(streamSpeed));
     document.documentElement.dataset.aglgColorMode = colorMode;
@@ -570,11 +596,14 @@
     const sanitized = sanitizeSmoothStreamingConfig({ ...state.settings, ...patch });
     if ('smoothStreamingStyle' in patch) cleanPatch.smoothStreamingStyle = sanitized.smoothStreamingStyle;
     if ('smoothStreamingSpeed' in patch) cleanPatch.smoothStreamingSpeed = sanitized.smoothStreamingSpeed;
+    if ('smoothStreamingScrollMode' in patch) cleanPatch.smoothStreamingScrollMode = sanitized.smoothStreamingScrollMode;
+    if ('smoothStreamingSkipCodeAnim' in patch) cleanPatch.smoothStreamingSkipCodeAnim = sanitized.smoothStreamingSkipCodeAnim;
     if (Object.keys(cleanPatch).length === 0) return null;
 
     Object.assign(state.settings, cleanPatch);
     writeStoredSmoothStreamingConfig(state.settings);
     document.documentElement.dataset.aglgStreamStyle = state.settings.smoothStreamingStyle || 'editorial';
+    document.documentElement.dataset.aglgStreamSkipCode = state.settings.smoothStreamingSkipCodeAnim !== false ? 'on' : 'off';
     const nextSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8));
     document.documentElement.style.setProperty('--aglg-stream-speed', String(nextSpeed));
     if (typeof syncSmoothStreamingState === 'function') syncSmoothStreamingState();
@@ -583,12 +612,22 @@
     return persistSettingsPatch(cleanPatch);
   }
 
-  function setSendBubbleStyle(style) {
-    const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'editorial';
-    state.settings.sendBubbleStyle = clean;
-    writeStoredSendBubbleStyle(clean);
+  function setConvSwitchStyle(style) {
+    const clean = VALID_CONV_SWITCH_STYLES.has(style) ? style : 'fade';
+    state.settings.convSwitchStyle = clean;
+    writeStoredConvSwitchStyle(clean);
+    document.documentElement.dataset.aglgConvSwitchStyle = clean;
     syncSettingsUiAfterChange();
-    return persistSettingsPatch({ sendBubbleStyle: clean });
+    return persistSettingsPatch({ convSwitchStyle: clean });
+  }
+
+  function setMotionFilterRelief(enabled) {
+    const clean = Boolean(enabled);
+    state.settings.motionFilterRelief = clean;
+    writeStoredMotionFilterRelief(clean);
+    document.documentElement.dataset.aglgFilterRelief = clean ? 'on' : 'off';
+    syncSettingsUiAfterChange();
+    return persistSettingsPatch({ motionFilterRelief: clean });
   }
 
   function setMacAutoRelaunch(enabled) {
@@ -693,6 +732,10 @@
     const prevSendBubbleStyle = VALID_SEND_BUBBLE_STYLES.has(prevSettings.sendBubbleStyle)
       ? prevSettings.sendBubbleStyle
       : readStoredSendBubbleStyle();
+    const prevConvSwitchStyle = VALID_CONV_SWITCH_STYLES.has(prevSettings.convSwitchStyle)
+      ? prevSettings.convSwitchStyle
+      : readStoredConvSwitchStyle();
+    const prevMotionFilterRelief = prevSettings.motionFilterRelief !== false;
     const prevLocalizeHostUi = prevSettings.localizeHostUi;
     const prevMacAutoRelaunch = prevSettings.macAutoRelaunch;
     const prevShowQuotaPill = prevSettings.showQuotaPill;
@@ -726,12 +769,34 @@
     } else {
       merged.smoothStreamingSpeed = sanitizeSmoothStreamingConfig(nextSettings).smoothStreamingSpeed;
     }
+    if (!nextSettings.smoothStreamingScrollMode) {
+      merged.smoothStreamingScrollMode = prevStreamConfig.smoothStreamingScrollMode;
+    } else {
+      merged.smoothStreamingScrollMode = sanitizeSmoothStreamingConfig(nextSettings).smoothStreamingScrollMode;
+    }
+    if (nextSettings.smoothStreamingSkipCodeAnim === undefined) {
+      merged.smoothStreamingSkipCodeAnim = prevStreamConfig.smoothStreamingSkipCodeAnim;
+    } else {
+      merged.smoothStreamingSkipCodeAnim = nextSettings.smoothStreamingSkipCodeAnim !== false;
+    }
     if (!nextSettings.sendBubbleStyle) {
       merged.sendBubbleStyle = prevSendBubbleStyle;
     } else {
       merged.sendBubbleStyle = VALID_SEND_BUBBLE_STYLES.has(nextSettings.sendBubbleStyle)
         ? nextSettings.sendBubbleStyle
         : 'editorial';
+    }
+    if (!nextSettings.convSwitchStyle) {
+      merged.convSwitchStyle = prevConvSwitchStyle;
+    } else {
+      merged.convSwitchStyle = VALID_CONV_SWITCH_STYLES.has(nextSettings.convSwitchStyle)
+        ? nextSettings.convSwitchStyle
+        : 'fade';
+    }
+    if (nextSettings.motionFilterRelief === undefined) {
+      merged.motionFilterRelief = prevMotionFilterRelief;
+    } else {
+      merged.motionFilterRelief = nextSettings.motionFilterRelief !== false;
     }
     if (nextSettings.localizeHostUi === undefined) {
       merged.localizeHostUi = prevLocalizeHostUi;
@@ -795,11 +860,17 @@
     if (!state.pendingSettingKeys.has('smoothStreamingEnabled')) {
       writeStoredSmoothStreaming(merged.smoothStreamingEnabled);
     }
-    if (!['smoothStreamingStyle', 'smoothStreamingSpeed'].some(k => state.pendingSettingKeys.has(k))) {
+    if (!['smoothStreamingStyle', 'smoothStreamingSpeed', 'smoothStreamingScrollMode', 'smoothStreamingSkipCodeAnim'].some(k => state.pendingSettingKeys.has(k))) {
       writeStoredSmoothStreamingConfig(merged);
     }
     if (!state.pendingSettingKeys.has('sendBubbleStyle')) {
       writeStoredSendBubbleStyle(merged.sendBubbleStyle);
+    }
+    if (!state.pendingSettingKeys.has('convSwitchStyle')) {
+      writeStoredConvSwitchStyle(merged.convSwitchStyle);
+    }
+    if (!state.pendingSettingKeys.has('motionFilterRelief')) {
+      writeStoredMotionFilterRelief(merged.motionFilterRelief);
     }
     if (!state.pendingSettingKeys.has('localizeHostUi')) {
       writeStoredLocalizeHostUi(merged.localizeHostUi);
