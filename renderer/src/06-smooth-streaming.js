@@ -1,11 +1,9 @@
   // ---------------------------------------------------------------------------
-  // Figure 2: Sidebar Nav Entry + 5-Tab Vantage Dashboard
+  // Figure 2: Sidebar Nav Entry + 3-Tab Vantage Dashboard (概览 / 监控 / 设置)
   // ---------------------------------------------------------------------------
   const TABS = [
     { id: 'overview', label: '概览' },
-    { id: 'requests', label: '请求事件' },
-    { id: 'quota', label: '额度' },
-    { id: 'pricing', label: '价格' },
+    { id: 'monitor', label: '监控' },
     { id: 'settings', label: '设置' }
   ];
 

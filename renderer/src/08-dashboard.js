@@ -393,7 +393,7 @@
 
     state.liveQuota.loading = true;
     state.liveQuota.error = '';
-    if (state.dashboardOpen && state.activeTab === 'quota' && !state.liveQuota.groups.length) {
+    if (state.dashboardOpen && state.activeTab === 'monitor' && !state.liveQuota.groups.length) {
       renderDashboardViewportOnly();
     }
 
@@ -443,7 +443,7 @@
       }
     } finally {
       state.liveQuota.loading = false;
-      if (state.dashboardOpen && state.activeTab === 'quota') {
+      if (state.dashboardOpen && state.activeTab === 'monitor') {
         renderDashboardViewportOnly();
       }
       for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
@@ -488,24 +488,37 @@
   }
 
   function drillToTab(tabId, filters = {}) {
-    if (tabId === 'requests') {
+    const targetTab = (tabId === 'requests' || tabId === 'quota')
+      ? 'monitor'
+      : (tabId === 'pricing' ? 'settings' : tabId);
+    const hasRequestFilters = Boolean(filters.model || filters.scope || filters.status || filters.day);
+    if (targetTab === 'monitor' && hasRequestFilters) {
       state.reqModelFilter = filters.model ?? 'all';
       state.reqScopeFilter = filters.scope ?? 'all';
       state.reqStatusFilter = filters.status ?? 'all';
       state.reqDayFilter = filters.day ?? '';
       state.reqLimit = 80;
     }
-    state.activeTab = tabId;
+    state.activeTab = targetTab;
     const panel = state.shellEl?.querySelector('.aglg-panel');
     const tabsEl = panel?.querySelector('.aglg-tabs');
     if (tabsEl) {
-      const changed = tabsEl.querySelector('[aria-selected="true"]')?.dataset?.tabId !== tabId;
+      const changed = tabsEl.querySelector('[aria-selected="true"]')?.dataset?.tabId !== targetTab;
       for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
-        b.setAttribute('aria-selected', b.dataset.tabId === tabId ? 'true' : 'false');
+        b.setAttribute('aria-selected', b.dataset.tabId === targetTab ? 'true' : 'false');
       }
       syncSlidingPill(tabsEl, { animateSwell: changed });
     }
+    if (targetTab === 'monitor' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
+      void fetchLiveQuota(false);
+    }
     renderDashboardViewportOnly({ animateTab: true });
+    if (targetTab === 'monitor' && hasRequestFilters) {
+      requestAnimationFrame(() => {
+        const reqTarget = state.shellEl?.querySelector('.aglg-viewport [data-aglg-monitor-requests]');
+        reqTarget?.scrollIntoView?.({ behavior: isReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      });
+    }
   }
 
   function syncAgyCliSettingsUi() {
@@ -937,11 +950,11 @@
     const dayEndMs = new Date(`${dayKey}T23:59:59.999`).getTime();
     if (rangeStartMs > 0 && Number.isFinite(dayEndMs) && dayEndMs < rangeStartMs) {
       state.range = 'all';
-      drillToTab('requests', { day: dayKey });
+      drillToTab('monitor', { day: dayKey });
       void loadDashboardData();
       return;
     }
-    drillToTab('requests', { day: dayKey });
+    drillToTab('monitor', { day: dayKey });
   }
 
   function drillToWeekFromActivity(weekBucket) {
@@ -954,11 +967,11 @@
     const weekStartMs = new Date(`${weekBucket.startDay}T00:00:00`).getTime();
     if (rangeStartMs > 0 && Number.isFinite(weekStartMs) && weekStartMs < rangeStartMs) {
       state.range = 'all';
-      drillToTab('requests', {});
+      drillToTab('monitor', {});
       void loadDashboardData();
       return;
     }
-    drillToTab('requests', {});
+    drillToTab('monitor', {});
   }
 
   function renderTokenActivityCard(data) {
@@ -1320,12 +1333,12 @@
                   el('tr', {
                     className: 'aglg-row-clickable',
                     tabIndex: 0,
-                    title: `点击在请求事件中查看 ${m.modelName}`,
-                    onClick: () => drillToTab('requests', { model: m.modelName }),
+                    title: `点击在监控中查看 ${m.modelName}`,
+                    onClick: () => drillToTab('monitor', { model: m.modelName }),
                     onKeydown: e => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        drillToTab('requests', { model: m.modelName });
+                        drillToTab('monitor', { model: m.modelName });
                       }
                     }
                   },
@@ -1351,7 +1364,18 @@
     );
   }
 
-  function renderRequestsTab(data) {
+  function renderRequestsSection(data) {
+    if (!data) {
+      return el('div', { className: 'aglg-monitor-requests', 'data-aglg-monitor-requests': '1' },
+        el('div', { className: 'aglg-section-bar' },
+          el('div', { className: 'aglg-section-bar-left' },
+            el('h3', { className: 'aglg-settings-eyebrow' }, '对应请求流水')
+          )
+        ),
+        el('div', { className: 'aglg-card aglg-muted' }, state.dashboardLoading ? '正在解析本地请求流水...' : '暂无请求流水')
+      );
+    }
+
     const allReqs = Array.isArray(data.requests) ? data.requests : [];
     const activeConvId = detectConversationId(document.querySelector('[data-testid="model-selector-trigger"]')?.closest('.surface-composer-card'));
     const modelOpts = [...new Set(allReqs.map(r => r.modelName).filter(Boolean))];
@@ -1388,7 +1412,7 @@
     ));
 
     const headerSummaryEl = el('div', { className: 'aglg-section-bar-left' },
-      el('h3', { className: 'aglg-settings-eyebrow' }, '请求事件'),
+      el('h3', { className: 'aglg-settings-eyebrow' }, '对应请求流水'),
       el('div', { className: 'aglg-req-quick-group', role: 'group', 'aria-label': '快速状态筛选' }, ...quickBtns),
       isTruncated ? el('span', { className: 'aglg-section-bar-meta' }, `已载入最新 ${allReqs.length} / ${totalReqCount} 条`) : null
     );
@@ -1631,7 +1655,7 @@
 
     refreshListOnly();
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+    return el('div', { className: 'aglg-monitor-requests', 'data-aglg-monitor-requests': '1' },
       buildDataContextBar(data, headerSummaryEl),
       el('section', { className: 'aglg-card aglg-requests-card', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
         el('div', { className: 'aglg-toolbar-row' }, searchWrap, modelSelect, scopeSelect, statusSelect),
@@ -1673,7 +1697,7 @@
     return remHours > 0 ? `${days} 天 ${remHours} 小时后重置` : `${days} 天后重置`;
   }
 
-  function renderQuotaTab() {
+  function renderQuotaSection() {
     const q = state.liveQuota;
     const now = Date.now();
     const poolUsage = state.dashboardData?.quotaPools || {};
@@ -1718,14 +1742,14 @@
     );
 
     if (q.loading && !q.groups.length) {
-      return el('div', { className: 'aglg-quota-stack' },
+      return el('div', { className: 'aglg-monitor-quota' },
         toolbar,
         el('div', { className: 'aglg-card aglg-muted' }, '正在读取实时额度...')
       );
     }
 
     if (q.error && !q.groups.length) {
-      return el('div', { className: 'aglg-quota-stack' },
+      return el('div', { className: 'aglg-monitor-quota' },
         toolbar,
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
@@ -1748,9 +1772,9 @@
 
     const toneRank = tone => (tone === 'err' ? 2 : tone === 'warn' ? 1 : 0);
 
-    return el('div', { className: 'aglg-quota-stack' },
+    return el('div', { className: 'aglg-monitor-quota' },
       toolbar,
-      el('div', { className: 'aglg-quota-pool-list' },
+      el('div', { className: 'aglg-monitor-quota-grid' },
         ...q.groups.map(group => {
           const poolKey = /argon/i.test(group.displayName)
             ? 'argon'
@@ -1767,61 +1791,50 @@
             return toneRank(t) > toneRank(best) ? t : best;
           }, 'ok');
 
-          return el('section', { className: 'aglg-card aglg-quota-card' },
-            el('div', { className: 'aglg-quota-card-head' },
+          const weeklyBucket = orderedBuckets.find(b => b.window === 'weekly');
+          const weeklyPace = weeklyBucket ? computeWeeklyPace(weeklyBucket, now) : null;
+          let headPill = null;
+          if (weeklyPace) {
+            const pTone = weeklyPace.deltaPct > 2 ? 'ok' : weeklyPace.deltaPct < -2 ? 'warn' : 'muted';
+            const pText = weeklyPace.deltaPct > 2
+              ? `结余 +${weeklyPace.deltaPct}%`
+              : weeklyPace.deltaPct < -2
+                ? `超前 ${Math.abs(weeklyPace.deltaPct)}%`
+                : '平稳';
+            headPill = el('span', { className: 'aglg-quota-pill', 'data-tone': pTone }, pText);
+          } else if (orderedBuckets[0]?.remainingFraction >= 0.999) {
+            headPill = el('span', { className: 'aglg-quota-pill', 'data-tone': 'muted' }, '满额');
+          }
+
+          const resetSummary = orderedBuckets
+            .map(b => `${b.window === 'weekly' ? '周' : '5h'} ${fmtResetRelative(b.resetTimeMs, now)}`)
+            .join(' · ');
+
+          return el('section', { className: 'aglg-card aglg-monitor-quota-card' },
+            el('div', { className: 'aglg-monitor-quota-head' },
               el('div', { className: 'aglg-quota-pool-title' },
                 el('span', { className: 'aglg-quota-pool-dot', 'data-tone': worstTone, 'aria-hidden': 'true' }),
                 el('h4', { className: 'aglg-card-title' }, group.displayName)
               ),
-              localStat && localStat.requests > 0
-                ? el('span', {
-                    className: 'aglg-quota-local-pill',
-                    title: '基于当前设备本地 SQLite 会话记录统计（不含其他设备或独立 CLI 消耗）'
-                  }, `本机本轮 ${localStat.requests} 次 · ${fmtTokens(localStat.totalTokens)} · ${fmtMoney(localStat.totalUsd)}`)
-                : el('span', { className: 'aglg-muted' }, '暂无本机本轮消耗')
+              headPill
             ),
-            el('div', { className: 'aglg-quota-cols', 'data-cols': String(orderedBuckets.length || 1) },
+            el('div', { className: 'aglg-monitor-quota-cols', 'data-cols': String(orderedBuckets.length || 1) },
               ...orderedBuckets.map(bucket => {
                 const frac = bucket.remainingFraction;
                 const pctNum = frac == null ? null : frac * 100;
                 const tone = bucketTone(bucket);
                 const isWeekly = bucket.window === 'weekly';
                 const pace = computeWeeklyPace(bucket, now);
-                const paceLabel = pace
-                  ? (pace.deltaPct > 2
-                      ? `结余 +${pace.deltaPct}%`
-                      : pace.deltaPct < -2
-                        ? `超前 ${Math.abs(pace.deltaPct)}%`
-                        : '平稳')
-                  : '';
-                const paceTone = pace
-                  ? (pace.deltaPct > 2 ? 'ok' : pace.deltaPct < -2 ? 'warn' : 'muted')
-                  : 'muted';
 
-                let rightTag = null;
-                if (isWeekly && paceLabel) {
-                  rightTag = el('span', { className: 'aglg-quota-pill', 'data-tone': paceTone }, paceLabel);
-                } else if (!isWeekly) {
-                  if (pctNum != null && pctNum >= 99.9) {
-                    rightTag = el('span', { className: 'aglg-quota-pill', 'data-tone': 'muted' }, '满额待命');
-                  } else if (tone !== 'ok') {
-                    rightTag = el('span', { className: 'aglg-quota-pill', 'data-tone': tone }, '低余量');
-                  } else if (pctNum != null) {
-                    rightTag = el('span', { className: 'aglg-muted' }, '充裕');
-                  }
-                }
-
-                return el('div', { className: 'aglg-quota-col' },
-                  el('div', { className: 'aglg-quota-col-head' },
-                    el('span', { className: 'aglg-quota-window-label' }, isWeekly ? '周限额' : '5 小时限额'),
-                    rightTag
-                  ),
-                  el('div', { className: 'aglg-quota-readout' },
-                    el('span', { className: 'aglg-quota-num', 'data-tone': tone }, pctNum == null ? '-' : pctNum.toFixed(1)),
-                    pctNum != null ? el('span', { className: 'aglg-quota-unit' }, '% 剩余') : null
-                  ),
+                return el('div', { className: 'aglg-monitor-quota-col' },
+                  el('div', { className: 'aglg-quota-window-label' }, isWeekly ? '周限额' : '5 小时限额'),
                   el('div', {
-                    className: 'aglg-quota-track',
+                    className: 'aglg-monitor-quota-num',
+                    'data-tone': tone,
+                    title: bucket.resetTimeMs ? fmtDateFull(bucket.resetTimeMs) : undefined
+                  }, pctNum == null ? '-' : `${pctNum.toFixed(1)}%`),
+                  el('div', {
+                    className: 'aglg-monitor-quota-track',
                     title: pace ? `第 ${pace.dayIndex}/7 天 · 匀速参考剩余 ${pace.expectedPct}%` : undefined
                   },
                     el('div', {
@@ -1830,13 +1843,17 @@
                       style: { width: `${Math.max(0, Math.min(100, pctNum ?? 0))}%` }
                     }),
                     pace ? el('div', { className: 'aglg-quota-pace', style: { left: `${pace.tickPct}%` } }) : null
-                  ),
-                  el('div', { className: 'aglg-quota-meta' },
-                    el('span', { title: bucket.resetTimeMs ? fmtDateFull(bucket.resetTimeMs) : undefined }, fmtResetRelative(bucket.resetTimeMs, now)),
-                    el('span', null, pace ? `基准 ${pace.expectedPct}%` : (isWeekly ? '7 天滚动窗口' : '5 小时滑动窗口'))
                   )
                 );
               })
+            ),
+            el('div', { className: 'aglg-monitor-quota-foot' },
+              el('span', null, resetSummary),
+              localStat && localStat.requests > 0
+                ? el('span', {
+                    title: '基于当前设备本地 SQLite 会话记录统计（不含其他设备或独立 CLI 消耗）'
+                  }, `本机 ${localStat.requests} 次 · ${fmtMoney(localStat.totalUsd)}`)
+                : el('span', null, '暂无本机消耗')
             )
           );
         })
@@ -1844,10 +1861,17 @@
     );
   }
 
-  function renderPricingTab(data) {
-    const pricingInfo = data.pricing && !Array.isArray(data.pricing)
+  function renderMonitorTab(data) {
+    return el('div', { className: 'aglg-monitor-stack' },
+      renderQuotaSection(),
+      renderRequestsSection(data)
+    );
+  }
+
+  function renderEmbeddedPricingRow(data) {
+    const pricingInfo = data?.pricing && !Array.isArray(data.pricing)
       ? data.pricing
-      : { rows: Array.isArray(data.pricing) ? data.pricing : [], checkedAt: '', status: 'snapshot' };
+      : { rows: Array.isArray(data?.pricing) ? data.pricing : [], checkedAt: '', status: 'snapshot' };
     const rows = pricingInfo.rows || [];
     const isCny = state.settings.currency === 'CNY';
     const hasAnyCustom = rows.some(r => r.isCustom);
@@ -1855,8 +1879,8 @@
     state._prevPricingRefreshing = Boolean(state.pricingRefreshing);
     const rateNote = isCny ? ` (≈ 1:${USD_TO_CNY} CNY)` : '';
     const syncText = pricingInfo.checkedAt
-      ? `· 同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))}${rateNote}`
-      : `· 官方标准价基线${rateNote}`;
+      ? `同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))}${rateNote}`
+      : `官方标准价基线${rateNote}`;
 
     const parseNonNeg = raw => {
       const s = String(raw ?? '').trim();
@@ -1865,61 +1889,27 @@
       return Number.isFinite(n) && n >= 0 ? n : null;
     };
 
-    const headerBar = el('div', { className: 'aglg-section-bar' },
-      el('div', { className: 'aglg-section-bar-left' },
-        el('h3', { className: 'aglg-settings-eyebrow' }, '模型单价配置'),
-        el('span', { className: 'aglg-unit-pill' }, 'USD / 1M Tokens'),
-        el('span', { className: 'aglg-section-bar-meta' }, syncText)
-      ),
-      el('div', { className: 'aglg-section-bar-right' },
-        createDropletActionButton({
-          label: '拉取官方价格',
-          busyLabel: '拉取中...',
-          busy: Boolean(state.pricingRefreshing),
-          prevBusy: prevPricingRefreshing,
-          disabled: Boolean(state.pricingRefreshing),
-          primary: false,
-          onClick: async () => {
-            state.pricingRefreshing = true;
-            state.pricingError = '';
-            renderDashboardViewportOnly();
-            try {
-              await callHost('pricing.refresh');
-              await loadDashboardData();
-            } catch (err) {
-              state.pricingError = err?.message || '拉取官方价格失败';
-            } finally {
-              state.pricingRefreshing = false;
-              if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
-            }
-          }
-        }),
-        hasAnyCustom
-          ? el('button', {
-              type: 'button',
-              className: 'aglg-btn',
-              onClick: async () => {
-                try {
-                  const next = await callHost('pricing.reset');
-                  if (next) state.settings = next;
-                  state.pricingError = '';
-                  await loadDashboardData();
-                } catch (err) {
-                  state.pricingError = err?.message || '恢复默认失败';
-                  if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
-                }
-              }
-            }, '恢复默认')
-          : null
-      )
-    );
+    const isExpanded = state.settingsPricingExpanded !== false;
+    const bodyEl = el('div', { className: 'aglg-settings-pricing-body', hidden: !isExpanded });
+    const toggleBtn = el('button', {
+      type: 'button',
+      className: 'aglg-btn aglg-settings-pricing-toggle',
+      onClick: () => {
+        const nextExpanded = !(state.settingsPricingExpanded !== false);
+        state.settingsPricingExpanded = nextExpanded;
+        bodyEl.hidden = !nextExpanded;
+        toggleBtn.textContent = nextExpanded ? '收起表格' : '展开表格';
+      }
+    }, isExpanded ? '收起表格' : '展开表格');
 
-    return el('div', { className: 'aglg-pricing-stack' },
-      headerBar,
-      state.pricingError
-        ? el('div', { className: 'aglg-cli-error', style: { marginTop: 0 } }, state.pricingError)
-        : null,
-      el('section', { className: 'aglg-card aglg-pricing-card' },
+    if (state.pricingError) {
+      bodyEl.append(el('div', { className: 'aglg-cli-error', style: { marginTop: 0 } }, state.pricingError));
+    }
+
+    if (!data) {
+      bodyEl.append(el('div', { className: 'aglg-muted', style: { padding: '8px 0' } }, '正在加载模型单价...'));
+    } else {
+      bodyEl.append(
         el('div', { className: 'aglg-table-wrap' },
           el('table', { className: 'aglg-table aglg-pricing-table' },
             el('thead', null, el('tr', null,
@@ -2015,7 +2005,7 @@
                 } catch (err) {
                   saving = false;
                   state.pricingError = err?.message || '保存单价失败';
-                  if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+                  if (state.dashboardOpen && state.activeTab === 'settings') renderDashboardViewportOnly();
                 }
               };
 
@@ -2033,7 +2023,7 @@
                 } catch (err) {
                   saving = false;
                   state.pricingError = err?.message || '重置单价失败';
-                  if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
+                  if (state.dashboardOpen && state.activeTab === 'settings') renderDashboardViewportOnly();
                 }
               };
 
@@ -2094,9 +2084,64 @@
               );
             }))
           )
+        ),
+        el('div', { className: 'aglg-pricing-hint' }, '点击任意单价数字可直接修改；按 Enter 保存、Esc 撤销，仅修改行显示操作按钮。')
+      );
+    }
+
+    return el('div', { className: 'aglg-setting-row aglg-setting-row-stack aglg-setting-row-noborder' },
+      el('div', { className: 'aglg-settings-pricing-head' },
+        el('div', { className: 'aglg-setting-meta' },
+          el('div', { className: 'aglg-settings-pricing-title-row' },
+            el('span', { className: 'aglg-setting-label' }, '模型单价配置'),
+            el('span', { className: 'aglg-unit-pill' }, 'USD / 1M Tokens')
+          ),
+          el('div', { className: 'aglg-setting-desc' }, syncText)
+        ),
+        el('div', { className: 'aglg-settings-pricing-actions' },
+          createDropletActionButton({
+            label: '拉取官方价格',
+            busyLabel: '拉取中...',
+            busy: Boolean(state.pricingRefreshing),
+            prevBusy: prevPricingRefreshing,
+            disabled: Boolean(state.pricingRefreshing),
+            primary: false,
+            onClick: async () => {
+              state.pricingRefreshing = true;
+              state.pricingError = '';
+              renderDashboardViewportOnly();
+              try {
+                await callHost('pricing.refresh');
+                await loadDashboardData();
+              } catch (err) {
+                state.pricingError = err?.message || '拉取官方价格失败';
+              } finally {
+                state.pricingRefreshing = false;
+                if (state.dashboardOpen && state.activeTab === 'settings') renderDashboardViewportOnly();
+              }
+            }
+          }),
+          hasAnyCustom
+            ? el('button', {
+                type: 'button',
+                className: 'aglg-btn',
+                onClick: async () => {
+                  try {
+                    const next = await callHost('pricing.reset');
+                    if (next) state.settings = next;
+                    state.pricingError = '';
+                    await loadDashboardData();
+                  } catch (err) {
+                    state.pricingError = err?.message || '恢复默认失败';
+                    if (state.dashboardOpen && state.activeTab === 'settings') renderDashboardViewportOnly();
+                  }
+                }
+              }, '恢复默认')
+            : null,
+          toggleBtn
         )
       ),
-      el('div', { className: 'aglg-pricing-hint' }, '点击任意单价数字可直接修改；按 Enter 保存、Esc 撤销，仅修改行显示操作按钮。')
+      bodyEl
     );
   }
 
@@ -2107,7 +2152,7 @@
     return true;
   }
 
-  function renderSettingsTab() {
+  function renderSettingsTab(data = state.dashboardData) {
     const s = state.settings;
     const controlSyncFns = [];
 
@@ -2778,18 +2823,21 @@
         settingRow({
           title: '输入框遥测胶囊',
           desc: '勾选底部工具栏展示的实时指标（可多选）',
+          noBorder: true,
           control: el('div', { className: 'aglg-chip-group', role: 'group', 'aria-label': '输入框遥测胶囊' },
             checkChip('上下文', () => state.settings.showContextRing, () => void setComposerTelemetrySettings({ showContextRing: !state.settings.showContextRing })),
             checkChip('速率', () => state.settings.showSpeedStats, () => void setComposerTelemetrySettings({ showSpeedStats: !state.settings.showSpeedStats })),
             checkChip('用量', () => state.settings.showQuotaPill !== false, () => void setComposerTelemetrySettings({ showQuotaPill: state.settings.showQuotaPill === false }))
           )
-        }),
+        })
+      ),
+      sectionGroup('费用与单价',
         settingRow({
           title: '费用显示币种',
           desc: '用于概览估算、节省金额与价格表换算',
-          noBorder: true,
           control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '费用显示币种' }, ...currencyButtons)
-        })
+        }),
+        renderEmbeddedPricingRow(data)
       ),
       sectionGroup('工具与更新',
         settingRow({
@@ -2859,21 +2907,19 @@
       viewport.append(el('div', { className: 'aglg-card', style: { color: 'var(--studio-danger-ink)' } }, state.dashboardError));
       return;
     }
-    if (!state.dashboardData && state.dashboardLoading && state.activeTab !== 'quota' && state.activeTab !== 'settings') {
+    if (!state.dashboardData && state.dashboardLoading && state.activeTab !== 'monitor' && state.activeTab !== 'settings') {
       viewport.append(el('div', { className: 'aglg-card aglg-muted' }, '正在解析本地会话数据库...'));
       return;
     }
-    if (!state.dashboardData && state.activeTab !== 'quota' && state.activeTab !== 'settings') return;
+    if (!state.dashboardData && state.activeTab !== 'monitor' && state.activeTab !== 'settings') return;
 
     if (!TABS.some(t => t.id === state.activeTab)) state.activeTab = 'overview';
     if (state.activeTab === 'overview') viewport.append(renderOverviewTab(state.dashboardData));
-    else if (state.activeTab === 'requests') viewport.append(renderRequestsTab(state.dashboardData));
-    else if (state.activeTab === 'quota') viewport.append(renderQuotaTab());
-    else if (state.activeTab === 'pricing') viewport.append(renderPricingTab(state.dashboardData));
-    else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
+    else if (state.activeTab === 'monitor') viewport.append(renderMonitorTab(state.dashboardData));
+    else if (state.activeTab === 'settings') viewport.append(renderSettingsTab(state.dashboardData));
 
     if (animateTab && !isReducedMotion()) {
-      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-settings-section, .aglg-settings-stack > .aglg-card, .aglg-quota-pool-list > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
+      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-settings-section, .aglg-settings-stack > .aglg-card, .aglg-monitor-quota-grid > .aglg-card, .aglg-monitor-stack > .aglg-card, .aglg-monitor-requests > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
       cards.forEach((card, i) => {
         card.dataset.aglgStagger = '1';
         card.style.setProperty('--aglg-stagger-i', String(Math.min(i, 8)));
@@ -2912,12 +2958,13 @@
                 b.setAttribute('aria-selected', b.dataset.tabId === tab.id ? 'true' : 'false');
               }
               syncSlidingPill(tabsEl, { animateSwell: changed });
-              if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
+              if (tab.id === 'monitor' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
                 void fetchLiveQuota(false);
               }
               if (tab.id === 'settings') {
                 if (!state.agyCli.checked) void fetchAgyCliStatus(false);
                 if (!state.pluginUpdate.infoLoaded) void fetchPluginUpdateInfo();
+                if (!state.dashboardData && !state.dashboardLoading) void loadDashboardData();
               }
               renderDashboardViewportOnly({ animateTab: changed });
             }

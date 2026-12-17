@@ -1826,6 +1826,10 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-quota-
   padding: 16px 20px !important;
 }
 
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-monitor-quota-card {
+  padding: 14px 16px !important;
+}
+
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-view-actions .aglg-btn-icon {
   width: 30px !important;
   min-height: 30px !important;

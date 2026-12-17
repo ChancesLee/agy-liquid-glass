@@ -2173,6 +2173,108 @@ html[data-aglg-color-mode="white"] .aglg-badge[data-tone="info"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Plan 3 Monitor Tab (Real-Time Quota Grid + Correlated Request Events) */
+.aglg-monitor-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+.aglg-monitor-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aglg-monitor-quota-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.aglg-monitor-quota-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aglg-monitor-quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--studio-line-faint);
+}
+
+.aglg-monitor-quota-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.aglg-monitor-quota-cols[data-cols="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.aglg-monitor-quota-col {
+  min-width: 0;
+}
+
+.aglg-monitor-quota-cols[data-cols="2"] .aglg-monitor-quota-col:first-child {
+  padding-right: 12px;
+}
+
+.aglg-monitor-quota-cols[data-cols="2"] .aglg-monitor-quota-col + .aglg-monitor-quota-col {
+  padding-left: 12px;
+  border-left: 1px solid var(--studio-line-faint);
+}
+
+.aglg-monitor-quota-num {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--studio-ink);
+}
+
+.aglg-monitor-quota-num[data-tone="warn"] {
+  color: var(--studio-badge-amber);
+}
+
+.aglg-monitor-quota-num[data-tone="err"] {
+  color: var(--studio-danger-ink);
+}
+
+.aglg-monitor-quota-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--studio-surface-2);
+  overflow: visible;
+  margin: 7px 0 2px;
+}
+
+.aglg-monitor-quota-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--studio-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aglg-monitor-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* Compact Inline Pill Toggles & Mini Orb Stage */
 .aglg-toggle-group {
   display: inline-flex;
@@ -2229,12 +2331,48 @@ html[data-aglg-color-mode="white"] .aglg-badge[data-tone="info"] {
 
 .aglg-settings-stack {
   width: 100%;
-  max-width: 700px;
+  max-width: 760px;
   margin: 0 auto;
   padding-bottom: 12px;
   display: flex;
   flex-direction: column;
   gap: 22px;
+}
+
+.aglg-settings-pricing-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.aglg-settings-pricing-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aglg-settings-pricing-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.aglg-settings-pricing-body {
+  width: 100%;
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aglg-settings-pricing-body[hidden] {
+  display: none !important;
 }
 
 .aglg-settings-section {
@@ -3225,6 +3363,19 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-range:
   width: 136px;
   text-align: right;
   padding-right: 2px;
+}
+
+.aglg-settings-stack .aglg-pricing-table th:nth-child(2),
+.aglg-settings-stack .aglg-pricing-table td:nth-child(2),
+.aglg-settings-stack .aglg-pricing-table th:nth-child(3),
+.aglg-settings-stack .aglg-pricing-table td:nth-child(3),
+.aglg-settings-stack .aglg-pricing-table th:nth-child(4),
+.aglg-settings-stack .aglg-pricing-table td:nth-child(4) {
+  width: 110px;
+}
+
+.aglg-settings-stack .aglg-price-field {
+  width: 96px;
 }
 
 .aglg-price-model {
