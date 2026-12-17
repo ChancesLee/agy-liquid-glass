@@ -66,6 +66,33 @@
     anim.onfinish = clear;
     anim.oncancel = clear;
     anims.set(node, anim);
+
+    const staggerTargets = [];
+    const cards = node.querySelectorAll('.agy-card');
+    if (cards.length > 0) {
+      for (let i = 0; i < Math.min(cards.length, 6); i++) staggerTargets.push(cards[i]);
+    } else {
+      const blocks = node.querySelectorAll('.max-w-2xl .space-y-6 > div');
+      for (let i = 0; i < Math.min(blocks.length, 6); i++) staggerTargets.push(blocks[i]);
+    }
+    staggerTargets.forEach((cardEl, idx) => {
+      cancelSettingsAnim(cardEl);
+      const cardAnim = cardEl.animate([
+        { opacity: 0, transform: 'translate3d(0, 8px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+      ], {
+        duration: 240,
+        delay: idx * 28,
+        easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+        fill: 'backwards'
+      });
+      const clearCard = () => {
+        if (anims.get(cardEl) === cardAnim) anims.delete(cardEl);
+      };
+      cardAnim.onfinish = clearCard;
+      cardAnim.oncancel = clearCard;
+      anims.set(cardEl, cardAnim);
+    });
   }
 
   function playSettingsTitleEnter(titleEl) {
@@ -112,7 +139,7 @@
         node.remove();
       }
     }
-    for (const elNode of document.querySelectorAll('.agy-dialog [data-testid="settings-main-scroller"] > .grow.w-full > *, .aglg-settings-bar-title')) {
+    for (const elNode of document.querySelectorAll('.agy-dialog [data-testid="settings-main-scroller"] > .grow.w-full > *, .agy-dialog .max-w-2xl .agy-card, .agy-dialog .max-w-2xl .space-y-6 > div, .aglg-settings-bar-title')) {
       cancelSettingsAnim(elNode);
     }
     for (const elNode of document.querySelectorAll('.aglg-settings-scroll-host')) {
@@ -308,12 +335,16 @@
     }
   }
 
-  function syncScopeButtons(dlg) {
+  function syncScopeButtons(dlg, { animateSwell = false } = {}) {
     const scope = dlg.dataset.aglgScope || 'global';
     const bar = dlg.querySelector('[data-aglg-root="settings-scope"]');
     if (!bar) return;
     for (const btn of bar.querySelectorAll('[data-aglg-scope-opt]')) {
       btn.setAttribute('aria-pressed', btn.getAttribute('data-aglg-scope-opt') === scope ? 'true' : 'false');
+    }
+    const seg = bar.querySelector('.aglg-theme-segmented');
+    if (seg && typeof syncSlidingPill === 'function') {
+      syncSlidingPill(seg, { animateSwell });
     }
   }
 
@@ -411,7 +442,7 @@
                 'aria-pressed': (dlg.dataset.aglgScope || 'global') === opt.id ? 'true' : 'false',
                 onClick: () => {
                   dlg.dataset.aglgScope = opt.id;
-                  syncScopeButtons(dlg);
+                  syncScopeButtons(dlg, { animateSwell: true });
                   if (opt.id !== 'all') {
                     const visibleBtns = Array.from(leftScroll.querySelectorAll(`[data-aglg-settings-scope="${opt.id}"] button, [data-aglg-settings-scope="${opt.id}"] a`));
                     const hasActiveVisible = visibleBtns.some(b =>
@@ -430,6 +461,12 @@
           )
         );
         leftSide.prepend(scopeBar);
+        const scopeSeg = scopeBar.querySelector('.aglg-theme-segmented');
+        if (scopeSeg && typeof syncSlidingPill === 'function') {
+          requestAnimationFrame(() => {
+            if (scopeSeg.isConnected) syncSlidingPill(scopeSeg, { animateSwell: false });
+          });
+        }
       } else {
         syncScopeButtons(dlg);
       }

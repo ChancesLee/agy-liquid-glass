@@ -77,18 +77,106 @@
     document.documentElement.style.setProperty('--aglg-sidebar-width', `${Math.max(0, width)}px`);
   }
 
-  function syncSlidingPill(tabsEl) {
-    if (!tabsEl) return;
-    const active = tabsEl.querySelector('[aria-selected="true"]');
-    if (!active) return;
-    tabsEl.style.setProperty('--pill-x', `${active.offsetLeft}px`);
-    tabsEl.style.setProperty('--pill-y', `${active.offsetTop}px`);
-    tabsEl.style.setProperty('--pill-w', `${active.offsetWidth}px`);
-    tabsEl.style.setProperty('--pill-h', `${active.offsetHeight}px`);
-    tabsEl.style.setProperty('--pill-opacity', '1');
-    if (tabsEl.dataset.pillReady !== 'true') {
+  function buildArrowRightSvg() {
+    return svgEl(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: '12',
+        height: '12',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.8',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true'
+      },
+      svgEl('path', { d: 'M3.5 8h9' }),
+      svgEl('path', { d: 'M8.5 4l4 4-4 4' })
+    );
+  }
+
+  function triggerSwitchSwell(btn) {
+    if (!btn || isReducedMotion()) return;
+    btn.dataset.aglgSwelling = '1';
+    clearTimeout(btn.__aglgSwellTimer);
+    btn.__aglgSwellTimer = setTimeout(() => {
+      delete btn.dataset.aglgSwelling;
+    }, 220);
+  }
+
+  function createDropletActionButton({
+    label,
+    busyLabel = label,
+    busy = false,
+    prevBusy = undefined,
+    disabled = false,
+    primary = false,
+    onClick,
+    orbTitle = ''
+  }) {
+    const startMerged = prevBusy !== undefined ? Boolean(prevBusy) : Boolean(busy);
+    const shouldAnimateMerge = prevBusy !== undefined && Boolean(prevBusy) !== Boolean(busy) && !isReducedMotion();
+    const labelSpan = el('span', { className: shouldAnimateMerge ? 'aglg-text-swap' : undefined }, busy ? busyLabel : label);
+    const mainBtn = el('button', {
+      type: 'button',
+      className: primary ? 'aglg-btn aglg-btn-primary' : 'aglg-btn',
+      disabled,
+      onClick
+    },
+      busy ? buildRefreshSvg(true) : null,
+      labelSpan
+    );
+    const orbBtn = el('button', {
+      type: 'button',
+      className: primary ? 'aglg-action-droplet-orb is-primary' : 'aglg-action-droplet-orb',
+      disabled: disabled || busy,
+      tabIndex: busy ? -1 : 0,
+      'aria-hidden': busy ? 'true' : undefined,
+      'aria-label': orbTitle || label,
+      title: orbTitle || label,
+      onClick
+    }, buildArrowRightSvg());
+    const wrap = el('span', {
+      className: 'aglg-action-droplet-wrap',
+      'data-merged': startMerged ? '1' : '0'
+    }, mainBtn, orbBtn);
+    if (shouldAnimateMerge) {
       requestAnimationFrame(() => {
-        if (tabsEl.isConnected) tabsEl.dataset.pillReady = 'true';
+        if (wrap.isConnected) wrap.dataset.merged = busy ? '1' : '0';
+      });
+    }
+    return wrap;
+  }
+
+  function syncSlidingPill(containerEl, { animateSwell = false } = {}) {
+    if (!containerEl) return;
+    const active = containerEl.querySelector('[aria-selected="true"], [aria-pressed="true"]');
+    if (!active) return;
+    const nextX = active.offsetLeft;
+    const prevX = containerEl.__aglgPrevPillX;
+    if (
+      animateSwell
+      && containerEl.dataset.pillReady === 'true'
+      && prevX !== undefined
+      && Math.abs(prevX - nextX) > 1
+      && !isReducedMotion()
+    ) {
+      containerEl.dataset.pillTraveling = '1';
+      clearTimeout(containerEl.__aglgTravelTimer);
+      containerEl.__aglgTravelTimer = setTimeout(() => {
+        delete containerEl.dataset.pillTraveling;
+      }, 210);
+    }
+    containerEl.__aglgPrevPillX = nextX;
+    containerEl.style.setProperty('--pill-x', `${nextX}px`);
+    containerEl.style.setProperty('--pill-y', `${active.offsetTop}px`);
+    containerEl.style.setProperty('--pill-w', `${active.offsetWidth}px`);
+    containerEl.style.setProperty('--pill-h', `${active.offsetHeight}px`);
+    containerEl.style.setProperty('--pill-opacity', '1');
+    if (containerEl.dataset.pillReady !== 'true') {
+      requestAnimationFrame(() => {
+        if (containerEl.isConnected) containerEl.dataset.pillReady = 'true';
       });
     }
   }
@@ -384,10 +472,11 @@
     const panel = state.shellEl?.querySelector('.aglg-panel');
     const tabsEl = panel?.querySelector('.aglg-tabs');
     if (tabsEl) {
+      const changed = tabsEl.querySelector('[aria-selected="true"]')?.dataset?.tabId !== tabId;
       for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
         b.setAttribute('aria-selected', b.dataset.tabId === tabId ? 'true' : 'false');
       }
-      syncSlidingPill(tabsEl);
+      syncSlidingPill(tabsEl, { animateSwell: changed });
     }
     renderDashboardViewportOnly({ animateTab: true });
   }
@@ -1603,6 +1692,8 @@
     const rows = pricingInfo.rows || [];
     const isCny = state.settings.currency === 'CNY';
     const hasAnyCustom = rows.some(r => r.isCustom);
+    const prevPricingRefreshing = state._prevPricingRefreshing;
+    state._prevPricingRefreshing = Boolean(state.pricingRefreshing);
     const rateNote = isCny ? `（≈ 1:${USD_TO_CNY} CNY）` : '';
     const syncText = pricingInfo.checkedAt
       ? `官方同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))} · 单位 USD / 1M Tokens${rateNote}`
@@ -1622,10 +1713,13 @@
           el('div', { className: 'aglg-muted', style: { marginTop: '2px' } }, syncText)
         ),
         el('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-          el('button', {
-            type: 'button',
-            className: 'aglg-btn',
-            disabled: state.pricingRefreshing,
+          createDropletActionButton({
+            label: '↻ 拉取官方价格',
+            busyLabel: '拉取中...',
+            busy: Boolean(state.pricingRefreshing),
+            prevBusy: prevPricingRefreshing,
+            disabled: Boolean(state.pricingRefreshing),
+            primary: false,
             onClick: async () => {
               state.pricingRefreshing = true;
               state.pricingError = '';
@@ -1640,7 +1734,7 @@
                 if (state.dashboardOpen && state.activeTab === 'pricing') renderDashboardViewportOnly();
               }
             }
-          }, state.pricingRefreshing ? '拉取中...' : '↻ 拉取官方价格'),
+          }),
           el('button', {
             type: 'button',
             className: 'aglg-btn',
@@ -1812,7 +1906,10 @@
         className: 'aglg-switch',
         'aria-checked': getChecked() ? 'true' : 'false',
         'aria-label': ariaLabel,
-        onClick: () => void onToggle(!getChecked())
+        onClick: () => {
+          triggerSwitchSwell(btn);
+          void onToggle(!getChecked());
+        }
       }, el('span', { className: 'aglg-switch-thumb' }));
       controlSyncFns.push(() => {
         btn.setAttribute('aria-checked', getChecked() ? 'true' : 'false');
@@ -2008,15 +2105,15 @@
       );
     };
 
-    const isLightGlassTheme = mode => mode === 'glass';
-    const specularRowEl = el('div', { className: isLightGlassTheme(s.themeMode) ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled' },
+    const isSpecularGlassActive = () => state.settings.uiStyle !== 'flat';
+    const specularRowEl = el('div', { className: isSpecularGlassActive() ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled' },
       el('div', { className: 'aglg-setting-label' }, '光标镜面高光'),
       el('div', { className: 'aglg-setting-control' },
         switchControl(() => state.settings.glassSpecular !== false, '光标镜面高光', v => setGlassOptics({ glassSpecular: v }, { commit: true }))
       )
     );
     controlSyncFns.push(() => {
-      specularRowEl.className = isLightGlassTheme(state.settings.themeMode) ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled';
+      specularRowEl.className = isSpecularGlassActive() ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled';
     });
 
     const refractGroupEl = el('div', { className: s.themeMode === 'glass' ? '' : 'aglg-setting-group-disabled' },
@@ -2137,18 +2234,20 @@
         el('span', null, descText)
       );
 
+      const prevCliWrap = cliActionsEl.querySelector('.aglg-action-droplet-wrap');
+      const prevCliMerged = prevCliWrap ? prevCliWrap.dataset.merged === '1' : undefined;
       const nodes = [];
       if (!cli.installed) {
         nodes.push(
-          el('button', {
-            type: 'button',
-            className: 'aglg-btn aglg-btn-primary',
-            disabled: cli.installing || cli.loading,
+          createDropletActionButton({
+            label: '安装 CLI',
+            busyLabel: '安装中...',
+            busy: Boolean(cli.installing),
+            prevBusy: prevCliMerged,
+            disabled: Boolean(cli.installing || cli.loading),
+            primary: true,
             onClick: () => void handleInstallAgyCli()
-          },
-            cli.installing ? buildRefreshSvg(true) : null,
-            el('span', null, cli.installing ? '安装中...' : '安装 CLI')
-          )
+          })
         );
       } else if (!cli.authenticated) {
         nodes.push(
@@ -2227,19 +2326,21 @@
         el('span', null, descText)
       );
 
+      const prevUpWrap = updateActionsEl.querySelector('.aglg-action-droplet-wrap');
+      const prevUpMerged = prevUpWrap ? prevUpWrap.dataset.merged === '1' : undefined;
       const actionNodes = [];
       const busy = up.checking || up.updating || up.restarting;
       if (up.hasUpdate && !up.isSymlink && !up.restarting) {
         actionNodes.push(
-          el('button', {
-            type: 'button',
-            className: 'aglg-btn aglg-btn-primary',
-            disabled: busy,
+          createDropletActionButton({
+            label: '更新并重启',
+            busyLabel: '更新中...',
+            busy: Boolean(up.updating),
+            prevBusy: prevUpMerged,
+            disabled: Boolean(busy),
+            primary: true,
             onClick: () => void handleApplyPluginUpdate()
-          },
-            up.updating ? buildRefreshSvg(true) : null,
-            el('span', null, up.updating ? '更新中...' : '更新并重启')
-          ),
+          }),
           el('button', {
             type: 'button',
             className: 'aglg-btn',
@@ -2249,15 +2350,15 @@
         );
       } else {
         actionNodes.push(
-          el('button', {
-            type: 'button',
-            className: 'aglg-btn',
-            disabled: busy,
+          createDropletActionButton({
+            label: '检查更新',
+            busyLabel: '检查中...',
+            busy: Boolean(up.checking),
+            prevBusy: prevUpMerged,
+            disabled: Boolean(busy),
+            primary: false,
             onClick: () => void handleCheckPluginUpdate()
-          },
-            up.checking ? buildRefreshSvg(true) : null,
-            el('span', null, up.checking ? '检查中...' : '检查更新')
-          )
+          })
         );
       }
       updateActionsEl.replaceChildren(...actionNodes);
@@ -2419,8 +2520,19 @@
     );
     root.__aglgSyncSettingsControls = () => {
       for (const fn of controlSyncFns) fn();
+      if (root.isConnected) {
+        for (const seg of root.querySelectorAll('.aglg-theme-segmented')) {
+          syncSlidingPill(seg, { animateSwell: true });
+        }
+      }
     };
     root.__aglgSyncSettingsControls();
+    requestAnimationFrame(() => {
+      if (!root.isConnected) return;
+      for (const seg of root.querySelectorAll('.aglg-theme-segmented')) {
+        syncSlidingPill(seg, { animateSwell: false });
+      }
+    });
     return root;
   }
 
@@ -2435,7 +2547,12 @@
     }
     if (animateTab && !isReducedMotion()) {
       viewport.dataset.aglgTabAnim = '1';
+      clearTimeout(viewport.__aglgTabAnimTimer);
+      viewport.__aglgTabAnimTimer = setTimeout(() => {
+        if (viewport.isConnected) delete viewport.dataset.aglgTabAnim;
+      }, 560);
     } else {
+      clearTimeout(viewport.__aglgTabAnimTimer);
       delete viewport.dataset.aglgTabAnim;
     }
     viewport.replaceChildren();
@@ -2455,6 +2572,21 @@
     else if (state.activeTab === 'quota') viewport.append(renderQuotaTab());
     else if (state.activeTab === 'pricing') viewport.append(renderPricingTab(state.dashboardData));
     else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
+
+    if (animateTab && !isReducedMotion()) {
+      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
+      cards.forEach((card, i) => {
+        card.dataset.aglgStagger = '1';
+        card.style.setProperty('--aglg-stagger-i', String(Math.min(i, 8)));
+      });
+      const rows = viewport.querySelectorAll('.aglg-table tbody tr');
+      const maxRows = Math.min(rows.length, 8);
+      for (let i = 0; i < maxRows; i++) {
+        rows[i].dataset.aglgStagger = '1';
+        rows[i].style.setProperty('--aglg-stagger-i', String(i + 2));
+      }
+    }
+
     viewport.dataset.aglgRenderedTab = state.activeTab;
     viewport.scrollTop = prevScrollTop;
     updateOrbScheduler();
@@ -2480,7 +2612,7 @@
               for (const b of tabsEl.querySelectorAll('.aglg-tab')) {
                 b.setAttribute('aria-selected', b.dataset.tabId === tab.id ? 'true' : 'false');
               }
-              syncSlidingPill(tabsEl);
+              syncSlidingPill(tabsEl, { animateSwell: changed });
               if (tab.id === 'quota' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
                 void fetchLiveQuota(false);
               }
