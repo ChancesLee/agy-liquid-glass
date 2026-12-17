@@ -299,7 +299,7 @@
     hostEl.dataset.aglgPlacement = 'composer';
     hostEl.dataset.aglgHasQueue = anchor.hasQueue ? '1' : '0';
     hostEl.style.setProperty('--aglg-toast-x', `${Math.round(centerX)}px`);
-    hostEl.style.setProperty('--aglg-toast-y', `${Math.max(0, Math.round(window.innerHeight - rect.top - 1))}px`);
+    hostEl.style.setProperty('--aglg-toast-y', `${Math.max(0, Math.round(window.innerHeight - rect.top))}px`);
     hostEl.style.maxWidth = `${maxWidth}px`;
   }
 
@@ -382,7 +382,7 @@
       state.toastHostEl = hostEl;
     }
 
-    const renderDrawer = () => {
+    const renderPill = (isSwap = false) => {
       if (state.disposed || seq !== state.toastSeq || !hostEl.isConnected) return;
 
       for (const oldToast of hostEl.querySelectorAll('.aglg-toast')) oldToast.remove();
@@ -391,17 +391,61 @@
       positionToastHost(hostEl, anchor);
       attachToastAnchorTracking(hostEl, anchor);
 
-      const dotEl = el('span', { className: 'aglg-toast-dot', 'aria-hidden': 'true' });
+      const glyphEl = isError
+        ? svgEl('path', {
+          className: 'aglg-toast-glyph',
+          d: 'M10 6.4v4.3M10 13.5h.01',
+          fill: 'none',
+          'stroke-width': '1.8',
+          'stroke-linecap': 'round'
+        })
+        : svgEl('path', {
+          className: 'aglg-toast-glyph',
+          d: 'M6.6 10.2l2.3 2.3 4.6-4.8',
+          fill: 'none',
+          'stroke-width': '1.8',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round'
+        });
+
+      const ringEl = svgEl('svg', {
+        className: 'aglg-toast-ring',
+        width: '20',
+        height: '20',
+        viewBox: '0 0 20 20',
+        'aria-hidden': 'true'
+      },
+        svgEl('circle', {
+          className: 'aglg-toast-ring-track',
+          cx: '10',
+          cy: '10',
+          r: '8',
+          fill: 'none',
+          'stroke-width': '1.6'
+        }),
+        svgEl('circle', {
+          className: 'aglg-toast-ring-prog',
+          cx: '10',
+          cy: '10',
+          r: '8',
+          fill: 'none',
+          'stroke-width': '1.6',
+          'stroke-linecap': 'round',
+          transform: 'rotate(-90 10 10)'
+        }),
+        glyphEl
+      );
+
       const textEl = el('span', { className: 'aglg-toast-text' }, text);
-      const progressEl = el('span', { className: 'aglg-toast-progress', 'aria-hidden': 'true' });
 
       const toast = el('div', {
         className: `aglg-toast${isError ? ' is-error' : ''}`,
         role: isError ? 'alert' : 'status',
         'aria-live': isError ? 'assertive' : 'polite',
         title: text
-      }, dotEl, textEl, progressEl);
+      }, ringEl, textEl);
       toast.style.setProperty('--aglg-toast-duration', `${durationMs}ms`);
+      if (isSwap) toast.dataset.aglgSwap = '1';
 
       hostEl.append(toast);
       state.toastEl = toast;
@@ -426,7 +470,7 @@
             hostEl.remove();
             if (state.toastHostEl === hostEl) state.toastHostEl = null;
           }
-        }, 210);
+        }, 190);
       };
 
       const scheduleAutoClose = waitMs => {
@@ -456,23 +500,23 @@
         scheduleAutoClose(remainingMs);
       });
 
+      toast.addEventListener('click', () => {
+        if (seq !== state.toastSeq || toast.dataset.aglgClosing === '1') return;
+        if (state.toastTimer) {
+          clearTimeout(state.toastTimer);
+          state.toastTimer = null;
+        }
+        beginClosing();
+      });
+
       scheduleAutoClose(durationMs);
     };
 
     const prevToast = state.toastEl;
-    if (prevToast && prevToast.isConnected && prevToast.dataset.aglgClosing !== '1') {
-      prevToast.dataset.aglgClosing = '1';
-      state.toastCloseTimer = setTimeout(() => {
-        state.toastCloseTimer = null;
-        prevToast.remove();
-        if (state.toastEl === prevToast) state.toastEl = null;
-        renderDrawer();
-      }, 150);
-    } else {
-      prevToast?.remove();
-      state.toastEl = null;
-      renderDrawer();
-    }
+    const isReplacingLive = Boolean(prevToast && prevToast.isConnected && prevToast.dataset.aglgClosing !== '1');
+    prevToast?.remove();
+    state.toastEl = null;
+    renderPill(isReplacingLive);
   }
 
   async function writeClipboardText(text) {

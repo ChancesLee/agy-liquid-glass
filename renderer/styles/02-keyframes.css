@@ -153,56 +153,81 @@
   }
 }
 
-@keyframes aglg-toast-drawer-in {
+@keyframes aglg-toast-pill-in {
   from {
-    opacity: 0.2;
-    transform: translate3d(0, 108%, 0);
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.94);
+    filter: blur(2px);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
   }
 }
 
-@keyframes aglg-toast-drawer-out {
+@keyframes aglg-toast-pill-out {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 108%, 0);
+    transform: translate3d(0, 8px, 0) scale(0.95);
   }
 }
 
-@keyframes aglg-toast-drawer-top-in {
+@keyframes aglg-toast-pill-top-in {
   from {
-    opacity: 0.2;
-    transform: translate3d(0, -108%, 0);
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.94);
+    filter: blur(2px);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
   }
 }
 
-@keyframes aglg-toast-drawer-top-out {
+@keyframes aglg-toast-pill-top-out {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: translate3d(0, -108%, 0);
+    transform: translate3d(0, -8px, 0) scale(0.95);
   }
 }
 
-@keyframes aglg-toast-progress {
+@keyframes aglg-toast-pill-swap {
+  0% {
+    transform: scale(0.95);
+  }
+  55% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes aglg-toast-ring-countdown {
   from {
-    transform: scaleX(1);
+    stroke-dashoffset: 0;
   }
   to {
-    transform: scaleX(0);
+    stroke-dashoffset: 50.265;
+  }
+}
+
+@keyframes aglg-toast-glyph-draw {
+  from {
+    stroke-dashoffset: 18;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
