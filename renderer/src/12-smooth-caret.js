@@ -6,14 +6,32 @@
   // ---------------------------------------------------------------------------
   const caretEntries = new Map(); // inputEl -> entry
   const COMPOSER_INPUT_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"]';
+  const CARET_STRUCTURAL_SELECTOR = 'ol, ul, li, blockquote, pre, code, h1, h2, h3, h4, h5, h6';
 
   function isComposerEmpty(input, entry) {
     if (entry.composing) return false;
+    if (input.querySelector(CARET_STRUCTURAL_SELECTOR)) return false;
     if (entry.hostEl?.querySelector?.('[data-lexical-placeholder="true"]')) return true;
     const raw = (input.textContent || '').replace(/[\u200B\u200C\u200D\uFEFF\n]/g, '');
     if (raw.length > 0) return false;
     if (input.querySelector('bdi, img, button, [data-lexical-decorator="true"]')) return false;
-    return input.querySelectorAll('p, li').length <= 1;
+    return input.querySelectorAll('p').length <= 1;
+  }
+
+  function measureElementStartRect(el, fallbackLineH) {
+    if (!el || el.nodeType !== 1) return null;
+    const cr = el.getBoundingClientRect?.();
+    if (!cr || !(cr.height > 0)) return null;
+    const cs = getComputedStyle(el);
+    const padL = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0);
+    const padT = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0);
+    const elLineH = parseFloat(cs.lineHeight) || fallbackLineH || 24;
+    const height = cr.height > elLineH * 1.8 ? elLineH : cr.height;
+    return {
+      left: cr.left + padL,
+      top: cr.top + padT,
+      height
+    };
   }
 
   function measureCaret(input, entry) {
@@ -44,7 +62,7 @@
 
     let rect = null;
     if (isEmpty) {
-      const firstBlock = input.querySelector('p, li');
+      const firstBlock = input.querySelector('p');
       const br = firstBlock ? firstBlock.getBoundingClientRect() : null;
       const validBlock = Boolean(
         br && br.height > 0
@@ -65,7 +83,7 @@
         }
         const rects = range.getClientRects();
         for (const r of rects) {
-          if (r && r.height > 0) {
+          if (r && r.height > 0 && (r.left > 0 || r.top > 0)) {
             rect = { left: r.left, top: r.top, height: r.height };
             break;
           }
@@ -74,29 +92,79 @@
         if (!rect) {
           const sc = range.startContainer;
           const so = range.startOffset;
-          if (sc.nodeType === 3 && so > 0) {
-            const prevRange = document.createRange();
-            prevRange.setStart(sc, so - 1);
-            prevRange.setEnd(sc, so);
-            const prevRects = prevRange.getClientRects();
-            const last = prevRects[prevRects.length - 1] || prevRange.getBoundingClientRect();
-            if (last && last.height > 0) {
-              rect = { left: last.right, top: last.top, height: last.height };
+          if (sc.nodeType === 3) {
+            if (so > 0) {
+              const prevRange = document.createRange();
+              prevRange.setStart(sc, so - 1);
+              prevRange.setEnd(sc, so);
+              const prevRects = prevRange.getClientRects();
+              const last = prevRects[prevRects.length - 1] || prevRange.getBoundingClientRect();
+              if (last && last.height > 0) {
+                rect = { left: last.right, top: last.top, height: last.height };
+              }
+            }
+            if (!rect && sc.length > so) {
+              const nextRange = document.createRange();
+              nextRange.setStart(sc, so);
+              nextRange.setEnd(sc, so + 1);
+              const nextRects = nextRange.getClientRects();
+              const first = nextRects[0] || nextRange.getBoundingClientRect();
+              if (first && first.height > 0) {
+                rect = { left: first.left, top: first.top, height: first.height };
+              }
+            }
+            if (!rect && sc.parentElement && sc.parentElement !== input) {
+              rect = measureElementStartRect(sc.parentElement, lineH);
             }
           } else if (sc.nodeType === 1) {
-            const targetChild = sc.childNodes[so] || sc.childNodes[so - 1] || sc;
-            if (targetChild && targetChild.nodeType === 1) {
-              const cr = targetChild.getBoundingClientRect();
-              const isEmptyBlock = (targetChild.tagName === 'P' || targetChild.tagName === 'LI')
-                && !(targetChild.textContent || '').replace(/[\u200B\u200C\u200D\uFEFF\n]/g, '');
-              if (cr && cr.height > 0) {
-                if (targetChild.tagName === 'BR' || isEmptyBlock || so === 0) {
-                  const padL = parseFloat(getComputedStyle(targetChild).paddingLeft) || 0;
-                  rect = { left: cr.left + padL, top: cr.top, height: cr.height };
-                } else {
-                  rect = { left: cr.right, top: cr.top, height: cr.height };
+            const atChildStart = Boolean(sc.childNodes[so]);
+            let targetChild = sc.childNodes[so] || sc.childNodes[so - 1] || null;
+            while (targetChild && targetChild.nodeType === 1 && (targetChild.tagName === 'OL' || targetChild.tagName === 'UL')) {
+              const edgeEl = atChildStart ? targetChild.firstElementChild : targetChild.lastElementChild;
+              if (!edgeEl) break;
+              targetChild = edgeEl;
+            }
+            if (targetChild && targetChild.nodeType === 3 && targetChild.length > 0) {
+              const charRange = document.createRange();
+              if (atChildStart) {
+                charRange.setStart(targetChild, 0);
+                charRange.setEnd(targetChild, 1);
+                const charRects = charRange.getClientRects();
+                const first = charRects[0] || charRange.getBoundingClientRect();
+                if (first && first.height > 0) {
+                  rect = { left: first.left, top: first.top, height: first.height };
+                }
+              } else {
+                const len = targetChild.length;
+                charRange.setStart(targetChild, len - 1);
+                charRange.setEnd(targetChild, len);
+                const charRects = charRange.getClientRects();
+                const last = charRects[charRects.length - 1] || charRange.getBoundingClientRect();
+                if (last && last.height > 0) {
+                  rect = { left: last.right, top: last.top, height: last.height };
                 }
               }
+            } else if (targetChild && targetChild.nodeType === 1) {
+              const cr = targetChild.getBoundingClientRect();
+              const scRect = sc.getBoundingClientRect();
+              if (targetChild.tagName === 'BR') {
+                if (cr && cr.height > 0 && cr.left >= Math.min(scRect.left, inputRect.left) - 2 && (cr.left > 0 || cr.top > 0)) {
+                  rect = { left: cr.left, top: cr.top, height: cr.height };
+                }
+              } else if (cr && cr.height > 0) {
+                const isEmptyBlock = /^(P|LI|BLOCKQUOTE|PRE|H[1-6]|DIV)$/.test(targetChild.tagName)
+                  && !(targetChild.textContent || '').replace(/[\u200B\u200C\u200D\uFEFF\n]/g, '');
+                if (isEmptyBlock || atChildStart || so === 0) {
+                  rect = measureElementStartRect(targetChild, lineH);
+                } else {
+                  const childRects = targetChild.getClientRects?.() || [];
+                  const last = childRects[childRects.length - 1] || cr;
+                  rect = { left: last.right, top: last.top, height: last.height };
+                }
+              }
+            }
+            if (!rect && sc !== input) {
+              rect = measureElementStartRect(sc, lineH);
             }
           }
         }
