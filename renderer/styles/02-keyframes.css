@@ -206,3 +206,94 @@
   }
 }
 
+@keyframes aglg-cell-stagger-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.988);
+    filter: blur(2.5px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes aglg-cell-stagger-flat-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes aglg-text-swap-in {
+  0% {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translate3d(0, 3px, 0);
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
+
+@keyframes aglg-text-swap-flat-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 3px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes aglg-droplet-pulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.035, 1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes aglg-logo-breathe {
+  0%, 100% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 0px transparent);
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 12px rgb(255 255 255 / 22%));
+  }
+}
+
+@keyframes aglg-logo-ripple {
+  0% {
+    opacity: 0.62;
+    transform: translate3d(-50%, -50%, 0) scale(0.68);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.9);
+  }
+}
+
+@keyframes aglg-icon-stroke-pulse {
+  0% {
+    stroke-dashoffset: 22;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+

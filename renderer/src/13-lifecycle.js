@@ -111,6 +111,7 @@
     mountAttachmentClickability();
     if (typeof mountAttachmentRefBadges === 'function') mountAttachmentRefBadges();
     mountSidePanelFilePreviews();
+    if (typeof mountWelcomeLogoMotion === 'function') mountWelcomeLogoMotion();
     if (typeof mountUpdaterProgress === 'function') mountUpdaterProgress();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
@@ -822,8 +823,20 @@
   }
   cleanupFns.push(() => classObserver.disconnect());
 
+  const syncHiddenState = () => {
+    if (state.disposed) return;
+    if (document.hidden) document.documentElement.dataset.aglgHidden = '1';
+    else delete document.documentElement.dataset.aglgHidden;
+  };
+  syncHiddenState();
+
   const onVisibilityHeartbeat = () => {
-    if (!document.hidden && !state.disposed) {
+    syncHiddenState();
+    if (document.hidden) {
+      clearActiveTilt();
+      return;
+    }
+    if (!state.disposed) {
       state.lastHeartbeatTs = Date.now();
       state.missedHeartbeats = 0;
       void refreshActiveGitBranch(false);
@@ -841,55 +854,170 @@
   window.addEventListener('focus', onWindowFocusGit);
   cleanupFns.push(() => window.removeEventListener('focus', onWindowFocusGit));
 
-  const SPECULAR_GLASS_SELECTOR = '.surface-composer-card, [role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), .aglg-popover, [data-testid="user-message-bubble"]';
-  let specularRafId = 0;
-  let pendingSpecularX = 0;
-  let pendingSpecularY = 0;
-  let pendingSpecularTarget = null;
+  function mountWelcomeLogoMotion() {
+    if (!isPluginUiActive()) return;
+    const hasConversation = Boolean(document.querySelector('[data-testid="user-input-step"], [data-testid="agent-response"]'));
+    if (hasConversation) {
+      for (const prev of document.querySelectorAll('[data-aglg-welcome-logo]')) {
+        delete prev.dataset.aglgWelcomeLogo;
+      }
+      return;
+    }
+    if (document.querySelector('[data-aglg-welcome-logo="1"]')?.isConnected) return;
+    const mainBody = document.querySelector('[data-main-content-body="true"]') || document.querySelector('main');
+    if (!mainBody) return;
+    for (const svg of mainBody.querySelectorAll('svg')) {
+      if (svg.closest('.bg-sidebar, [role="dialog"], .agy-dialog, .aglg-panel, .surface-composer, .surface-composer-card, button, a, [role="button"], [data-aglg-root]')) {
+        continue;
+      }
+      const rect = svg.getBoundingClientRect();
+      if (rect.width >= 28 && rect.width <= 110 && rect.height >= 28 && rect.height <= 110) {
+        svg.dataset.aglgWelcomeLogo = '1';
+        break;
+      }
+    }
+  }
+
+  const onMotionPointerDown = e => {
+    if (state.disposed || !isPluginUiActive() || isReducedMotion()) return;
+    const logo = e.target?.closest?.('[data-aglg-welcome-logo="1"]');
+    if (logo && logo.isConnected && document.body) {
+      const rect = logo.getBoundingClientRect();
+      const size = Math.round(Math.max(rect.width, rect.height) * 1.15);
+      const ring = document.createElement('span');
+      ring.className = 'aglg-logo-ripple-ring';
+      ring.style.width = `${size}px`;
+      ring.style.height = `${size}px`;
+      ring.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+      ring.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+      document.body.append(ring);
+      const removeRing = () => ring.remove();
+      ring.addEventListener('animationend', removeRing, { once: true });
+      setTimeout(removeRing, 700);
+      return;
+    }
+
+    const hostSwitch = e.target?.closest?.('.agy-dialog button[role="switch"]');
+    if (hostSwitch && hostSwitch.isConnected) {
+      hostSwitch.dataset.aglgSwelling = '1';
+      clearTimeout(hostSwitch.__aglgSwellTimer);
+      hostSwitch.__aglgSwellTimer = setTimeout(() => {
+        if (hostSwitch.isConnected) delete hostSwitch.dataset.aglgSwelling;
+      }, 220);
+    }
+  };
+  document.addEventListener('pointerdown', onMotionPointerDown, { passive: true });
+  cleanupFns.push(() => document.removeEventListener('pointerdown', onMotionPointerDown));
+
+  const SPECULAR_GLASS_SELECTOR = '.surface-composer-card, [role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), .aglg-popover, [data-testid="user-message-bubble"], .aglg-panel, .agy-dialog';
+  let pointerRafId = 0;
+  let pendingPointerX = 0;
+  let pendingPointerY = 0;
+  let pendingPointerTarget = null;
   let cachedSpecularSurf = null;
   let cachedSpecularRect = null;
   let cachedSpecularTs = 0;
+  let activeTiltCard = null;
+  let cachedTiltCard = null;
+  let cachedTiltRect = null;
+  let cachedTiltTs = 0;
 
-  const flushWhiteGlassSpecular = () => {
-    specularRafId = 0;
-    if (state.disposed || state.activeSendFlight || isSidePanelTransitioning()) return;
-    const target = pendingSpecularTarget;
-    pendingSpecularTarget = null;
-    const surf = target?.closest?.(SPECULAR_GLASS_SELECTOR);
-    if (!surf || !surf.isConnected) return;
-    const now = performance.now();
-    if (surf !== cachedSpecularSurf || !cachedSpecularRect || (now - cachedSpecularTs) > 220) {
-      cachedSpecularSurf = surf;
-      cachedSpecularRect = surf.getBoundingClientRect();
-      cachedSpecularTs = now;
-    }
-    surf.style.setProperty('--aglg-mx', `${Math.round(pendingSpecularX - cachedSpecularRect.left)}px`);
-    surf.style.setProperty('--aglg-my', `${Math.round(pendingSpecularY - cachedSpecularRect.top)}px`);
-  };
+  function clearActiveTilt() {
+    if (!activeTiltCard) return;
+    delete activeTiltCard.dataset.aglgTilting;
+    activeTiltCard.style.removeProperty('--aglg-tilt-x');
+    activeTiltCard.style.removeProperty('--aglg-tilt-y');
+    activeTiltCard = null;
+  }
 
-  const onWhiteGlassPointerMove = e => {
+  const flushGlassPointer = () => {
+    pointerRafId = 0;
     if (
       state.disposed
       || state.activeSendFlight
       || isSidePanelTransitioning()
-      || document.documentElement.dataset.aglgColorMode !== 'white'
-      || document.documentElement.dataset.aglgSpecular !== 'on'
+      || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
+    ) {
+      clearActiveTilt();
+      return;
+    }
+    const target = pendingPointerTarget;
+    pendingPointerTarget = null;
+    const now = performance.now();
+
+    const docData = document.documentElement.dataset;
+    if (docData.aglgGlass === 'on' && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on') {
+      const surf = target?.closest?.(SPECULAR_GLASS_SELECTOR);
+      if (surf && surf.isConnected) {
+        if (surf !== cachedSpecularSurf || !cachedSpecularRect || (now - cachedSpecularTs) > 220) {
+          cachedSpecularSurf = surf;
+          cachedSpecularRect = surf.getBoundingClientRect();
+          cachedSpecularTs = now;
+        }
+        surf.style.setProperty('--aglg-mx', `${Math.round(pendingPointerX - cachedSpecularRect.left)}px`);
+        surf.style.setProperty('--aglg-my', `${Math.round(pendingPointerY - cachedSpecularRect.top)}px`);
+      }
+    }
+
+    if (docData.aglgLayout === 'on' && !isReducedMotion()) {
+      const card = target?.closest?.('.agy-dialog .max-w-2xl .agy-card');
+      if (!card || !card.isConnected) {
+        clearActiveTilt();
+      } else {
+        if (activeTiltCard && activeTiltCard !== card) clearActiveTilt();
+        if (card !== cachedTiltCard || !cachedTiltRect || (now - cachedTiltTs) > 220) {
+          cachedTiltCard = card;
+          cachedTiltRect = card.getBoundingClientRect();
+          cachedTiltTs = now;
+        }
+        if (cachedTiltRect.width > 40 && cachedTiltRect.height > 28) {
+          const dx = Math.max(-1, Math.min(1, ((pendingPointerX - cachedTiltRect.left) / cachedTiltRect.width) * 2 - 1));
+          const dy = Math.max(-1, Math.min(1, ((pendingPointerY - cachedTiltRect.top) / cachedTiltRect.height) * 2 - 1));
+          const maxDeg = docData.aglgUiStyle === 'flat' ? 1.6 : 3.0;
+          card.style.setProperty('--aglg-tilt-x', `${(-dy * maxDeg).toFixed(2)}deg`);
+          card.style.setProperty('--aglg-tilt-y', `${(dx * maxDeg).toFixed(2)}deg`);
+          if (card.dataset.aglgTilting !== '1') card.dataset.aglgTilting = '1';
+          activeTiltCard = card;
+        }
+      }
+    } else if (activeTiltCard) {
+      clearActiveTilt();
+    }
+  };
+
+  const onGlassPointerMove = e => {
+    if (
+      state.disposed
+      || document.hidden
+      || state.activeSendFlight
+      || isSidePanelTransitioning()
+      || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
     ) {
       return;
     }
-    pendingSpecularX = e.clientX;
-    pendingSpecularY = e.clientY;
-    pendingSpecularTarget = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
-    if (!specularRafId && pendingSpecularTarget) {
-      specularRafId = requestAnimationFrame(flushWhiteGlassSpecular);
+    const target = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (!target) return;
+    const docData = document.documentElement.dataset;
+    const wantSpecular = docData.aglgGlass === 'on' && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on';
+    const wantTilt = docData.aglgLayout === 'on' && !isReducedMotion() && (Boolean(activeTiltCard) || Boolean(target.closest?.('.agy-dialog .max-w-2xl .agy-card')));
+    if (!wantSpecular && !wantTilt) return;
+    pendingPointerX = e.clientX;
+    pendingPointerY = e.clientY;
+    pendingPointerTarget = target;
+    if (!pointerRafId) {
+      pointerRafId = requestAnimationFrame(flushGlassPointer);
     }
   };
-  document.addEventListener('pointermove', onWhiteGlassPointerMove, { passive: true });
+  document.addEventListener('pointermove', onGlassPointerMove, { passive: true });
+  const onPointerLeaveReset = () => clearActiveTilt();
+  window.addEventListener('blur', onPointerLeaveReset);
   cleanupFns.push(() => {
-    document.removeEventListener('pointermove', onWhiteGlassPointerMove);
-    if (specularRafId) {
-      cancelAnimationFrame(specularRafId);
-      specularRafId = 0;
+    document.removeEventListener('pointermove', onGlassPointerMove);
+    window.removeEventListener('blur', onPointerLeaveReset);
+    clearActiveTilt();
+    if (pointerRafId) {
+      cancelAnimationFrame(pointerRafId);
+      pointerRafId = 0;
     }
   });
 

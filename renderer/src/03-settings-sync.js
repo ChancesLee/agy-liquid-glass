@@ -293,6 +293,14 @@
     if (typeof cancelSidePanelFilePreviewRaf === 'function') cancelSidePanelFilePreviewRaf();
     for (const node of document.querySelectorAll('[data-aglg-root="office-preview"]')) node.remove();
     for (const node of document.querySelectorAll('[data-aglg-root="att-ref-btn"]')) node.remove();
+    for (const node of document.querySelectorAll('.aglg-logo-ripple-ring')) node.remove();
+    for (const node of document.querySelectorAll('[data-aglg-welcome-logo]')) delete node.dataset.aglgWelcomeLogo;
+    for (const node of document.querySelectorAll('[data-aglg-tilting]')) {
+      delete node.dataset.aglgTilting;
+      node.style.removeProperty('--aglg-tilt-x');
+      node.style.removeProperty('--aglg-tilt-y');
+    }
+    for (const node of document.querySelectorAll('[data-aglg-swelling]')) delete node.dataset.aglgSwelling;
     for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) delete node.dataset.aglgPreviewReplaced;
     for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) delete node.dataset.aglgFileClickable;
     for (const node of document.querySelectorAll('[data-aglg-fork-banner]')) {
@@ -326,6 +334,7 @@
     delete document.documentElement.dataset.aglgUiStyle;
     delete document.documentElement.dataset.aglgGlassStyle;
     delete document.documentElement.dataset.aglgSpecular;
+    delete document.documentElement.dataset.aglgHidden;
     delete document.documentElement.dataset.aglgDashboard;
     delete document.documentElement.dataset.aglgOrbsChat;
     delete document.documentElement.dataset.aglgOrbsSidebar;

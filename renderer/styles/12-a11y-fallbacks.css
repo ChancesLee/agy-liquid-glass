@@ -62,8 +62,27 @@
   html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after,
   html[data-aglg-color-mode="white"] .aglg-popover::after,
   html[data-aglg-color-mode="white"] .aglg-file-menu::after,
-  html[data-aglg-color-mode="white"] .aglg-panel::after {
+  html[data-aglg-color-mode="white"] .aglg-panel::after,
+  html[data-aglg-glass="on"]:not([data-aglg-color-mode="white"]):not([data-aglg-ui-style="flat"])[data-aglg-specular="on"] :is(
+    .surface-composer-card,
+    [data-testid="user-input-step"] [data-testid="user-message-bubble"],
+    [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+    [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+    body[data-agy-theme] .agy-dialog,
+    [role="menu"]:not(.aglg-file-menu),
+    [role="listbox"]:not(.aglg-dropdown-menu),
+    .aglg-popover,
+    .aglg-panel
+  )::after {
     content: none !important;
+  }
+
+  .aglg-viewport[data-aglg-tab-anim="1"] [data-aglg-stagger="1"] {
+    animation-name: aglg-cell-stagger-flat-in !important;
+  }
+
+  .aglg-text-swap {
+    animation-name: aglg-text-swap-flat-in !important;
   }
 
   .aglg-shell::before,
@@ -135,4 +154,34 @@
   .aglg-slot-track {
     will-change: auto;
   }
+
+  [data-aglg-welcome-logo="1"],
+  .aglg-logo-ripple-ring {
+    animation: none !important;
+  }
+
+  .aglg-tabs[data-pill-traveling="1"]::before,
+  .aglg-theme-segmented[data-pill-traveling="1"]::before {
+    transform: translate3d(var(--pill-x, 0px), var(--pill-y, 0px), 0) !important;
+  }
+
+  html[data-aglg-layout="on"] body[data-agy-theme] .agy-dialog .max-w-2xl .agy-card[data-aglg-tilting="1"] {
+    transform: none !important;
+  }
+
+  .aglg-switch:active .aglg-switch-thumb,
+  .aglg-switch[data-aglg-swelling="1"] .aglg-switch-thumb,
+  body[data-agy-theme] .agy-dialog button[role="switch"]:active > span,
+  body[data-agy-theme] .agy-dialog button[role="switch"][data-aglg-swelling="1"] > span {
+    scale: 1 !important;
+  }
+
+  .aglg-btn-primary::after,
+  body[data-agy-theme] :is([data-testid="send-button"], .agy-send-button)::after {
+    display: none !important;
+  }
+}
+
+html[data-aglg-hidden="1"] [data-aglg-welcome-logo="1"] {
+  animation-play-state: paused !important;
 }
