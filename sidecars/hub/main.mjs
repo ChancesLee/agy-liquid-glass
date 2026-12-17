@@ -73,12 +73,13 @@ function buildSwarmI18nExpression(i18nBundle, enabled) {
   return `${i18nBundle}\nglobalThis.__aglgI18n?.setEnabled?.(${JSON.stringify(Boolean(enabled))});`;
 }
 
-function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto') {
+function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto', uiStyle = 'default') {
   const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100));
   const explicitMode = themeMode === 'glass'
     ? 'white'
     : (themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx' ? (themeMode === 'onyx' ? 'dark' : themeMode) : '');
   const darkTone = themeMode === 'onyx' ? 'onyx' : '';
+  const effectiveUiStyle = (uiStyle === 'flat' && themeMode !== 'glass') ? 'flat' : '';
   return `(() => {
     const id = 'agy-liquid-glass-style';
     let s = document.getElementById(id);
@@ -86,6 +87,7 @@ function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto'
       s?.remove();
       delete document.documentElement.dataset.aglgColorMode;
       delete document.documentElement.dataset.aglgDarkTone;
+      delete document.documentElement.dataset.aglgUiStyle;
       return;
     }
     if (!s) { s = document.createElement('style'); s.id = id; document.head?.append(s); }
@@ -101,16 +103,18 @@ function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto'
     } else {
       delete document.documentElement.dataset.aglgDarkTone;
     }
+    if (${JSON.stringify(effectiveUiStyle)}) {
+      document.documentElement.dataset.aglgUiStyle = ${JSON.stringify(effectiveUiStyle)};
+    } else {
+      delete document.documentElement.dataset.aglgUiStyle;
+    }
     document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(scale))});
   })();`;
 }
 
-function buildEmbedGlassExpression(enabled, themeMode, intensity) {
-  const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100)));
-  const isDark = themeMode === 'dark' || themeMode === 'onyx';
-  const isGlass = themeMode === 'glass';
-  const css = isGlass
-    ? `:root {
+function buildEmbedThemeCss(tone, scale, isFlat) {
+  if (tone === 'glass') {
+    return `:root {
   --aglg-glass-scale: ${scale};
   --background: transparent !important;
   --content: transparent !important;
@@ -125,10 +129,12 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   --foreground: #111827 !important;
   --primary: #111827 !important;
   --primary-foreground: #FFFFFF !important;
+  --link: #2563EB !important;
+  --success: #059669 !important;
+  --warning: #D97706 !important;
+  --error: #DC2626 !important;
 }
-[class*="bg-[var(--card)]"],
-.rounded-xl[class*="border"],
-.rounded-2xl[class*="border"] {
+[class*="bg-[var(--card)]"] {
   background: rgb(255 255 255 / 48%) !important;
   backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(122%) brightness(1.04) !important;
   -webkit-backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(122%) brightness(1.04) !important;
@@ -147,80 +153,189 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   box-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 9%), 0 1px 4px rgb(15 23 42 / 10%) !important;
 }
 @media (prefers-reduced-transparency: reduce) {
-  [class*="bg-[var(--card)]"], .rounded-xl[class*="border"], .rounded-2xl[class*="border"], [class*="bg-[var(--secondary)]"] {
+  [class*="bg-[var(--card)]"], [class*="bg-[var(--secondary)]"] {
     background: #F6F7FA !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border: 1px solid #CBD5E1 !important;
     box-shadow: none !important;
   }
-}`
-    : isDark
-    ? `:root {
+}`;
+  }
+
+  if (tone === 'onyx') {
+    return `:root {
   --aglg-glass-scale: ${scale};
   --background: transparent !important;
   --content: transparent !important;
-  --card: rgb(255 252 245 / 7%) !important;
-  --card-foreground: #F4F2ED !important;
-  --card-border: rgb(255 252 245 / 16%) !important;
-  --border: rgb(255 252 245 / 14%) !important;
-  --secondary: rgb(16 15 14 / 36%) !important;
-  --secondary-foreground: #F4F2ED !important;
-  --muted: rgb(16 15 14 / 28%) !important;
-  --muted-foreground: #B6B1A7 !important;
-  --foreground: #F4F2ED !important;
-  --primary: #F4F2ED !important;
-  --primary-foreground: #1C1B19 !important;
+  --card: ${isFlat ? '#1d1916' : 'rgb(30 26 22 / 74%)'} !important;
+  --card-foreground: #ded6ca !important;
+  --card-border: ${isFlat ? '#322b25' : 'rgb(255 244 228 / 12%)'} !important;
+  --border: ${isFlat ? '#312a24' : 'rgb(255 244 228 / 11%)'} !important;
+  --secondary: ${isFlat ? '#26211c' : 'rgb(255 242 222 / 8%)'} !important;
+  --secondary-foreground: #ded6ca !important;
+  --muted: ${isFlat ? '#1b1714' : 'rgb(22 19 16 / 68%)'} !important;
+  --muted-foreground: #9b9183 !important;
+  --foreground: #f6f1e9 !important;
+  --primary: #f3e8d7 !important;
+  --primary-foreground: #171411 !important;
+  --link: #e7b56b !important;
+  --success: #e7b56b !important;
+  --warning: #f0b86b !important;
+  --error: #ebb9b3 !important;
 }
-[class*="bg-[var(--card)]"],
-.rounded-xl[class*="border"],
-.rounded-2xl[class*="border"] {
-  background: linear-gradient(165deg, rgb(255 252 245 / 11%), rgb(255 252 245 / 3%) 48%, transparent 100%), rgb(28 27 25 / 46%) !important;
+${isFlat ? `[class*="bg-[var(--card)]"] {
+  background: #1d1916 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid #322b25 !important;
+  box-shadow: none !important;
+}
+[class*="bg-[var(--secondary)]"] {
+  background: #26211c !important;
+  border: 1px solid #312a24 !important;
+  box-shadow: none !important;
+}
+[class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
+  background: #2e2822 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 1px #423931 !important;
+}` : `[class*="bg-[var(--card)]"] {
+  background: linear-gradient(165deg, rgb(255 246 232 / 6%), transparent 44%), rgb(30 26 22 / 74%) !important;
   backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
   -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
   border-color: transparent !important;
-  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 18%), inset 0 1px 0 rgb(255 252 245 / 26%), 0 8px 24px rgb(0 0 0 / 28%) !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 244 228 / 12%), inset 0 1px 0 rgb(255 246 232 / 15%), 0 8px 24px rgb(0 0 0 / 32%) !important;
 }
 [class*="bg-[var(--secondary)]"] {
-  background: rgb(16 15 14 / 36%) !important;
+  background: rgb(255 242 222 / 8%) !important;
   border-color: transparent !important;
-  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 14%), inset 0 1px 2px rgb(0 0 0 / 22%) !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 244 228 / 11%), inset 0 1px 2px rgb(0 0 0 / 24%) !important;
 }
 [class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
-  background: rgb(255 252 245 / 16%) !important;
+  background: rgb(255 242 222 / 13%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  box-shadow: inset 0 0 0 0.5px rgb(255 252 245 / 22%), 0 1px 4px rgb(0 0 0 / 24%) !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 246 232 / 14%), 0 1px 4px rgb(0 0 0 / 26%) !important;
 }
 @media (prefers-reduced-transparency: reduce) {
-  [class*="bg-[var(--card)]"], .rounded-xl[class*="border"], .rounded-2xl[class*="border"], [class*="bg-[var(--secondary)]"] {
-    background: #242321 !important;
+  [class*="bg-[var(--card)]"], [class*="bg-[var(--secondary)]"] {
+    background: #1d1916 !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    border: 1px solid #595550 !important;
+    border: 1px solid #322b25 !important;
     box-shadow: none !important;
   }
-}`
-    : `:root {
+}`}`;
+  }
+
+  if (tone === 'dark') {
+    return `:root {
   --aglg-glass-scale: ${scale};
   --background: transparent !important;
   --content: transparent !important;
-  --card: rgb(255 255 255 / 11%) !important;
-  --card-foreground: #FCFBF8 !important;
-  --card-border: rgb(255 255 255 / 20%) !important;
-  --border: rgb(255 255 255 / 16%) !important;
-  --secondary: rgb(28 26 23 / 22%) !important;
+  --card: ${isFlat ? '#171a20' : 'rgb(22 25 31 / 70%)'} !important;
+  --card-foreground: #cbd2dc !important;
+  --card-border: ${isFlat ? '#262b34' : 'rgb(255 255 255 / 11%)'} !important;
+  --border: ${isFlat ? '#252a33' : 'rgb(255 255 255 / 10%)'} !important;
+  --secondary: ${isFlat ? '#1f232b' : 'rgb(255 255 255 / 8%)'} !important;
+  --secondary-foreground: #cbd2dc !important;
+  --muted: ${isFlat ? '#16191f' : 'rgb(16 18 22 / 68%)'} !important;
+  --muted-foreground: #848e9c !important;
+  --foreground: #f3f5f8 !important;
+  --primary: #eef1f6 !important;
+  --primary-foreground: #0f1216 !important;
+  --link: #93c5fd !important;
+  --success: #34d399 !important;
+  --warning: #eab308 !important;
+  --error: #ebb9b3 !important;
+}
+${isFlat ? `[class*="bg-[var(--card)]"] {
+  background: #171a20 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid #262b34 !important;
+  box-shadow: none !important;
+}
+[class*="bg-[var(--secondary)]"] {
+  background: #1f232b !important;
+  border: 1px solid #252a33 !important;
+  box-shadow: none !important;
+}
+[class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
+  background: #252a34 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 1px #313743 !important;
+}` : `[class*="bg-[var(--card)]"] {
+  background: linear-gradient(165deg, rgb(255 255 255 / 5.5%), transparent 44%), rgb(22 25 31 / 70%) !important;
+  backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 12%), inset 0 1px 0 rgb(255 255 255 / 16%), 0 8px 24px rgb(0 0 0 / 30%) !important;
+}
+[class*="bg-[var(--secondary)]"] {
+  background: rgb(255 255 255 / 8%) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 10%), inset 0 1px 2px rgb(0 0 0 / 22%) !important;
+}
+[class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
+  background: rgb(255 255 255 / 14%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 16%), 0 1px 4px rgb(0 0 0 / 24%) !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [class*="bg-[var(--card)]"], [class*="bg-[var(--secondary)]"] {
+    background: #171a20 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #262b34 !important;
+    box-shadow: none !important;
+  }
+}`}`;
+  }
+
+  return `:root {
+  --aglg-glass-scale: ${scale};
+  --background: transparent !important;
+  --content: transparent !important;
+  --card: ${isFlat ? '#7A7670' : 'rgb(110 104 96 / 58%)'} !important;
+  --card-foreground: #F1EFE9 !important;
+  --card-border: ${isFlat ? '#8E8A83' : 'rgb(255 255 255 / 20%)'} !important;
+  --border: ${isFlat ? '#87837C' : 'rgb(255 255 255 / 16%)'} !important;
+  --secondary: ${isFlat ? '#7C7872' : 'rgb(28 26 23 / 22%)'} !important;
   --secondary-foreground: #FCFBF8 !important;
-  --muted: rgb(28 26 23 / 18%) !important;
-  --muted-foreground: #E1DDD4 !important;
+  --muted: ${isFlat ? '#5F5B55' : 'rgb(28 26 23 / 18%)'} !important;
+  --muted-foreground: #DBD7CE !important;
   --foreground: #FCFBF8 !important;
   --primary: #FCFBF8 !important;
   --primary-foreground: #1D1C1A !important;
+  --link: #F5D29C !important;
+  --success: #B8DFCA !important;
+  --warning: #F5D29C !important;
+  --error: #FFD1CB !important;
 }
-[class*="bg-[var(--card)]"],
-.rounded-xl[class*="border"],
-.rounded-2xl[class*="border"] {
-  background: linear-gradient(165deg, rgb(255 255 255 / 16%), rgb(255 255 255 / 4%) 48%, transparent 100%), rgb(122 118 112 / 26%) !important;
+${isFlat ? `[class*="bg-[var(--card)]"] {
+  background: #7A7670 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid #8E8A83 !important;
+  box-shadow: none !important;
+}
+[class*="bg-[var(--secondary)]"] {
+  background: #7C7872 !important;
+  border: 1px solid #87837C !important;
+  box-shadow: none !important;
+}
+[class*="bg-[var(--secondary)]"] button[class*="bg-[var(--card)]"] {
+  background: #827E77 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 1px #A39F97 !important;
+}` : `[class*="bg-[var(--card)]"] {
+  background: linear-gradient(165deg, rgb(255 255 255 / 16%), rgb(255 255 255 / 4%) 48%, transparent 100%), rgb(110 104 96 / 58%) !important;
   backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
   -webkit-backdrop-filter: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(185%) !important;
   border-color: transparent !important;
@@ -238,18 +353,39 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 30%), 0 1px 4px rgb(18 16 14 / 18%) !important;
 }
 @media (prefers-reduced-transparency: reduce) {
-  [class*="bg-[var(--card)]"], .rounded-xl[class*="border"], .rounded-2xl[class*="border"], [class*="bg-[var(--secondary)]"] {
+  [class*="bg-[var(--card)]"], [class*="bg-[var(--secondary)]"] {
     background: #656360 !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border: 1px solid #DBD7CE !important;
     box-shadow: none !important;
   }
-}`;
+}`}`;
+}
+
+function buildEmbedGlassExpression(enabled, themeMode, intensity, uiStyle = 'default') {
+  const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100)));
+  const isFlat = uiStyle === 'flat' && themeMode !== 'glass';
+  const mode = themeMode === 'glass' || themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx'
+    ? themeMode
+    : 'auto';
+
+  const cssMap = mode === 'auto'
+    ? {
+        dark: buildEmbedThemeCss('dark', scale, isFlat),
+        light: buildEmbedThemeCss('light', scale, isFlat)
+      }
+    : {
+        fixed: buildEmbedThemeCss(mode, scale, isFlat)
+      };
 
   return `(() => {
     const id = 'aglg-embed-glass-style';
     const html = document.documentElement;
+    if (typeof window.__aglgEmbedMediaCleanup === 'function') {
+      try { window.__aglgEmbedMediaCleanup(); } catch {}
+      window.__aglgEmbedMediaCleanup = null;
+    }
     if (!${JSON.stringify(Boolean(enabled))}) {
       document.getElementById(id)?.remove();
       if (html.dataset.aglgOrigClass !== undefined) {
@@ -262,28 +398,49 @@ function buildEmbedGlassExpression(enabled, themeMode, intensity) {
     if (html.dataset.aglgOrigClass === undefined) {
       html.dataset.aglgOrigClass = html.className;
     }
-    if (${JSON.stringify(isGlass)}) {
-      if (html.classList.contains('dark')) {
+    const mode = ${JSON.stringify(mode)};
+    const cssMap = ${JSON.stringify(cssMap)};
+    const resolveIsAutoDark = () => {
+      const orig = String(html.dataset.aglgOrigClass || '');
+      const tokens = orig.trim() ? orig.trim().split(/\\s+/) : [];
+      if (tokens.includes('dark')) return true;
+      if (tokens.includes('light')) return false;
+      try {
+        return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+      } catch {
+        return false;
+      }
+    };
+    const applyState = () => {
+      const isLightClass = mode === 'glass';
+      if (isLightClass) {
         html.classList.remove('dark');
         html.classList.add('light');
-      } else if (!html.classList.contains('light')) {
-        html.classList.add('light');
+      } else {
+        html.classList.remove('light');
+        html.classList.add('dark');
       }
-    } else if (html.classList.contains('light')) {
-      html.classList.remove('light');
-      html.classList.add('dark');
-    } else if (!html.classList.contains('dark')) {
-      html.classList.add('dark');
+      let s = document.getElementById(id);
+      if (!s) {
+        s = document.createElement('style');
+        s.id = id;
+        (document.head || html).append(s);
+      }
+      const next = mode === 'auto'
+        ? (resolveIsAutoDark() ? cssMap.dark : cssMap.light)
+        : cssMap.fixed;
+      if (s.textContent !== next) s.textContent = next;
+      window.dispatchEvent(new Event('themechange'));
+    };
+    applyState();
+    if (mode === 'auto' && typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      if (mql && typeof mql.addEventListener === 'function') {
+        const onChange = () => applyState();
+        mql.addEventListener('change', onChange);
+        window.__aglgEmbedMediaCleanup = () => mql.removeEventListener('change', onChange);
+      }
     }
-    let s = document.getElementById(id);
-    if (!s) {
-      s = document.createElement('style');
-      s.id = id;
-      (document.head || html).append(s);
-    }
-    const next = ${JSON.stringify(css)};
-    if (s.textContent !== next) s.textContent = next;
-    window.dispatchEvent(new Event('themechange'));
   })();`;
 }
 
@@ -304,8 +461,8 @@ async function removeOnNewDocumentScript(entry, timeoutMs = 1500) {
 }
 
 async function disposeAllConnectedTargets({ closeClients = false, timeoutMs = 1500 } = {}) {
-  const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100);
-  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndelete document.documentElement.dataset.aglgColorMode;\ndelete document.documentElement.dataset.aglgDarkTone;\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
+  const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100, 'default');
+  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndelete document.documentElement.dataset.aglgColorMode;\ndelete document.documentElement.dataset.aglgDarkTone;\ndelete document.documentElement.dataset.aglgUiStyle;\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
   const jobs = [];
 
   for (const entry of hubClients.values()) {
@@ -344,7 +501,7 @@ function buildHubInitBundle(assets, s, runningPayload) {
 }
 
 function buildSwarmBundle(assets, s) {
-  const cssExpr = buildSwarmCssExpression(assets.hostCss, s.enabled && s.glassThemeEnabled, s.backdropIntensity, s.themeMode);
+  const cssExpr = buildSwarmCssExpression(assets.hostCss, s.enabled && s.glassThemeEnabled, s.backdropIntensity, s.themeMode, s.uiStyle);
   const i18nExpr = buildSwarmI18nExpression(assets.i18n, s.enabled && s.localizeHostUi);
   return i18nExpr ? `${cssExpr}\n${i18nExpr}` : cssExpr;
 }
@@ -441,6 +598,7 @@ async function handleRpcMethod(method, params = {}) {
     const enabledToggled = currentSettings.enabled !== next.enabled;
     const themeVisualChanged = glassToggled
       || currentSettings.themeMode !== next.themeMode
+      || currentSettings.uiStyle !== next.uiStyle
       || currentSettings.backdropIntensity !== next.backdropIntensity
       || currentSettings.localizeHostUi !== next.localizeHostUi
       || enabledToggled;
@@ -489,8 +647,9 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
       ? (settingsObj.themeMode === 'onyx' ? 'dark' : settingsObj.themeMode)
       : '');
   const swarmDarkTone = settingsObj.themeMode === 'onyx' ? 'onyx' : '';
+  const swarmUiStyle = (settingsObj.uiStyle === 'flat' && settingsObj.themeMode !== 'glass') ? 'flat' : '';
   const swarmCssExpr = sendFullCss
-    ? buildSwarmCssExpression(assets.hostCss, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity, settingsObj.themeMode)
+    ? buildSwarmCssExpression(assets.hostCss, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity, settingsObj.themeMode, settingsObj.uiStyle)
     : `(() => {
       if (${JSON.stringify(Boolean(settingsObj.enabled && settingsObj.glassThemeEnabled))}) {
         if (${JSON.stringify(swarmExplicitMode)}) {
@@ -503,9 +662,15 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
         } else {
           delete document.documentElement.dataset.aglgDarkTone;
         }
+        if (${JSON.stringify(swarmUiStyle)}) {
+          document.documentElement.dataset.aglgUiStyle = ${JSON.stringify(swarmUiStyle)};
+        } else {
+          delete document.documentElement.dataset.aglgUiStyle;
+        }
       } else {
         delete document.documentElement.dataset.aglgColorMode;
         delete document.documentElement.dataset.aglgDarkTone;
+        delete document.documentElement.dataset.aglgUiStyle;
       }
       document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 100) / 100))))});
     })();`;
@@ -521,7 +686,8 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
   const embedExpr = buildEmbedGlassExpression(
     settingsObj.enabled && settingsObj.glassThemeEnabled,
     settingsObj.themeMode,
-    settingsObj.backdropIntensity
+    settingsObj.backdropIntensity,
+    settingsObj.uiStyle
   );
   for (const entry of embedClients.values()) {
     void replaceOnNewDocumentScript(entry, embedExpr);
@@ -623,7 +789,7 @@ async function attachEmbedTarget(target) {
   });
 
   const s = settingsStore.get();
-  const expr = buildEmbedGlassExpression(s.enabled && s.glassThemeEnabled, s.themeMode, s.backdropIntensity);
+  const expr = buildEmbedGlassExpression(s.enabled && s.glassThemeEnabled, s.themeMode, s.backdropIntensity, s.uiStyle);
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }).catch(() => null);
   await client.send('Runtime.evaluate', { expression: expr });
 
@@ -658,7 +824,7 @@ async function pollOnce() {
           void replaceOnNewDocumentScript(entry, swarmBundle);
           void entry.client.send('Runtime.evaluate', { expression: swarmBundle }).catch(() => {});
         }
-        const embedExpr = buildEmbedGlassExpression(s.enabled && s.glassThemeEnabled, s.themeMode, s.backdropIntensity);
+        const embedExpr = buildEmbedGlassExpression(s.enabled && s.glassThemeEnabled, s.themeMode, s.backdropIntensity, s.uiStyle);
         for (const entry of embedClients.values()) {
           void replaceOnNewDocumentScript(entry, embedExpr);
           void entry.client.send('Runtime.evaluate', { expression: embedExpr }).catch(() => {});
