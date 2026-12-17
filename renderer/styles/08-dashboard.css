@@ -2724,16 +2724,6 @@ html[data-aglg-color-mode="white"] .aglg-theme-swatch-check {
   line-height: 1.25;
 }
 
-.aglg-theme-swatch-desc {
-  font-size: 11px;
-  color: var(--studio-ink-muted);
-  line-height: 1.25;
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 html[data-aglg-color-mode="white"] .aglg-theme-swatch {
   background: rgb(255 255 255 / 56%);
 }

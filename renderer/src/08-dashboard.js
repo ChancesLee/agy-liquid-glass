@@ -2289,11 +2289,11 @@
     });
 
     const themeSwatchMeta = [
-      { id: 'dark', name: '深炭', desc: 'Obsidian 石墨', stage: '#0e1014', card: '#232832', accent: '#34d399', ink: '#f3f5f8' },
-      { id: 'onyx', name: '黑金', desc: 'Warm Onyx 暖金', stage: '#120f0d', card: '#29221c', accent: '#e7b56b', ink: '#f6f1e9' },
-      { id: 'light', name: '暖石', desc: 'Warm Stone 灰陶', stage: '#49453f', card: '#6e6860', accent: '#8dd4b3', ink: '#fcfbf8' },
-      { id: 'glass', name: '玻璃', desc: 'Liquid Glass 折射', stage: 'linear-gradient(135deg, #dbeafe 0%, #e0e7ff 50%, #ccfbf1 100%)', card: 'rgb(255 255 255 / 88%)', accent: '#0d9488', ink: '#0f172a' },
-      { id: 'auto', name: '自动', desc: '随宿主 · 日间晶白', stage: '#eef2f7', card: '#f1f5f9', accent: '#0d9488', ink: '#0f172a' }
+      { id: 'dark', name: '深炭', stage: '#0e1014', card: '#232832', accent: '#34d399', ink: '#f3f5f8' },
+      { id: 'onyx', name: '黑金', stage: '#120f0d', card: '#29221c', accent: '#e7b56b', ink: '#f6f1e9' },
+      { id: 'light', name: '暖石', stage: '#49453f', card: '#6e6860', accent: '#8dd4b3', ink: '#fcfbf8' },
+      { id: 'glass', name: '玻璃', stage: 'linear-gradient(135deg, #dbeafe 0%, #e0e7ff 50%, #ccfbf1 100%)', card: 'rgb(255 255 255 / 88%)', accent: '#0d9488', ink: '#0f172a' },
+      { id: 'auto', name: '自动', stage: '#eef2f7', card: '#f1f5f9', accent: '#0d9488', ink: '#0f172a' }
     ];
 
     const themeSwatchButtons = themeSwatchMeta.map(opt => {
@@ -2314,8 +2314,7 @@
             el('span', { className: 'aglg-theme-swatch-line-2', style: { background: opt.accent } })
           )
         ),
-        el('div', { className: 'aglg-theme-swatch-name' }, opt.name),
-        el('div', { className: 'aglg-theme-swatch-desc' }, opt.desc)
+        el('div', { className: 'aglg-theme-swatch-name' }, opt.name)
       );
       controlSyncFns.push(() => {
         btn.setAttribute('aria-pressed', (state.settings.themeMode || 'auto') === opt.id ? 'true' : 'false');
