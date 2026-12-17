@@ -8,7 +8,7 @@
     const isHostDark = document.documentElement.classList.contains('dark')
       || document.body?.classList?.contains('dark')
       || document.body?.classList?.contains('theme-dark');
-    return isHostDark ? 'dark' : 'light';
+    return isHostDark ? 'dark' : 'white';
   }
 
   function upsertStyleTag(id, cssText, enabled) {
@@ -295,11 +295,6 @@
     for (const node of document.querySelectorAll('[data-aglg-root="att-ref-btn"]')) node.remove();
     for (const node of document.querySelectorAll('.aglg-logo-ripple-ring')) node.remove();
     for (const node of document.querySelectorAll('[data-aglg-welcome-logo]')) delete node.dataset.aglgWelcomeLogo;
-    for (const node of document.querySelectorAll('[data-aglg-tilting]')) {
-      delete node.dataset.aglgTilting;
-      node.style.removeProperty('--aglg-tilt-x');
-      node.style.removeProperty('--aglg-tilt-y');
-    }
     for (const node of document.querySelectorAll('[data-aglg-swelling]')) delete node.dataset.aglgSwelling;
     for (const node of document.querySelectorAll('[data-aglg-preview-replaced]')) delete node.dataset.aglgPreviewReplaced;
     for (const node of document.querySelectorAll('[data-aglg-file-clickable]')) delete node.dataset.aglgFileClickable;

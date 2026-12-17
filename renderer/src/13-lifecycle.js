@@ -833,7 +833,6 @@
   const onVisibilityHeartbeat = () => {
     syncHiddenState();
     if (document.hidden) {
-      clearActiveTilt();
       return;
     }
     if (!state.disposed) {
@@ -909,7 +908,7 @@
   document.addEventListener('pointerdown', onMotionPointerDown, { passive: true });
   cleanupFns.push(() => document.removeEventListener('pointerdown', onMotionPointerDown));
 
-  const SPECULAR_GLASS_SELECTOR = '.surface-composer-card, [role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), .aglg-popover, [data-testid="user-message-bubble"], .aglg-panel, .agy-dialog';
+  const SPECULAR_GLASS_SELECTOR = '.surface-composer-card, [role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu), .aglg-popover, [data-testid="user-message-bubble"], .aglg-panel, .agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)';
   let pointerRafId = 0;
   let pendingPointerX = 0;
   let pendingPointerY = 0;
@@ -917,18 +916,6 @@
   let cachedSpecularSurf = null;
   let cachedSpecularRect = null;
   let cachedSpecularTs = 0;
-  let activeTiltCard = null;
-  let cachedTiltCard = null;
-  let cachedTiltRect = null;
-  let cachedTiltTs = 0;
-
-  function clearActiveTilt() {
-    if (!activeTiltCard) return;
-    delete activeTiltCard.dataset.aglgTilting;
-    activeTiltCard.style.removeProperty('--aglg-tilt-x');
-    activeTiltCard.style.removeProperty('--aglg-tilt-y');
-    activeTiltCard = null;
-  }
 
   const flushGlassPointer = () => {
     pointerRafId = 0;
@@ -938,7 +925,6 @@
       || isSidePanelTransitioning()
       || (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
     ) {
-      clearActiveTilt();
       return;
     }
     const target = pendingPointerTarget;
@@ -958,31 +944,6 @@
         surf.style.setProperty('--aglg-my', `${Math.round(pendingPointerY - cachedSpecularRect.top)}px`);
       }
     }
-
-    if (docData.aglgLayout === 'on' && !isReducedMotion()) {
-      const card = target?.closest?.('.agy-dialog .max-w-2xl .agy-card');
-      if (!card || !card.isConnected) {
-        clearActiveTilt();
-      } else {
-        if (activeTiltCard && activeTiltCard !== card) clearActiveTilt();
-        if (card !== cachedTiltCard || !cachedTiltRect || (now - cachedTiltTs) > 220) {
-          cachedTiltCard = card;
-          cachedTiltRect = card.getBoundingClientRect();
-          cachedTiltTs = now;
-        }
-        if (cachedTiltRect.width > 40 && cachedTiltRect.height > 28) {
-          const dx = Math.max(-1, Math.min(1, ((pendingPointerX - cachedTiltRect.left) / cachedTiltRect.width) * 2 - 1));
-          const dy = Math.max(-1, Math.min(1, ((pendingPointerY - cachedTiltRect.top) / cachedTiltRect.height) * 2 - 1));
-          const maxDeg = docData.aglgUiStyle === 'flat' ? 1.6 : 3.0;
-          card.style.setProperty('--aglg-tilt-x', `${(-dy * maxDeg).toFixed(2)}deg`);
-          card.style.setProperty('--aglg-tilt-y', `${(dx * maxDeg).toFixed(2)}deg`);
-          if (card.dataset.aglgTilting !== '1') card.dataset.aglgTilting = '1';
-          activeTiltCard = card;
-        }
-      }
-    } else if (activeTiltCard) {
-      clearActiveTilt();
-    }
   };
 
   const onGlassPointerMove = e => {
@@ -999,8 +960,7 @@
     if (!target) return;
     const docData = document.documentElement.dataset;
     const wantSpecular = docData.aglgGlass === 'on' && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on';
-    const wantTilt = docData.aglgLayout === 'on' && !isReducedMotion() && (Boolean(activeTiltCard) || Boolean(target.closest?.('.agy-dialog .max-w-2xl .agy-card')));
-    if (!wantSpecular && !wantTilt) return;
+    if (!wantSpecular) return;
     pendingPointerX = e.clientX;
     pendingPointerY = e.clientY;
     pendingPointerTarget = target;
@@ -1009,12 +969,8 @@
     }
   };
   document.addEventListener('pointermove', onGlassPointerMove, { passive: true });
-  const onPointerLeaveReset = () => clearActiveTilt();
-  window.addEventListener('blur', onPointerLeaveReset);
   cleanupFns.push(() => {
     document.removeEventListener('pointermove', onGlassPointerMove);
-    window.removeEventListener('blur', onPointerLeaveReset);
-    clearActiveTilt();
     if (pointerRafId) {
       cancelAnimationFrame(pointerRafId);
       pointerRafId = 0;
