@@ -40,7 +40,7 @@
   color: var(--studio-ink);
   box-shadow: 0 0 0 0.5px rgb(20 18 16 / 26%), 0 18px 44px rgb(18 16 14 / 30%), 0 4px 12px rgb(18 16 14 / 16%), var(--studio-glass-hairline);
   user-select: none;
-  font-family: var(--font-sans);
+  font-family: inherit;
   transform-origin: top left;
   will-change: transform, opacity;
   contain: layout style;
@@ -152,7 +152,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-file-m
   background: var(--studio-dialog-bg, var(--studio-bg-solid));
   border-left: 1px solid var(--studio-line-faint);
   color: var(--studio-ink-body);
-  font-family: var(--font-sans);
+  font-family: inherit;
   animation: aglg-backdrop-in 180ms var(--motion-ease) both;
 }
 
@@ -553,7 +553,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-fallba
   border-radius: 14px;
   background: var(--studio-surface-1);
   box-shadow: var(--studio-card-edge);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12.5px;
   line-height: 1.6;
   white-space: pre-wrap;

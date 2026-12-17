@@ -29,41 +29,6 @@ body[data-agy-theme]::before {
   contain: strict;
 }
 
-html:not([data-agy-custom-font]),
-html:not([data-agy-custom-font]) body,
-html:not([data-agy-custom-font]) body[data-agy-theme] {
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', ui-sans-serif, system-ui, sans-serif !important;
-  --font-mono: 'Maple Mono', 'Maple Mono NF CN', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'PingFang SC', monospace !important;
-  --editor-font-family: var(--font-mono) !important;
-}
-
-html:not([data-agy-custom-font]) body[data-agy-theme] {
-  font-family: var(--font-sans) !important;
-  font-size: 14px;
-  font-weight: 400;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: auto;
-}
-
-html:not([data-agy-custom-font]) body[data-agy-theme] :is(
-  [data-testid="agent-response"] code,
-  [data-testid="agent-response"] pre:not(:has(> .md-code-surface)),
-  .md-code-surface,
-  .code-block,
-  .code-block code,
-  .font-mono,
-  .aglg-panel code,
-  .aglg-panel pre
-) {
-  font-family: var(--font-mono) !important;
-  font-size: 12px !important;
-  font-weight: 450;
-}
-
-html:not([data-agy-custom-font]) body[data-agy-theme] :is([data-testid="agent-response"] pre, .code-block) {
-  line-height: 1.55 !important;
-}
-
 /* Keep outer shells & main canvas wrappers transparent so Kollektiva's radial light shows edge-to-edge */
 .agy-shell,
 .agy-inset-shell,
