@@ -857,7 +857,8 @@
     const pw = popEl.offsetWidth || 320;
     const ph = popEl.offsetHeight || 200;
     const margin = 12;
-    let left = cardRect.left;
+    const inFooter = Boolean(anchorEl.closest?.('[data-aglg-placement="footer"]'));
+    let left = inFooter ? (anchorRect.right - pw) : cardRect.left;
     if (left + pw > window.innerWidth - margin) {
       left = Math.max(margin, window.innerWidth - pw - margin);
     }
@@ -1383,8 +1384,8 @@
     }
 
     for (const tray of document.querySelectorAll('[data-aglg-root="draft-tray"]')) {
-      const parentCard = tray.parentElement;
-      if (!parentCard || !parentCard.classList?.contains('surface-composer-card') || !parentCard.isConnected) {
+      const parentCard = tray.closest('.surface-composer-card');
+      if (!parentCard || !parentCard.isConnected) {
         tray.remove();
       }
     }
@@ -1396,14 +1397,14 @@
       if (!getDraftComposerListeners().has(card)) {
         getDraftComposerListeners().add(card);
         const onEditSignal = () => {
-          const t = card.querySelector(':scope > [data-aglg-root="draft-tray"]');
+          const t = card.querySelector('[data-aglg-root="draft-tray"]');
           const b = resolveComposerDraftBinding(card);
           if (t && b) syncDraftTrayEl(t, b);
         };
         card.addEventListener('input', onEditSignal, true);
       }
 
-      let tray = card.querySelector(':scope > [data-aglg-root="draft-tray"]');
+      let tray = card.querySelector('[data-aglg-root="draft-tray"]');
       if (!tray) {
         const saveBtn = el('button', {
           type: 'button',
@@ -1451,18 +1452,38 @@
         tray = el('div', {
           className: 'aglg-draft-tray',
           'data-aglg-root': 'draft-tray',
-          'data-aglg-placement': 'left'
+          'data-aglg-placement': 'footer'
         }, saveBtn, listBtn);
-        card.prepend(tray);
       }
 
-      const mainBody = card.closest('[data-main-content-body="true"]');
-      const cardRect = card.getBoundingClientRect();
-      const mainRect = mainBody?.getBoundingClientRect();
-      const leftGutter = mainRect ? (cardRect.left - mainRect.left) : cardRect.left;
-      const placement = leftGutter < 42 ? 'top-left' : 'left';
-      if (tray.dataset.aglgPlacement !== placement) {
-        tray.dataset.aglgPlacement = placement;
+      const footer = card.querySelector('.agy-composer-footer');
+      const rightGroup = footer?.querySelector(':scope > div:last-child');
+      if (footer && rightGroup && rightGroup !== footer.querySelector(':scope > div:first-child')) {
+        if (tray.parentElement !== rightGroup) {
+          rightGroup.prepend(tray);
+        }
+        if (tray.dataset.aglgPlacement !== 'footer') {
+          tray.dataset.aglgPlacement = 'footer';
+        }
+      } else if (footer) {
+        if (tray.parentElement !== footer) {
+          footer.append(tray);
+        }
+        if (tray.dataset.aglgPlacement !== 'footer') {
+          tray.dataset.aglgPlacement = 'footer';
+        }
+      } else {
+        if (tray.parentElement !== card) {
+          card.prepend(tray);
+        }
+        const mainBody = card.closest('[data-main-content-body="true"]');
+        const cardRect = card.getBoundingClientRect();
+        const mainRect = mainBody?.getBoundingClientRect();
+        const leftGutter = mainRect ? (cardRect.left - mainRect.left) : cardRect.left;
+        const placement = leftGutter < 42 ? 'top-left' : 'left';
+        if (tray.dataset.aglgPlacement !== placement) {
+          tray.dataset.aglgPlacement = placement;
+        }
       }
 
       syncDraftTrayEl(tray, binding);
