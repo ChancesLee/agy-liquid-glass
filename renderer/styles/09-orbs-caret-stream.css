@@ -879,7 +879,7 @@ html[data-aglg-color-mode="white"] [data-aglg-timeline-link="down"]::after {
   }
 }
 
-/* Offscreen Chat Turn Virtualization: skip layout & paint for scrolled-away turns while keeping recent/live turns unclipped */
+/* Offscreen Chat Turn Virtualization: skip layout & paint for scrolled-away turns while keeping recent/live & full-bleed table turns unclipped */
 :is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="agent-response"] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 260px;
@@ -890,7 +890,7 @@ html[data-aglg-color-mode="white"] [data-aglg-timeline-link="down"]::after {
   contain-intrinsic-block-size: auto 84px;
 }
 
-:is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="agent-response"]:is([data-aglg-live-turn="1"], :nth-last-child(-n+2)),
+:is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="agent-response"]:is([data-aglg-live-turn="1"], :nth-last-child(-n+2), :has(table, .md-table-bleed)),
 :is(body[data-agy-theme], html[data-aglg-smooth-stream="on"]) [data-main-content-body="true"] [data-testid="user-input-step"]:nth-last-child(-n+2) {
   content-visibility: visible;
 }
