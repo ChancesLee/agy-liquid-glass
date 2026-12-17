@@ -879,7 +879,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
   border: 1px solid var(--studio-line) !important;
-  border-bottom: 1px solid var(--studio-line-faint) !important;
+  border-bottom: 0 !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer > .surface-composer-card ~ :has([data-testid="input-box-bottom-toolbar"]) [data-testid="input-box-bottom-toolbar"] {

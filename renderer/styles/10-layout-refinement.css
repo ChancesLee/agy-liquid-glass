@@ -292,6 +292,10 @@ html[data-aglg-layout="on"] div.bg-sidebar .pl-5 > .w-full.group > button[type="
 }
 
 /* 5.5.3 Composer Concentric Radius & Files-Changed Bar Polish */
+html[data-aglg-layout="on"] {
+  --aglg-r-composer: 18px;
+}
+
 html[data-aglg-layout="on"] body[data-agy-theme] .surface-composer {
   border-radius: 18px !important;
 }

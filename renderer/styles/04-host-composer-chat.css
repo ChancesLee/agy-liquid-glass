@@ -34,7 +34,7 @@ body[data-agy-theme] [data-testid="queued-messages-card"] {
 
 body[data-agy-theme] [data-testid="queued-messages-card"]:last-child {
   border-radius: var(--aglg-r-composer, 20px) var(--aglg-r-composer, 20px) 0 0 !important;
-  border-bottom: 1px solid var(--studio-line-faint) !important;
+  border-bottom: 0 !important;
 }
 
 html[data-aglg-color-mode="dark"] body[data-agy-theme] [data-testid="queued-messages-card"],
@@ -195,13 +195,15 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-ag
 }
 
 /* Seamless corner welding on .surface-composer-card when paired with attached top/bottom trays */
-body[data-agy-theme] .surface-composer:has(> :has([data-testid="input-box-bottom-toolbar"]) ~ .surface-composer-card) .surface-composer-card,
-body[data-agy-theme] [data-testid="agent-input-box"]:has(> div > [data-testid="queued-messages-card"]) .surface-composer-card {
+html body[data-agy-theme] .surface-composer > [data-testid="input-box-bottom-toolbar"] ~ .surface-composer-card,
+html body[data-agy-theme] .surface-composer > :has([data-testid="input-box-bottom-toolbar"]) ~ .surface-composer-card,
+html body[data-agy-theme] [data-testid="agent-input-box"]:has([data-testid="queued-messages-card"]) .surface-composer-card {
   border-top-left-radius: 0 !important;
   border-top-right-radius: 0 !important;
 }
 
-body[data-agy-theme] .surface-composer:has(> .surface-composer-card ~ :has([data-testid="input-box-bottom-toolbar"])) .surface-composer-card {
+html body[data-agy-theme] .surface-composer > .surface-composer-card:has(~ [data-testid="input-box-bottom-toolbar"]),
+html body[data-agy-theme] .surface-composer > .surface-composer-card:has(~ * [data-testid="input-box-bottom-toolbar"]) {
   border-bottom-left-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
 }
