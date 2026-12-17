@@ -381,8 +381,8 @@
         });
       }
       if (kind === 'quota') {
-        if (!state.liveQuota.loading && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
-          void fetchLiveQuota(false);
+        if (typeof syncLiveQuotaFromStore === 'function') {
+          syncLiveQuotaFromStore({ silent: true });
         }
       } else {
         void refreshActiveTelemetry();
@@ -400,8 +400,8 @@
     document.body.append(popEl);
     state.activePopover = { kind, anchorEl, convId, el: popEl };
     if (kind === 'quota') {
-      if (!state.liveQuota.loading && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
-        void fetchLiveQuota(false);
+      if (typeof syncLiveQuotaFromStore === 'function') {
+        syncLiveQuotaFromStore({ silent: true });
       }
     } else {
       void refreshActiveTelemetry();
@@ -411,20 +411,12 @@
   function renderQuotaPopoverContent(popEl) {
     const q = state.liveQuota;
     const now = Date.now();
-    const cooldownLeft = Math.max(0, Math.ceil((15_000 - (now - (q.lastForceAt || 0))) / 1000));
 
     const handleRefreshClick = ev => {
       ev.stopPropagation();
-      if (q.loading) return;
-      const nowClick = Date.now();
-      const left = Math.max(0, Math.ceil((15_000 - (nowClick - (q.lastForceAt || 0))) / 1000));
-      if (left > 0) {
-        q.notice = `冷却中，${left} 秒后可再次强制刷新`;
-        renderQuotaPopoverContent(popEl);
-        return;
+      if (typeof syncLiveQuotaFromStore === 'function') {
+        syncLiveQuotaFromStore({ silent: false, notifyUnchanged: true });
       }
-      q.notice = '';
-      void fetchLiveQuota(true);
     };
 
     popEl.append(
@@ -433,31 +425,28 @@
         el('button', {
           type: 'button',
           className: 'aglg-pop-refresh',
-          disabled: q.loading,
-          title: cooldownLeft > 0 ? `${cooldownLeft} 秒后可再次强制刷新` : '立即拉取最新额度',
-          'aria-label': '刷新用量',
+          title: '从宿主缓存同步额度（零额外请求）',
+          'aria-label': '同步用量',
           onClick: handleRefreshClick
-        }, buildRefreshSvg(q.loading))
+        }, buildRefreshSvg(false))
       )
     );
 
-    if (q.loading && !q.groups.length) {
-      popEl.append(el('div', { className: 'aglg-muted' }, '正在读取实时额度...'));
-      return;
-    }
-
-    if (q.error && !q.groups.length) {
+    if (!q.groups.length) {
       popEl.append(
         el('div', { className: 'aglg-pop-row' },
-          el('span', { style: { color: 'var(--studio-danger-ink)', fontSize: '12px' } }, q.error),
+          el('span', { className: 'aglg-muted', style: { fontSize: '12px' } }, '等待宿主同步官方额度，打开原生设置或用量页后将自动同步'),
           el('button', {
             type: 'button',
             className: 'aglg-btn',
-            style: { minHeight: '26px', padding: '0 10px', fontSize: '12px' },
+            style: { minHeight: '26px', padding: '0 10px', fontSize: '12px', flexShrink: '0' },
             onClick: handleRefreshClick
-          }, '重试')
+          }, '重新检查')
         )
       );
+      if (q.notice) {
+        popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, q.notice));
+      }
       return;
     }
 
@@ -496,7 +485,12 @@
     if (q.notice) {
       popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, q.notice));
     } else if (q.fetchedAt) {
-      popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, `更新于 ${fmtTime(q.fetchedAt)}`));
+      const postSync = typeof getPostSyncLocalUsage === 'function'
+        ? getPostSyncLocalUsage(q.fetchedAt)
+        : { count: 0, usd: 0 };
+      const deltaText = postSync.count > 0 ? ` · 同步后本机 +${postSync.count} 次` : '';
+      const prefix = q.source === 'cache' ? '缓存快照' : '宿主同步于';
+      popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, `${prefix} ${fmtTime(q.fetchedAt)}${deltaText}`));
     }
   }
 
@@ -1472,8 +1466,8 @@
       updateComposerGroup(group, convId);
     }
 
-    if (mountedAny && !state.liveQuota.fetchedAt && !state.liveQuota.loading && typeof fetchLiveQuota === 'function') {
-      void fetchLiveQuota(false);
+    if (mountedAny && state.liveQuota.source !== 'store' && typeof syncLiveQuotaFromStore === 'function') {
+      syncLiveQuotaFromStore({ silent: true });
     }
   }
 

@@ -267,8 +267,8 @@
       state.dashboardSilentRefreshing = true;
       state.lastDashboardFetchMs = Date.now();
       try {
-        if (!state.liveQuota.groups.length && !state.liveQuota.loading) {
-          await fetchLiveQuota(false).catch(() => {});
+        if (state.liveQuota.source !== 'store' && typeof syncLiveQuotaFromStore === 'function') {
+          syncLiveQuotaFromStore({ silent: true });
         }
         const { weeklyStartMs, weeklyPoolStarts } = getLiveWeeklyWindows();
         const nextData = await callHost('telemetry.dashboard', {
@@ -304,8 +304,8 @@
       renderDashboard();
     }
     try {
-      if (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000) {
-        await fetchLiveQuota(false).catch(() => {});
+      if (typeof syncLiveQuotaFromStore === 'function') {
+        syncLiveQuotaFromStore({ silent: true });
       }
       const { weeklyStartMs, weeklyPoolStarts } = getLiveWeeklyWindows();
       state.dashboardData = await callHost('telemetry.dashboard', {
@@ -385,46 +385,172 @@
       .filter(g => g.buckets.length > 0);
   }
 
-  async function fetchLiveQuota(forceRefresh = false) {
-    if (state.disposed) return;
-    const now = Date.now();
-    const isForce = Boolean(forceRefresh && now - state.liveQuota.lastForceAt >= 15_000);
-    if (isForce) state.liveQuota.lastForceAt = now;
+  let hostQuotaStore = null;
+  let unsubscribeHostQuotaStore = null;
+  let lastHostQuotaEntryRef = null;
+  let lastHostQuotaStamp = 0;
+  let hostQuotaSyncScheduled = false;
 
-    state.liveQuota.loading = true;
-    state.liveQuota.error = '';
-    if (state.dashboardOpen && state.activeTab === 'monitor' && !state.liveQuota.groups.length) {
-      renderDashboardViewportOnly();
+  function findHostReduxStore() {
+    const providers = findHostProviders();
+    return providers.map(v => v?.store).find(s => typeof s?.getState === 'function') || null;
+  }
+
+  function extractQuotaSnapshotFromStore(store) {
+    const queries = store?.getState?.()?.modelQuotaApi?.queries;
+    if (!queries || typeof queries !== 'object') return null;
+
+    const pickGroups = entry => {
+      const g = entry?.data?.groups || entry?.data?.response?.groups;
+      return Array.isArray(g) && g.length > 0 ? g : null;
+    };
+
+    const allEntry = queries.all;
+    const allGroups = pickGroups(allEntry);
+    if (allGroups) {
+      return {
+        rawGroups: allGroups,
+        fetchedAt: Number(allEntry?.fulfilledTimeStamp) || 0,
+        entryRef: allEntry
+      };
     }
 
-    try {
-      const providers = findHostProviders();
-      const svc = providers.find(v => typeof v?.forkConversation === 'function') || null;
-      const ccs = providers.find(v => typeof v?.core?.cloudCodeService?.retrieveUserQuotaSummary === 'function')?.core?.cloudCodeService
-        || providers.find(v => typeof v?.cloudCodeService?.retrieveUserQuotaSummary === 'function')?.cloudCodeService
-        || null;
-      const store = providers.map(v => v?.store).find(s => s?.getState && s?.dispatch) || null;
+    let bestEntry = null;
+    let bestGroups = null;
+    let bestTs = -1;
+    for (const entry of Object.values(queries)) {
+      const rawGroups = pickGroups(entry);
+      if (!rawGroups) continue;
+      const ts = Number(entry?.fulfilledTimeStamp) || 0;
+      if (!bestEntry || ts > bestTs) {
+        bestEntry = entry;
+        bestGroups = rawGroups;
+        bestTs = ts;
+      }
+    }
+    if (!bestEntry || !bestGroups) return null;
+    return {
+      rawGroups: bestGroups,
+      fetchedAt: bestTs > 0 ? bestTs : 0,
+      entryRef: bestEntry
+    };
+  }
 
-      let reply = null;
-      if (typeof svc?.retrieveUserQuotaSummary === 'function') {
-        reply = await svc.retrieveUserQuotaSummary(isForce ? { forceRefresh: true } : {});
-      } else if (typeof ccs?.retrieveUserQuotaSummary === 'function') {
-        reply = await ccs.retrieveUserQuotaSummary(isForce);
-      } else {
-        const cached = store?.getState?.()?.modelQuotaApi?.queries?.all;
-        if (Array.isArray(cached?.data?.groups)) {
-          reply = { response: cached.data, fetchedAt: cached.fulfilledTimeStamp };
+  function quotaGroupsSig(groups) {
+    if (!Array.isArray(groups) || !groups.length) return '';
+    return groups.map(g => {
+      const buckets = (Array.isArray(g.buckets) ? g.buckets : [])
+        .map(b => `${b.bucketId || ''}:${b.window || ''}:${b.remainingFraction ?? ''}:${b.resetTimeMs ?? ''}`)
+        .join(',');
+      return `${g.displayName || ''}[${buckets}]`;
+    }).join('|');
+  }
+
+  function disposeHostQuotaSubscription() {
+    const unsub = unsubscribeHostQuotaStore;
+    hostQuotaStore = null;
+    unsubscribeHostQuotaStore = null;
+    lastHostQuotaEntryRef = null;
+    lastHostQuotaStamp = 0;
+    hostQuotaSyncScheduled = false;
+    if (typeof unsub === 'function') {
+      try { unsub(); } catch {}
+    }
+  }
+
+  function ensureHostQuotaSubscription() {
+    if (state.disposed) return null;
+    const store = findHostReduxStore();
+    if (!store) return null;
+    if (store === hostQuotaStore && unsubscribeHostQuotaStore) {
+      return store;
+    }
+    disposeHostQuotaSubscription();
+    hostQuotaStore = store;
+    if (typeof store.subscribe === 'function') {
+      unsubscribeHostQuotaStore = store.subscribe(() => {
+        if (state.disposed) return;
+        const snap = extractQuotaSnapshotFromStore(store);
+        if (!snap) return;
+        if (snap.entryRef === lastHostQuotaEntryRef && snap.fetchedAt === lastHostQuotaStamp) {
+          return;
+        }
+        lastHostQuotaEntryRef = snap.entryRef;
+        lastHostQuotaStamp = snap.fetchedAt;
+        if (!hostQuotaSyncScheduled) {
+          hostQuotaSyncScheduled = true;
+          queueMicrotask(() => {
+            hostQuotaSyncScheduled = false;
+            if (!state.disposed) {
+              syncLiveQuotaFromStore({ silent: true, notifyUnchanged: false });
+            }
+          });
+        }
+      });
+    }
+    return store;
+  }
+
+  function getPostSyncLocalUsage(fetchedAt) {
+    const ts = Number(fetchedAt) || 0;
+    const reqs = state.dashboardData?.requests;
+    if (!(ts > 0) || !Array.isArray(reqs) || !reqs.length) return { count: 0, usd: 0 };
+    let count = 0;
+    let usd = 0;
+    for (const r of reqs) {
+      if ((Number(r?.timestampMs) || 0) > ts) {
+        count++;
+        usd += Number(r?.totalUsd) || 0;
+      }
+    }
+    return { count, usd };
+  }
+
+  function syncLiveQuotaFromStore({ silent = true, notifyUnchanged = false } = {}) {
+    if (state.disposed) return { synced: false, updated: false };
+    const store = ensureHostQuotaSubscription();
+    const snap = extractQuotaSnapshotFromStore(store);
+    const groups = snap ? normalizeQuotaGroups(snap.rawGroups) : [];
+
+    if (groups.length > 0) {
+      lastHostQuotaEntryRef = snap.entryRef;
+      lastHostQuotaStamp = snap.fetchedAt;
+      const prevHadGroups = state.liveQuota.groups.length > 0;
+      const prevSig = quotaGroupsSig(state.liveQuota.groups);
+      const nextSig = quotaGroupsSig(groups);
+      const nextFetchedAt = snap.fetchedAt || state.liveQuota.fetchedAt || Date.now();
+      const changed = prevSig !== nextSig
+        || state.liveQuota.fetchedAt !== nextFetchedAt
+        || state.liveQuota.source !== 'store';
+
+      state.liveQuota.groups = groups;
+      state.liveQuota.fetchedAt = nextFetchedAt;
+      state.liveQuota.source = 'store';
+      state.liveQuota.error = '';
+      state.liveQuota.loading = false;
+      if (notifyUnchanged) {
+        state.liveQuota.notice = changed ? '已同步宿主最新额度' : '当前已是宿主最新缓存';
+      } else if (changed) {
+        state.liveQuota.notice = '';
+      }
+      if (changed) {
+        writeStoredLiveQuotaSnapshot(groups, nextFetchedAt);
+      }
+
+      if (changed || notifyUnchanged) {
+        for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
+          if (typeof updateComposerGroup === 'function') {
+            updateComposerGroup(group, group.dataset.convId || '');
+          }
+        }
+        if (state.activePopover?.kind === 'quota' && state.activePopover.el?.isConnected && typeof renderPopoverContent === 'function') {
+          renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
+        }
+        if (state.dashboardOpen && state.activeTab === 'monitor') {
+          renderDashboardViewportOnly();
         }
       }
 
-      const rawGroups = reply?.response?.groups || reply?.groups || [];
-      const groups = normalizeQuotaGroups(rawGroups);
-      if (!groups.length) throw new Error('暂未获取到实时额度数据');
-
-      const prevHadGroups = state.liveQuota.groups.length > 0;
-      state.liveQuota.groups = groups;
-      state.liveQuota.fetchedAt = Number(reply?.fetchedAt) || Date.now();
-      state.liveQuota.error = '';
       if (
         state.dashboardOpen
         && (!prevHadGroups || state.dashboardData?.rangeWindow?.source === 'rolling-7d')
@@ -437,24 +563,27 @@
           }
         });
       }
-    } catch (err) {
-      if (!state.liveQuota.groups.length) {
-        state.liveQuota.error = err?.message || '读取 Antigravity 额度失败';
+      return { synced: true, updated: changed };
+    }
+
+    state.liveQuota.loading = false;
+    state.liveQuota.error = '';
+    if (notifyUnchanged) {
+      state.liveQuota.notice = state.liveQuota.groups.length
+        ? '宿主尚未刷新额度，当前显示上次缓存快照'
+        : '宿主尚未加载额度，打开原生设置/用量页后将自动同步';
+      if (state.activePopover?.kind === 'quota' && state.activePopover.el?.isConnected && typeof renderPopoverContent === 'function') {
+        renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
       }
-    } finally {
-      state.liveQuota.loading = false;
       if (state.dashboardOpen && state.activeTab === 'monitor') {
         renderDashboardViewportOnly();
       }
-      for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
-        if (typeof updateComposerGroup === 'function') {
-          updateComposerGroup(group, group.dataset.convId || '');
-        }
-      }
-      if (state.activePopover?.kind === 'quota' && typeof renderPopoverContent === 'function') {
-        renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
+    } else if (!silent && !state.liveQuota.groups.length) {
+      if (state.dashboardOpen && state.activeTab === 'monitor') {
+        renderDashboardViewportOnly();
       }
     }
+    return { synced: false, updated: false };
   }
 
   function navigateToConversation(convId) {
@@ -509,8 +638,8 @@
       }
       syncSlidingPill(tabsEl, { animateSwell: changed });
     }
-    if (targetTab === 'monitor' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
-      void fetchLiveQuota(false);
+    if (targetTab === 'monitor') {
+      syncLiveQuotaFromStore({ silent: true });
     }
     renderDashboardViewportOnly({ animateTab: true });
     if (targetTab === 'monitor' && hasRequestFilters) {
@@ -1701,24 +1830,20 @@
     const q = state.liveQuota;
     const now = Date.now();
     const poolUsage = state.dashboardData?.quotaPools || {};
-    const cooldownLeft = Math.max(0, Math.ceil((15_000 - (now - (q.lastForceAt || 0))) / 1000));
 
     const handleRefreshClick = () => {
-      if (q.loading) return;
-      const nowClick = Date.now();
-      const left = Math.max(0, Math.ceil((15_000 - (nowClick - (q.lastForceAt || 0))) / 1000));
-      if (left > 0) {
-        q.notice = `冷却中，${left} 秒后可再次强制刷新`;
-        renderDashboardViewportOnly();
-        return;
-      }
-      q.notice = '';
-      void fetchLiveQuota(true);
+      syncLiveQuotaFromStore({ silent: false, notifyUnchanged: true });
     };
 
+    const postSync = getPostSyncLocalUsage(q.fetchedAt);
+    const deltaNote = postSync.count > 0
+      ? ` · 同步后本机 +${postSync.count} 次 (${fmtMoney(postSync.usd)})`
+      : '';
     const statusMeta = q.notice
       ? `· ${q.notice}`
-      : (q.fetchedAt ? `· 更新于 ${fmtTime(q.fetchedAt)}` : '');
+      : (q.fetchedAt
+        ? `${q.source === 'cache' ? '· 缓存快照 ' : '· 宿主同步于 '}${fmtTime(q.fetchedAt)}${deltaNote}`
+        : '· 等待宿主同步');
 
     const toolbar = el('div', { className: 'aglg-section-bar' },
       el('div', { className: 'aglg-section-bar-left' },
@@ -1733,32 +1858,24 @@
         el('button', {
           type: 'button',
           className: 'aglg-btn aglg-quota-refresh-btn',
-          disabled: q.loading,
-          title: cooldownLeft > 0 ? `${cooldownLeft} 秒后可再次强制刷新` : '立即拉取最新额度',
-          'aria-label': '刷新额度',
+          title: '从宿主缓存同步额度（零额外请求）',
+          'aria-label': '同步额度',
           onClick: handleRefreshClick
-        }, buildRefreshSvg(q.loading), el('span', null, '刷新'))
+        }, buildRefreshSvg(false), el('span', null, '同步'))
       )
     );
 
-    if (q.loading && !q.groups.length) {
-      return el('div', { className: 'aglg-monitor-quota' },
-        toolbar,
-        el('div', { className: 'aglg-card aglg-muted' }, '正在读取实时额度...')
-      );
-    }
-
-    if (q.error && !q.groups.length) {
+    if (!q.groups.length) {
       return el('div', { className: 'aglg-monitor-quota' },
         toolbar,
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
-            el('span', { style: { color: 'var(--studio-danger-ink)', fontSize: '13px' } }, q.error),
+            el('span', { className: 'aglg-muted', style: { fontSize: '13px' } }, '等待宿主同步官方额度（打开 Antigravity 原生设置或用量页后会自动同步）'),
             el('button', {
               type: 'button',
               className: 'aglg-btn',
               onClick: handleRefreshClick
-            }, '重试')
+            }, '重新检查')
           )
         )
       );
@@ -2564,12 +2681,38 @@
       settingRow({
         title: '动画速度',
         desc: '调节流式字符推进倍率（0.5x – 2.0x）',
-        noBorder: true,
         control: el('div', { className: 'aglg-range-wrap' }, streamSpeedInput, streamSpeedValEl)
       })
     );
     controlSyncFns.push(() => {
       streamGroupEl.className = state.settings.smoothStreamingEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled';
+    });
+
+    const sendBubbleStyleOptionMeta = [
+      { id: 'editorial', label: '短距轻浮', desc: '无回弹平滑上浮，稳重耐看（默认）' },
+      { id: 'spring', label: '微弹落定', desc: '物理弹簧轻柔过冲，落点反馈清晰' },
+      { id: 'corner', label: '右下角弹出', desc: '右下角缩放展开，气泡吐出感' },
+      { id: 'glass', label: '柔焦汇聚', desc: '轻量柔焦与高光渐清，适配玻璃' },
+      { id: 'diagonal', label: '斜向弧线', desc: '偏左下轻弧滑入，保留方向引导' },
+      { id: 'off', label: '关闭', desc: '不启用发送气泡入场动画' }
+    ];
+    const sendBubbleStyleButtons = sendBubbleStyleOptionMeta.map(opt => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-stream-option',
+        'aria-pressed': (s.sendBubbleStyle || 'editorial') === opt.id ? 'true' : 'false',
+        onClick: () => void setSendBubbleStyle(opt.id)
+      },
+        el('div', { className: 'aglg-stream-option-head' },
+          el('span', { className: 'aglg-stream-option-title' }, opt.label),
+          el('span', { className: 'aglg-stream-option-dot', 'aria-hidden': 'true' })
+        ),
+        el('div', { className: 'aglg-stream-option-desc' }, opt.desc)
+      );
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', (state.settings.sendBubbleStyle || 'editorial') === opt.id ? 'true' : 'false');
+      });
+      return btn;
     });
 
     const cliSubEl = el('div', { className: 'aglg-cli-desc' });
@@ -2801,7 +2944,14 @@
           desc: '平滑 AI 生成时的逐字抖动与段落跳变',
           control: switchControl(() => state.settings.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
         }),
-        streamGroupEl
+        streamGroupEl,
+        settingRow({
+          title: '发送气泡动效',
+          desc: '选择发送消息时的原生气泡入场手感（无克隆层、零错位）',
+          stacked: true,
+          noBorder: true,
+          control: el('div', { className: 'aglg-stream-grid', role: 'group', 'aria-label': '发送气泡动效' }, ...sendBubbleStyleButtons)
+        })
       ),
       sectionGroup('界面与遥测',
         settingRow({
@@ -2957,8 +3107,8 @@
                 b.setAttribute('aria-selected', b.dataset.tabId === tab.id ? 'true' : 'false');
               }
               syncSlidingPill(tabsEl, { animateSwell: changed });
-              if (tab.id === 'monitor' && (!state.liveQuota.groups.length || Date.now() - state.liveQuota.fetchedAt > 30_000)) {
-                void fetchLiveQuota(false);
+              if (tab.id === 'monitor') {
+                syncLiveQuotaFromStore({ silent: true });
               }
               if (tab.id === 'settings') {
                 if (!state.agyCli.checked) void fetchAgyCliStatus(false);
