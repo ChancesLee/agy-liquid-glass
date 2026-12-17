@@ -1792,6 +1792,32 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-th
   box-shadow: none !important;
 }
 
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-settings-card {
+  padding: 4px 16px !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-theme-swatch, .aglg-stream-option, .aglg-check-chip) {
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-theme-swatch, .aglg-stream-option, .aglg-check-chip):hover {
+  background: var(--secondary) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-theme-swatch, .aglg-stream-option, .aglg-check-chip)[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--studio-token-decision) 12%, var(--muted)) !important;
+  border-color: var(--studio-token-decision) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(.aglg-optics-panel, .aglg-optics-collapsed) {
+  background: var(--muted) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  box-shadow: none !important;
+}
+
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-quota-bucket {
   border-radius: 8px !important;
   background: var(--muted) !important;

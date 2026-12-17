@@ -1949,6 +1949,39 @@
     const s = state.settings;
     const controlSyncFns = [];
 
+    const syncRangeFill = inputEl => {
+      const min = Number(inputEl.min);
+      const max = Number(inputEl.max);
+      const val = Number(inputEl.value);
+      const span = max - min;
+      const rawPct = span > 0 ? ((val - min) / span) * 100 : 0;
+      const pct = Math.max(0, Math.min(100, Number.isFinite(rawPct) ? rawPct : 0));
+      inputEl.style.setProperty('--aglg-range-fill', `${pct.toFixed(1)}%`);
+    };
+
+    const settingHead = (title, desc) => el('div', { className: 'aglg-setting-meta' },
+      el('div', { className: 'aglg-setting-label' }, title),
+      desc ? el('div', { className: 'aglg-setting-desc' }, desc) : null
+    );
+
+    const settingRow = ({ title, desc, headNode, control, stacked = false, noBorder = false, className = '' }) => {
+      const classes = ['aglg-setting-row'];
+      if (stacked) classes.push('aglg-setting-row-stack');
+      if (noBorder) classes.push('aglg-setting-row-noborder');
+      if (className) classes.push(className);
+      return el('div', { className: classes.join(' ') },
+        headNode || settingHead(title, desc),
+        el('div', { className: stacked ? 'aglg-setting-control-full' : 'aglg-setting-control' }, control)
+      );
+    };
+
+    const sectionGroup = (eyebrow, ...cardChildren) => el('div', { className: 'aglg-settings-section' },
+      el('div', { className: 'aglg-settings-section-head' },
+        el('h3', { className: 'aglg-settings-eyebrow' }, eyebrow)
+      ),
+      el('section', { className: 'aglg-card aglg-settings-card' }, ...cardChildren)
+    );
+
     const switchControl = (getChecked, ariaLabel, onToggle) => {
       const btn = el('button', {
         type: 'button',
@@ -1967,6 +2000,22 @@
       return btn;
     };
 
+    const checkChip = (label, getActive, onClick) => {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-check-chip',
+        'aria-pressed': getActive() ? 'true' : 'false',
+        onClick
+      },
+        el('span', { className: 'aglg-check-chip-box', 'aria-hidden': 'true' }, '✓'),
+        el('span', null, label)
+      );
+      controlSyncFns.push(() => {
+        btn.setAttribute('aria-pressed', getActive() ? 'true' : 'false');
+      });
+      return btn;
+    };
+
     const intensityVal = Math.round(Number(s.backdropIntensity) || 100);
     const rangeValEl = el('span', { className: 'aglg-range-val' }, `${intensityVal}%`);
     const rangeInput = el('input', {
@@ -1975,20 +2024,26 @@
       min: '50',
       max: '130',
       value: String(intensityVal),
-      'aria-label': '模糊度',
+      'aria-label': '磨砂模糊度',
       onInput: e => {
         const val = Math.max(50, Math.min(130, Math.round(Number(e.target.value) || 100)));
         rangeValEl.textContent = `${val}%`;
+        syncRangeFill(rangeInput);
         setBackdropIntensity(val, { commit: false });
       },
-      onChange: e => void setBackdropIntensity(e.target.value, { commit: true })
+      onChange: e => {
+        syncRangeFill(rangeInput);
+        void setBackdropIntensity(e.target.value, { commit: true });
+      }
     });
+    syncRangeFill(rangeInput);
     controlSyncFns.push(() => {
       const nextVal = Math.round(Number(state.settings.backdropIntensity) || 100);
       if (document.activeElement !== rangeInput) {
         rangeInput.value = String(nextVal);
       }
       rangeValEl.textContent = `${nextVal}%`;
+      syncRangeFill(rangeInput);
     });
 
     const activePreviewState = s.orbsMode === 'auto' ? state.orbPreviewState : s.orbsMode;
@@ -1999,10 +2054,10 @@
 
     const orbModeSelect = createGlassSelect({
       value: s.orbsMode || 'auto',
-      ariaLabel: '光球形态',
-      minMenuWidth: 150,
+      ariaLabel: '光球形态预览',
+      minMenuWidth: 164,
       options: [
-        { value: 'auto', label: '自动' },
+        { value: 'auto', label: '自动（随对话状态）' },
         ...ORB_STATES_META.map(meta => ({ value: meta.id, label: meta.short }))
       ],
       onPreview: val => {
@@ -2026,32 +2081,35 @@
       previewHandle.setState(target);
     });
 
-    const togglePill = (label, getActive, onClick) => {
-      const btn = el('button', {
-        type: 'button',
-        className: 'aglg-toggle-pill',
-        'aria-pressed': getActive() ? 'true' : 'false',
-        onClick
-      }, label);
-      controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', getActive() ? 'true' : 'false');
-      });
-      return btn;
-    };
+    const themeSwatchMeta = [
+      { id: 'dark', name: '深炭', desc: 'Obsidian 石墨', stage: '#0e1014', card: '#232832', accent: '#34d399', ink: '#f3f5f8' },
+      { id: 'onyx', name: '黑金', desc: 'Warm Onyx 暖金', stage: '#120f0d', card: '#29221c', accent: '#e7b56b', ink: '#f6f1e9' },
+      { id: 'light', name: '暖石', desc: 'Warm Stone 灰陶', stage: '#49453f', card: '#6e6860', accent: '#8dd4b3', ink: '#fcfbf8' },
+      { id: 'glass', name: '玻璃', desc: 'Liquid Glass 折射', stage: 'linear-gradient(135deg, #dbeafe 0%, #e0e7ff 50%, #ccfbf1 100%)', card: 'rgb(255 255 255 / 88%)', accent: '#0d9488', ink: '#0f172a' },
+      { id: 'auto', name: '自动', desc: '随宿主 · 日间晶白', stage: '#eef2f7', card: '#f1f5f9', accent: '#0d9488', ink: '#0f172a' }
+    ];
 
-    const themeButtons = [
-      { id: 'glass', label: '玻璃' },
-      { id: 'light', label: '暖石' },
-      { id: 'dark', label: '深炭' },
-      { id: 'onyx', label: '黑金' },
-      { id: 'auto', label: '自动' }
-    ].map(opt => {
+    const themeSwatchButtons = themeSwatchMeta.map(opt => {
       const btn = el('button', {
         type: 'button',
-        className: 'aglg-theme-seg-btn',
+        className: 'aglg-theme-swatch',
+        'data-theme-id': opt.id,
         'aria-pressed': (s.themeMode || 'auto') === opt.id ? 'true' : 'false',
         onClick: () => void setThemeMode(opt.id)
-      }, opt.label);
+      },
+        el('div', { className: 'aglg-theme-swatch-preview', style: { background: opt.stage } },
+          el('div', { className: 'aglg-theme-swatch-top' },
+            el('span', { className: 'aglg-theme-swatch-dot', style: { background: opt.accent } }),
+            el('span', { className: 'aglg-theme-swatch-check', 'aria-hidden': 'true' }, '✓')
+          ),
+          el('div', { className: 'aglg-theme-swatch-bar', style: { background: opt.card } },
+            el('span', { className: 'aglg-theme-swatch-line-1', style: { background: opt.ink } }),
+            el('span', { className: 'aglg-theme-swatch-line-2', style: { background: opt.accent } })
+          )
+        ),
+        el('div', { className: 'aglg-theme-swatch-name' }, opt.name),
+        el('div', { className: 'aglg-theme-swatch-desc' }, opt.desc)
+      );
       controlSyncFns.push(() => {
         btn.setAttribute('aria-pressed', (state.settings.themeMode || 'auto') === opt.id ? 'true' : 'false');
       });
@@ -2075,8 +2133,8 @@
     });
 
     const uiStyleButtons = [
-      { id: 'default', label: '默认' },
-      { id: 'flat', label: '扁平' }
+      { id: 'default', label: '默认玻璃' },
+      { id: 'flat', label: '扁平实色' }
     ].map(opt => {
       const btn = el('button', {
         type: 'button',
@@ -2091,35 +2149,51 @@
       return btn;
     });
 
-    const themeRowEl = el('div', { className: 'aglg-setting-row' },
-      el('div', { className: 'aglg-setting-label' }, '主题'),
-      el('div', { className: 'aglg-setting-control' },
-        el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '主题' }, ...themeButtons)
-      )
-    );
-
-    const uiStyleRowEl = el('div', { className: s.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row' },
-      el('div', { className: 'aglg-setting-label' }, 'UI 效果'),
-      el('div', { className: 'aglg-setting-control' },
-        el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': 'UI 效果' }, ...uiStyleButtons)
-      )
-    );
-    controlSyncFns.push(() => {
-      uiStyleRowEl.className = state.settings.themeMode === 'glass' ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+    const themeRowEl = settingRow({
+      title: '主题',
+      desc: '实时切换整体色彩氛围，支持随宿主深浅自适应',
+      stacked: true,
+      control: el('div', { className: 'aglg-theme-grid', role: 'group', 'aria-label': '主题' }, ...themeSwatchButtons)
     });
 
-    const blurRowEl = el('div', { className: (s.themeMode === 'glass' || s.uiStyle === 'flat') ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row' },
-      el('div', { className: 'aglg-setting-label' }, '模糊度'),
-      el('div', { className: 'aglg-setting-control' },
-        el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl)
-      )
+    const uiStyleDescEl = el('div', { className: 'aglg-setting-desc' },
+      s.themeMode === 'glass' ? '「玻璃」主题固定使用液态折射材质' : '默认（玻璃磨砂光效）或扁平（零模糊实色）'
     );
+    const uiStyleRowEl = settingRow({
+      headNode: el('div', { className: 'aglg-setting-meta' },
+        el('div', { className: 'aglg-setting-label' }, 'UI 效果'),
+        uiStyleDescEl
+      ),
+      control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': 'UI 效果' }, ...uiStyleButtons),
+      className: s.themeMode === 'glass' ? 'aglg-setting-group-disabled' : ''
+    });
+    controlSyncFns.push(() => {
+      const isGlass = state.settings.themeMode === 'glass';
+      uiStyleDescEl.textContent = isGlass ? '「玻璃」主题固定使用液态折射材质' : '默认（玻璃磨砂光效）或扁平（零模糊实色）';
+      uiStyleRowEl.className = isGlass ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+    });
+
+    const getBlurDescText = st => {
+      if (st.themeMode === 'glass') return '已在下方光学引擎独立控制';
+      if (st.uiStyle === 'flat') return '扁平模式下已禁用背景模糊';
+      return '微调浮层与面板毛玻璃强度（50%–130%）';
+    };
+    const blurDescEl = el('div', { className: 'aglg-setting-desc' }, getBlurDescText(s));
+    const blurRowEl = settingRow({
+      headNode: el('div', { className: 'aglg-setting-meta' },
+        el('div', { className: 'aglg-setting-label' }, '磨砂模糊度'),
+        blurDescEl
+      ),
+      control: el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl),
+      className: (s.themeMode === 'glass' || s.uiStyle === 'flat') ? 'aglg-setting-group-disabled' : ''
+    });
     controlSyncFns.push(() => {
       const isFlatOrGlass = state.settings.themeMode === 'glass' || state.settings.uiStyle === 'flat';
+      blurDescEl.textContent = getBlurDescText(state.settings);
       blurRowEl.className = isFlatOrGlass ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
     });
 
-    const createOpticsSliderRow = ({ key, label, min, max, step, fallback, format }) => {
+    const createOpticsSliderRow = ({ key, label, desc, min, max, step, fallback, format, noBorder = false }) => {
       const currentVal = Number(s[key] ?? fallback);
       const valEl = el('span', { className: 'aglg-range-val' }, format(currentVal));
       const inputEl = el('input', {
@@ -2133,80 +2207,108 @@
         onInput: e => {
           const v = Number(e.target.value);
           valEl.textContent = format(v);
+          syncRangeFill(inputEl);
           setGlassOptics({ [key]: v }, { commit: false });
         },
         onChange: e => {
           const v = Number(e.target.value);
           valEl.textContent = format(v);
+          syncRangeFill(inputEl);
           void setGlassOptics({ [key]: v }, { commit: true });
         }
       });
+      syncRangeFill(inputEl);
       controlSyncFns.push(() => {
         const nextVal = Number(state.settings[key] ?? fallback);
         if (document.activeElement !== inputEl) {
           inputEl.value = String(nextVal);
         }
         valEl.textContent = format(nextVal);
+        syncRangeFill(inputEl);
       });
-      return el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, label),
-        el('div', { className: 'aglg-setting-control' },
-          el('div', { className: 'aglg-range-wrap' }, inputEl, valEl)
-        )
-      );
+      return settingRow({
+        title: label,
+        desc,
+        noBorder,
+        control: el('div', { className: 'aglg-range-wrap' }, inputEl, valEl)
+      });
     };
 
     const isSpecularGlassActive = () => state.settings.uiStyle !== 'flat';
-    const specularRowEl = el('div', { className: isSpecularGlassActive() ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled' },
-      el('div', { className: 'aglg-setting-label' }, '光标镜面高光'),
-      el('div', { className: 'aglg-setting-control' },
-        switchControl(() => state.settings.glassSpecular !== false, '光标镜面高光', v => setGlassOptics({ glassSpecular: v }, { commit: true }))
-      )
-    );
+    const specularRowEl = settingRow({
+      title: '光标镜面高光',
+      desc: '鼠标掠过弹窗与面板边缘时激活微光轮廓',
+      noBorder: true,
+      className: isSpecularGlassActive() ? '' : 'aglg-setting-group-disabled',
+      control: switchControl(() => state.settings.glassSpecular !== false, '光标镜面高光', v => setGlassOptics({ glassSpecular: v }, { commit: true }))
+    });
     controlSyncFns.push(() => {
-      specularRowEl.className = isSpecularGlassActive() ? 'aglg-setting-row' : 'aglg-setting-row aglg-setting-group-disabled';
+      specularRowEl.className = isSpecularGlassActive()
+        ? 'aglg-setting-row aglg-setting-row-noborder'
+        : 'aglg-setting-row aglg-setting-row-noborder aglg-setting-group-disabled';
     });
 
-    const refractGroupEl = el('div', { className: s.themeMode === 'glass' ? '' : 'aglg-setting-group-disabled' },
-      createOpticsSliderRow({ key: 'glassRefraction', label: '折射弯折', min: 0, max: 60, step: 1, fallback: 32, format: v => String(Math.round(v)) }),
-      createOpticsSliderRow({ key: 'glassDispersion', label: 'RGB 色散', min: 0, max: 30, step: 1, fallback: 12, format: v => `${Math.round(v)}%` }),
-      createOpticsSliderRow({ key: 'glassBlur', label: '玻璃雾度', min: 0, max: 10, step: 0.5, fallback: 2.5, format: v => String(Math.round(v * 2) / 2) })
-    );
-    controlSyncFns.push(() => {
-      refractGroupEl.className = state.settings.themeMode === 'glass' ? '' : 'aglg-setting-group-disabled';
-    });
-
-    const orbsGroupEl = el('div', { className: s.orbsEnabled ? '' : 'aglg-setting-group-disabled' },
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, '光球位置'),
-        el('div', { className: 'aglg-setting-control' },
-          el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '光球位置' },
-            togglePill('对话', () => state.settings.orbsChatEnabled, () => void setOrbsSettings({ orbsChatEnabled: !state.settings.orbsChatEnabled })),
-            togglePill('侧栏', () => state.settings.orbsSidebarEnabled, () => void setOrbsSettings({ orbsSidebarEnabled: !state.settings.orbsSidebarEnabled }))
-          )
-        )
+    const opticsExpandedEl = el('div', { className: 'aglg-optics-panel', hidden: s.themeMode !== 'glass' },
+      el('div', { className: 'aglg-optics-head' },
+        el('span', null, '液态玻璃光学引擎'),
+        el('span', { className: 'aglg-optics-badge' }, '已激活')
       ),
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, '光球形态'),
-        el('div', { className: 'aglg-setting-control' }, orbModeSelect)
-      )
+      createOpticsSliderRow({ key: 'glassRefraction', label: '折射弯折', desc: '控制边缘玻璃透镜弯曲强度', min: 0, max: 60, step: 1, fallback: 32, format: v => String(Math.round(v)) }),
+      createOpticsSliderRow({ key: 'glassDispersion', label: 'RGB 色散', desc: '调节高光边缘的微弱棱镜色散', min: 0, max: 30, step: 1, fallback: 12, format: v => `${Math.round(v)}%` }),
+      createOpticsSliderRow({ key: 'glassBlur', label: '玻璃雾度', desc: '控制毛玻璃前景扩散与通透感', min: 0, max: 10, step: 0.5, fallback: 2.5, format: v => String(Math.round(v * 2) / 2), noBorder: true })
+    );
+    const opticsCollapsedEl = el('div', { className: 'aglg-optics-collapsed', hidden: s.themeMode === 'glass' },
+      el('span', { className: 'aglg-optics-collapsed-text' }, '液态玻璃光学引擎（折射弯折 · RGB 色散 · 玻璃雾度）仅在「玻璃」主题下生效'),
+      el('button', {
+        type: 'button',
+        className: 'aglg-btn aglg-optics-switch-btn',
+        onClick: () => void setThemeMode('glass')
+      }, '切至玻璃预览')
     );
     controlSyncFns.push(() => {
-      orbsGroupEl.className = state.settings.orbsEnabled ? '' : 'aglg-setting-group-disabled';
+      const isGlass = state.settings.themeMode === 'glass';
+      opticsExpandedEl.hidden = !isGlass;
+      opticsCollapsedEl.hidden = isGlass;
     });
 
-    const streamStyleButtons = [
-      { id: 'liquid', label: '液态流光' },
-      { id: 'curtain', label: '柔焦笔锋' },
-      { id: 'editorial', label: '段落轻浮' },
-      { id: 'fluid', label: '恒速溪流' }
-    ].map(opt => {
+    const orbsGroupEl = el('div', { className: s.orbsEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled' },
+      settingRow({
+        title: '光球显示位置',
+        desc: '独立控制光球出现在哪些区域（可多选）',
+        control: el('div', { className: 'aglg-chip-group', role: 'group', 'aria-label': '光球显示位置' },
+          checkChip('对话舞台', () => state.settings.orbsChatEnabled, () => void setOrbsSettings({ orbsChatEnabled: !state.settings.orbsChatEnabled })),
+          checkChip('侧栏状态', () => state.settings.orbsSidebarEnabled, () => void setOrbsSettings({ orbsSidebarEnabled: !state.settings.orbsSidebarEnabled }))
+        )
+      }),
+      settingRow({
+        title: '光球形态预览',
+        desc: '固定形态便于调试，推荐保持自动同步',
+        control: orbModeSelect
+      })
+    );
+    controlSyncFns.push(() => {
+      orbsGroupEl.className = state.settings.orbsEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled';
+    });
+
+    const streamStyleOptionMeta = [
+      { id: 'liquid', label: '液态流光', desc: '渐变柔亮推流，过渡感最强' },
+      { id: 'curtain', label: '柔焦笔锋', desc: '轻量渐显跟随光标落笔' },
+      { id: 'editorial', label: '段落轻浮', desc: '整段上浮呼吸感，推荐默认' },
+      { id: 'fluid', label: '恒速溪流', desc: '匀速平滑输出，适合长文本' }
+    ];
+    const streamStyleButtons = streamStyleOptionMeta.map(opt => {
       const btn = el('button', {
         type: 'button',
-        className: 'aglg-theme-seg-btn',
+        className: 'aglg-stream-option',
         'aria-pressed': (s.smoothStreamingStyle || 'editorial') === opt.id ? 'true' : 'false',
         onClick: () => void setSmoothStreamingConfig({ smoothStreamingStyle: opt.id }, { commit: true })
-      }, opt.label);
+      },
+        el('div', { className: 'aglg-stream-option-head' },
+          el('span', { className: 'aglg-stream-option-title' }, opt.label),
+          el('span', { className: 'aglg-stream-option-dot', 'aria-hidden': 'true' })
+        ),
+        el('div', { className: 'aglg-stream-option-desc' }, opt.desc)
+      );
       controlSyncFns.push(() => {
         btn.setAttribute('aria-pressed', (state.settings.smoothStreamingStyle || 'editorial') === opt.id ? 'true' : 'false');
       });
@@ -2222,42 +2324,46 @@
       max: '2',
       step: '0.1',
       value: String(streamSpeedInit),
-      'aria-label': '流式动画速度',
+      'aria-label': '动画速度',
       onInput: e => {
         const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 0.8)) * 10) / 10;
         streamSpeedValEl.textContent = `${val.toFixed(1)}x`;
+        syncRangeFill(streamSpeedInput);
         setSmoothStreamingConfig({ smoothStreamingSpeed: val }, { commit: false });
       },
       onChange: e => {
         const val = Math.round(Math.min(2, Math.max(0.5, Number(e.target.value) || 0.8)) * 10) / 10;
         streamSpeedValEl.textContent = `${val.toFixed(1)}x`;
+        syncRangeFill(streamSpeedInput);
         void setSmoothStreamingConfig({ smoothStreamingSpeed: val }, { commit: true });
       }
     });
+    syncRangeFill(streamSpeedInput);
     controlSyncFns.push(() => {
       const nextVal = Math.round(Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8)) * 10) / 10;
       if (document.activeElement !== streamSpeedInput) {
         streamSpeedInput.value = String(nextVal);
       }
       streamSpeedValEl.textContent = `${nextVal.toFixed(1)}x`;
+      syncRangeFill(streamSpeedInput);
     });
 
-    const streamGroupEl = el('div', { className: s.smoothStreamingEnabled ? '' : 'aglg-setting-group-disabled' },
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, '流式风格'),
-        el('div', { className: 'aglg-setting-control' },
-          el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '流式风格' }, ...streamStyleButtons)
-        )
-      ),
-      el('div', { className: 'aglg-setting-row' },
-        el('div', { className: 'aglg-setting-label' }, '动画速度'),
-        el('div', { className: 'aglg-setting-control' },
-          el('div', { className: 'aglg-range-wrap' }, streamSpeedInput, streamSpeedValEl)
-        )
-      )
+    const streamGroupEl = el('div', { className: s.smoothStreamingEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled' },
+      settingRow({
+        title: '流式风格',
+        desc: '选择文本落笔视觉质感',
+        stacked: true,
+        control: el('div', { className: 'aglg-stream-grid', role: 'group', 'aria-label': '流式风格' }, ...streamStyleButtons)
+      }),
+      settingRow({
+        title: '动画速度',
+        desc: '调节流式字符推进倍率（0.5x – 2.0x）',
+        noBorder: true,
+        control: el('div', { className: 'aglg-range-wrap' }, streamSpeedInput, streamSpeedValEl)
+      })
     );
     controlSyncFns.push(() => {
-      streamGroupEl.className = state.settings.smoothStreamingEnabled ? '' : 'aglg-setting-group-disabled';
+      streamGroupEl.className = state.settings.smoothStreamingEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled';
     });
 
     const cliSubEl = el('div', { className: 'aglg-cli-desc' });
@@ -2467,104 +2573,84 @@
     });
 
     const root = el('div', { className: 'aglg-settings-stack' },
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '外观')
-        ),
+      sectionGroup('外观与材质',
         themeRowEl,
         uiStyleRowEl,
         blurRowEl,
         specularRowEl,
-        refractGroupEl,
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '布局重构优化'),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(() => state.settings.layoutRefinementEnabled, '布局重构优化', v => setLayoutRefinement(v))
-          )
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '界面中文汉化'),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(() => state.settings.localizeHostUi, '界面中文汉化', v => setLocalizeHostUi(v))
-          )
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '冷启动自动重启注入 (macOS)'),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(() => state.settings.macAutoRelaunch !== false, '冷启动自动重启注入 (macOS)', v => setMacAutoRelaunch(v))
-          )
-        )
+        opticsExpandedEl,
+        opticsCollapsedEl
       ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, 'Thinking Orbs')
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label', style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
+      sectionGroup('动效与流式',
+        settingRow({
+          headNode: el('div', { className: 'aglg-setting-orb-head' },
             orbMiniStage,
-            el('span', null, '启用动态光球')
+            settingHead('Thinking Orbs 动态光球', '用实时粒子光球体现等待、思考与工具调用状态')
           ),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(() => state.settings.orbsEnabled, 'Thinking Orbs', v => setOrbsSettings({ orbsEnabled: v }))
-          )
-        ),
-        orbsGroupEl
+          control: switchControl(() => state.settings.orbsEnabled, 'Thinking Orbs', v => setOrbsSettings({ orbsEnabled: v }))
+        }),
+        orbsGroupEl,
+        settingRow({
+          title: '流式输出顺滑防抖',
+          desc: '平滑 AI 生成时的逐字抖动与段落跳变',
+          control: switchControl(() => state.settings.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
+        }),
+        streamGroupEl
       ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '交互与遥测')
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '流式输出顺滑防抖'),
-          el('div', { className: 'aglg-setting-control' },
-            switchControl(() => state.settings.smoothStreamingEnabled, '流式输出顺滑防抖', v => setSmoothStreaming(v))
+      sectionGroup('界面与遥测',
+        settingRow({
+          title: '布局重构优化',
+          desc: '重整输入栏、原生设置弹窗与分支条的边距及层级',
+          control: switchControl(() => state.settings.layoutRefinementEnabled, '布局重构优化', v => setLayoutRefinement(v))
+        }),
+        settingRow({
+          title: '界面中文汉化',
+          desc: '将宿主菜单、设置项与欢迎语实时翻译为简体中文',
+          control: switchControl(() => state.settings.localizeHostUi, '界面中文汉化', v => setLocalizeHostUi(v))
+        }),
+        settingRow({
+          title: '冷启动自动重启注入 (macOS)',
+          desc: '检测到 Antigravity 冷启动更新后自动补齐样式注入',
+          control: switchControl(() => state.settings.macAutoRelaunch !== false, '冷启动自动重启注入 (macOS)', v => setMacAutoRelaunch(v))
+        }),
+        settingRow({
+          title: '输入框遥测胶囊',
+          desc: '勾选底部工具栏展示的实时指标（可多选）',
+          control: el('div', { className: 'aglg-chip-group', role: 'group', 'aria-label': '输入框遥测胶囊' },
+            checkChip('上下文', () => state.settings.showContextRing, () => void setComposerTelemetrySettings({ showContextRing: !state.settings.showContextRing })),
+            checkChip('速率', () => state.settings.showSpeedStats, () => void setComposerTelemetrySettings({ showSpeedStats: !state.settings.showSpeedStats })),
+            checkChip('用量', () => state.settings.showQuotaPill !== false, () => void setComposerTelemetrySettings({ showQuotaPill: state.settings.showQuotaPill === false }))
           )
-        ),
-        streamGroupEl,
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '输入框胶囊'),
-          el('div', { className: 'aglg-setting-control' },
-            el('div', { className: 'aglg-toggle-group', role: 'group', 'aria-label': '输入框胶囊' },
-              togglePill('上下文', () => state.settings.showContextRing, () => void setComposerTelemetrySettings({ showContextRing: !state.settings.showContextRing })),
-              togglePill('速率', () => state.settings.showSpeedStats, () => void setComposerTelemetrySettings({ showSpeedStats: !state.settings.showSpeedStats })),
-              togglePill('用量', () => state.settings.showQuotaPill !== false, () => void setComposerTelemetrySettings({ showQuotaPill: state.settings.showQuotaPill === false }))
-            )
-          )
-        ),
-        el('div', { className: 'aglg-setting-row' },
-          el('div', { className: 'aglg-setting-label' }, '币种'),
-          el('div', { className: 'aglg-setting-control' },
-            el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '币种' }, ...currencyButtons)
-          )
-        )
+        }),
+        settingRow({
+          title: '费用显示币种',
+          desc: '用于概览估算、节省金额与价格表换算',
+          noBorder: true,
+          control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '费用显示币种' }, ...currencyButtons)
+        })
       ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, 'Git 智能提交')
-        ),
-        el('div', { className: 'aglg-setting-row aglg-cli-row' },
-          el('div', { className: 'aglg-cli-meta' },
+      sectionGroup('工具与更新',
+        settingRow({
+          className: 'aglg-cli-row',
+          headNode: el('div', { className: 'aglg-cli-meta' },
             el('div', { className: 'aglg-setting-label' }, 'Antigravity CLI (agy)'),
             cliSubEl
           ),
-          el('div', { className: 'aglg-setting-control' }, cliActionsEl)
-        ),
-        cliErrEl
-      ),
-      el('section', { className: 'aglg-card' },
-        el('div', { className: 'aglg-card-head' },
-          el('h3', { className: 'aglg-card-title' }, '版本与更新')
-        ),
-        el('div', { className: 'aglg-setting-row aglg-cli-row' },
-          el('div', { className: 'aglg-cli-meta' },
+          control: cliActionsEl
+        }),
+        cliErrEl,
+        settingRow({
+          className: 'aglg-cli-row',
+          noBorder: true,
+          headNode: el('div', { className: 'aglg-cli-meta' },
             el('div', { className: 'aglg-update-title-row' },
-              el('span', { className: 'aglg-setting-label' }, 'Vantage'),
+              el('span', { className: 'aglg-setting-label' }, 'Vantage 插件版本'),
               updateVerEl
             ),
             updateSubEl
           ),
-          el('div', { className: 'aglg-setting-control' }, updateActionsEl)
-        ),
+          control: updateActionsEl
+        }),
         updateNotesEl,
         updateErrEl
       )
@@ -2625,7 +2711,7 @@
     else if (state.activeTab === 'settings') viewport.append(renderSettingsTab());
 
     if (animateTab && !isReducedMotion()) {
-      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
+      const cards = viewport.querySelectorAll('.aglg-metric-grid > .aglg-card, .aglg-grid-2 > .aglg-card, .aglg-settings-stack > .aglg-settings-section, .aglg-settings-stack > .aglg-card, .aglg-viewport > div > .aglg-card, .aglg-viewport > .aglg-card');
       cards.forEach((card, i) => {
         card.dataset.aglgStagger = '1';
         card.style.setProperty('--aglg-stagger-i', String(Math.min(i, 8)));
