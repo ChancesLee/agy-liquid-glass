@@ -507,7 +507,7 @@
   let hadFlyingState = false;
   let orbsSyncRaf = 0;
   let branchSwitchRaf = 0;
-  const ORB_WATCH_SELECTOR = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], .animate-shimmer-text';
+  const ORB_WATCH_SELECTOR = '[data-testid="step-plan"], [data-testid="step-plan-item"], [data-testid="idle-status-text"], [data-testid="idle-status-browser-globe"], [data-testid="idle-status-browser-favicon"], [data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="computer-subagent-step"], [data-testid="status-loading-spinner"], [data-testid="tool-group-elapsed"], .animate-shimmer-text';
 
   function scheduleThinkingOrbs() {
     if (orbsSyncRaf || state.disposed) return;
@@ -572,6 +572,10 @@
         if (rec.attributeName === 'class' && (isInsideResponseMarkdown(rec.target) || isInsideSidePanelBody(rec.target))) continue;
         if (rec.attributeName === 'data-status') {
           needOrbsSync = true;
+        } else if (rec.attributeName === 'aria-expanded') {
+          if (rec.target?.nodeType === 1 && (rec.target.dataset?.aglgTimelineRow || rec.target.closest?.('[data-aglg-timeline-row]'))) {
+            needOrbsSync = true;
+          }
         } else if (rec.attributeName === 'class') {
           const target = rec.target;
           if (target?.nodeType === 1
@@ -774,7 +778,10 @@
       }
     }
     if (responseMarkdownRecords.length > 0) handleResponseMarkdownMutations(responseMarkdownRecords);
-    if (agentResponseRecords.length > 0) handleAgentResponseMutations(agentResponseRecords);
+    if (agentResponseRecords.length > 0) {
+      handleAgentResponseMutations(agentResponseRecords);
+      needOrbsSync = true;
+    }
     if (needDialogSync) {
       if (typeof scheduleSettingsEnhancements === 'function') scheduleSettingsEnhancements();
       else mountSettingsEnhancements();
@@ -794,7 +801,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-status', 'class']
+      attributeFilter: ['data-status', 'class', 'aria-expanded']
     });
     classObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   };

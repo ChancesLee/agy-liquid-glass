@@ -278,6 +278,16 @@
     for (const host of document.querySelectorAll('[data-aglg-step-orb]')) delete host.dataset.aglgStepOrb;
     for (const host of document.querySelectorAll('[data-aglg-project-running]')) delete host.dataset.aglgProjectRunning;
     for (const host of document.querySelectorAll('[data-aglg-project-unread]')) delete host.dataset.aglgProjectUnread;
+    if (typeof clearProcessTimelineAttrs === 'function') {
+      clearProcessTimelineAttrs();
+    } else {
+      for (const node of document.querySelectorAll('[data-aglg-timeline-row]')) delete node.dataset.aglgTimelineRow;
+      for (const node of document.querySelectorAll('[data-aglg-timeline-link]')) {
+        delete node.dataset.aglgTimelineLink;
+        node.style.removeProperty('--aglg-timeline-gap');
+      }
+      for (const node of document.querySelectorAll('[data-aglg-timeline-joined]')) delete node.dataset.aglgTimelineJoined;
+    }
 
     if (typeof disposeSmoothStreaming === 'function') disposeSmoothStreaming();
 

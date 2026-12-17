@@ -1684,6 +1684,203 @@
     }
 
     updateOrbScheduler();
+    syncProcessTimelineRows();
+  }
+
+  const TIMELINE_SKIP_ANCESTOR_SELECTOR = [
+    '.aglg-shell',
+    '.surface-composer',
+    '[data-testid="planner-response-text"]',
+    '[data-testid="progress-update-response-text"]',
+    '[data-markdown-root]',
+    '[data-testid="step-plan"]',
+    '[data-testid="idle-status-text"]',
+    '[data-testid="browser-subagent-step"]',
+    '[data-testid="browser-subagent-thinking"]',
+    '[data-testid="computer-subagent-step"]',
+    '[data-testid="aux-pane-floating-composer-status"]',
+    '.agy-floating-composer-status',
+    'pre',
+    '.md-code-surface',
+    '[data-aglg-root]'
+  ].join(', ');
+  const TIMELINE_DONE_TEXT_RE = /^(?:用时\s|思考了\s|Worked\s+for\s|Thought\s+for\s)/i;
+  const TIMELINE_MD_SELECTOR = '[data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]';
+
+  function clearProcessTimelineAttrs() {
+    for (const node of document.querySelectorAll('[data-aglg-timeline-row]')) {
+      delete node.dataset.aglgTimelineRow;
+    }
+    for (const node of document.querySelectorAll('[data-aglg-timeline-link]')) {
+      delete node.dataset.aglgTimelineLink;
+      node.style.removeProperty('--aglg-timeline-gap');
+    }
+    for (const node of document.querySelectorAll('[data-aglg-timeline-joined]')) {
+      delete node.dataset.aglgTimelineJoined;
+    }
+  }
+
+  function hasLeadingNativeSvgIcon(btn) {
+    if (!btn) return false;
+    const walker = document.createTreeWalker(btn, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let cur;
+    while ((cur = walker.nextNode())) {
+      if (cur.nodeType === 3) {
+        if ((cur.nodeValue || '').trim()) return false;
+        continue;
+      }
+      if (cur.closest?.('[data-aglg-root]')) continue;
+      if (cur.tagName === 'SVG' || cur.tagName === 'svg') return true;
+    }
+    return false;
+  }
+
+  function hasVisibleBlockBetween(prevRect, currRect, mdRects) {
+    if (!mdRects.length) return false;
+    for (const mr of mdRects) {
+      if (mr.bottom > prevRect.bottom - 2 && mr.top < currRect.top + 2) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function syncProcessTimelineRows() {
+    if (!isPluginUiActive()) {
+      clearProcessTimelineAttrs();
+      return;
+    }
+
+    const activeRows = new Set();
+    const doneRows = new Set();
+    const linkedDownSpans = new Map();
+    const joinedRows = new Set();
+
+    const responses = document.querySelectorAll('[data-main-content-body="true"] [data-testid="agent-response"]');
+    for (const resp of responses) {
+      if (resp.closest?.('.aglg-shell')) continue;
+      const respRows = [];
+      const rowSet = new Set();
+
+      for (const shimmerEl of resp.querySelectorAll('.animate-shimmer-text')) {
+        if (shimmerEl.closest(TIMELINE_SKIP_ANCESTOR_SELECTOR)) continue;
+        const btn = shimmerEl.closest('button, [role="button"]');
+        const candidate = (btn && !btn.querySelector(TIMELINE_MD_SELECTOR))
+          ? btn
+          : shimmerEl.parentElement;
+        if (!candidate || candidate === resp || candidate.closest(TIMELINE_SKIP_ANCESTOR_SELECTOR)) continue;
+        if (candidate.querySelector(TIMELINE_MD_SELECTOR)) continue;
+        if (!rowSet.has(candidate)) {
+          rowSet.add(candidate);
+          activeRows.add(candidate);
+          respRows.push(candidate);
+        }
+      }
+
+      for (const orbEl of resp.querySelectorAll('[data-aglg-root="orb-chat"]')) {
+        const parent = orbEl.parentElement;
+        if (!parent || parent.closest(TIMELINE_SKIP_ANCESTOR_SELECTOR)) continue;
+        const btn = orbEl.closest('button, [role="button"]');
+        const candidate = (btn && !btn.querySelector(TIMELINE_MD_SELECTOR)) ? btn : parent;
+        if (!candidate || candidate === resp || candidate.closest(TIMELINE_SKIP_ANCESTOR_SELECTOR)) continue;
+        if (candidate.querySelector(TIMELINE_MD_SELECTOR)) continue;
+        if (!rowSet.has(candidate)) {
+          rowSet.add(candidate);
+          activeRows.add(candidate);
+          respRows.push(candidate);
+        }
+      }
+
+      for (const btn of resp.querySelectorAll('button, [role="button"]')) {
+        if (rowSet.has(btn)) continue;
+        if (btn.closest(TIMELINE_SKIP_ANCESTOR_SELECTOR)) continue;
+        if (btn.querySelector(TIMELINE_MD_SELECTOR)) continue;
+        if (btn.querySelector('.animate-shimmer-text, [data-aglg-root="orb-chat"]')) continue;
+        const hasElapsed = Boolean(btn.querySelector('[data-testid="tool-group-elapsed"]'));
+        let matched = hasElapsed;
+        if (!matched) {
+          const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+          const orig = (typeof getI18nOriginalText === 'function' ? getI18nOriginalText(btn) : '').replace(/\s+/g, ' ').trim();
+          if (text.length > 0 && text.length <= 80 && (TIMELINE_DONE_TEXT_RE.test(text) || (orig && orig.length <= 80 && TIMELINE_DONE_TEXT_RE.test(orig)))) {
+            matched = true;
+          }
+        }
+        if (!matched || hasLeadingNativeSvgIcon(btn)) continue;
+        rowSet.add(btn);
+        doneRows.add(btn);
+        respRows.push(btn);
+      }
+
+      if (respRows.length < 2) continue;
+
+      respRows.sort((a, b) => {
+        if (a === b) return 0;
+        const pos = a.compareDocumentPosition(b);
+        return (pos & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+      });
+
+      const mdRects = [];
+      for (const md of resp.querySelectorAll(TIMELINE_MD_SELECTOR)) {
+        const mr = md.getBoundingClientRect();
+        if (mr.height > 2 && mr.width > 2) mdRects.push(mr);
+      }
+
+      for (let i = 1; i < respRows.length; i++) {
+        const prev = respRows[i - 1];
+        const curr = respRows[i];
+        if (!prev.isConnected || !curr.isConnected || prev.contains(curr) || curr.contains(prev)) continue;
+        if (
+          prev.getAttribute('aria-expanded') === 'true'
+          || prev.dataset?.state === 'open'
+          || prev.closest?.('[aria-expanded="true"], [data-state="open"]')
+        ) {
+          continue;
+        }
+        const prevRect = prev.getBoundingClientRect();
+        const currRect = curr.getBoundingClientRect();
+        if (prevRect.height <= 0 || currRect.height <= 0) continue;
+        if (Math.abs(currRect.left - prevRect.left) > 10) continue;
+        const gap = currRect.top - prevRect.bottom;
+        if (gap < -4 || gap > 32) continue;
+        if (hasVisibleBlockBetween(prevRect, currRect, mdRects)) continue;
+        const span = Math.max(6, Math.round((currRect.top + currRect.height / 2) - (prevRect.top + prevRect.height / 2) - 18));
+        linkedDownSpans.set(prev, span);
+        joinedRows.add(curr);
+      }
+    }
+
+    for (const node of document.querySelectorAll('[data-aglg-timeline-row]')) {
+      if (!activeRows.has(node) && !doneRows.has(node)) {
+        delete node.dataset.aglgTimelineRow;
+      }
+    }
+    for (const node of activeRows) {
+      if (node.dataset.aglgTimelineRow !== 'active') node.dataset.aglgTimelineRow = 'active';
+    }
+    for (const node of doneRows) {
+      if (node.dataset.aglgTimelineRow !== 'done') node.dataset.aglgTimelineRow = 'done';
+    }
+
+    for (const node of document.querySelectorAll('[data-aglg-timeline-link]')) {
+      if (!linkedDownSpans.has(node)) {
+        delete node.dataset.aglgTimelineLink;
+        node.style.removeProperty('--aglg-timeline-gap');
+      }
+    }
+    for (const [node, span] of linkedDownSpans.entries()) {
+      if (node.dataset.aglgTimelineLink !== 'down') node.dataset.aglgTimelineLink = 'down';
+      const val = `${span}px`;
+      if (node.style.getPropertyValue('--aglg-timeline-gap') !== val) {
+        node.style.setProperty('--aglg-timeline-gap', val);
+      }
+    }
+
+    for (const node of document.querySelectorAll('[data-aglg-timeline-joined]')) {
+      if (!joinedRows.has(node)) delete node.dataset.aglgTimelineJoined;
+    }
+    for (const node of joinedRows) {
+      if (node.dataset.aglgTimelineJoined !== '1') node.dataset.aglgTimelineJoined = '1';
+    }
   }
 
   function scheduleTelemetryRefresh(delayMs = 1100) {

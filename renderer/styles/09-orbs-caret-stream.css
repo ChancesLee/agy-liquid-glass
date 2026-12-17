@@ -545,7 +545,7 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 @keyframes aglg-stream-editorial {
   0% {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 4px, 0);
   }
   42% {
     opacity: 1;
@@ -768,17 +768,15 @@ html[data-aglg-smooth-stream="on"] .aglg-stream-block-in {
 @keyframes aglg-stream-step-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-step-in {
-  animation: aglg-stream-step-in 260ms cubic-bezier(0.22, 1, 0.36, 1) var(--aglg-stream-delay, 0ms) both;
-  will-change: opacity, transform;
+  animation: aglg-stream-step-in 200ms cubic-bezier(0.25, 0.1, 0.25, 1) var(--aglg-stream-delay, 0ms) both;
+  will-change: opacity;
 }
 
 @keyframes aglg-stream-fade-out {
@@ -857,5 +855,83 @@ html[data-aglg-smooth-stream="on"] [data-testid="step-plan-item"] > span {
   outline: none !important;
   --tw-ring-shadow: 0 0 #0000 !important;
   --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+
+/* Unified Process Timeline (Worked-for / Thought-for / Thinking rows aligned on 20px axis) */
+@keyframes aglg-timeline-dot-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.08);
+  }
+}
+
+[data-aglg-timeline-row] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-aglg-timeline-row="active"] > [data-aglg-root="orb-chat"] {
+  margin-right: 0 !important;
+}
+
+[data-aglg-timeline-row="active"]:not(:has(> [data-aglg-root="orb-chat"]))::before {
+  content: '';
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  background: radial-gradient(circle, currentColor 0 2.8px, transparent 3.2px);
+  animation: aglg-timeline-dot-pulse 1.8s ease-in-out infinite;
+}
+
+[data-aglg-timeline-row="done"] {
+  opacity: 0.78;
+  transition: opacity 160ms var(--motion-ease, ease);
+}
+
+[data-aglg-timeline-row="done"]:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]) {
+  opacity: 1;
+}
+
+[data-aglg-timeline-row="done"]::before {
+  content: '';
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  opacity: 0.58;
+  background: radial-gradient(circle, currentColor 0 2.5px, transparent 3px);
+}
+
+[data-aglg-timeline-link="down"]::after {
+  content: '';
+  position: absolute;
+  left: 9.5px;
+  top: calc(50% + 9px);
+  width: 1px;
+  height: var(--aglg-timeline-gap, 12px);
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--studio-line, rgb(255 255 255 / 20%)), var(--studio-line-faint, rgb(255 255 255 / 10%)));
+}
+
+html[data-aglg-color-mode="white"] [data-aglg-timeline-link="down"]::after {
+  background: linear-gradient(180deg, rgb(15 23 42 / 18%), rgb(15 23 42 / 8%));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-aglg-timeline-row="active"]:not(:has(> [data-aglg-root="orb-chat"]))::before {
+    animation: none;
+    opacity: 0.78;
+  }
 }
 
