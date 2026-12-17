@@ -2340,7 +2340,7 @@
       return btn;
     };
 
-    const intensityVal = Math.round(Number(s.backdropIntensity) || 100);
+    const intensityVal = Math.round(Number(s.backdropIntensity) || 130);
     const rangeValEl = el('span', { className: 'aglg-range-val' }, `${intensityVal}%`);
     const rangeInput = el('input', {
       type: 'range',
@@ -2350,7 +2350,7 @@
       value: String(intensityVal),
       'aria-label': '磨砂模糊度',
       onInput: e => {
-        const val = Math.max(50, Math.min(130, Math.round(Number(e.target.value) || 100)));
+        const val = Math.max(50, Math.min(130, Math.round(Number(e.target.value) || 130)));
         rangeValEl.textContent = `${val}%`;
         syncRangeFill(rangeInput);
         setBackdropIntensity(val, { commit: false });
@@ -2362,7 +2362,7 @@
     });
     syncRangeFill(rangeInput);
     controlSyncFns.push(() => {
-      const nextVal = Math.round(Number(state.settings.backdropIntensity) || 100);
+      const nextVal = Math.round(Number(state.settings.backdropIntensity) || 130);
       if (document.activeElement !== rangeInput) {
         rangeInput.value = String(nextVal);
       }
@@ -2418,7 +2418,7 @@
         type: 'button',
         className: 'aglg-theme-swatch',
         'data-theme-id': opt.id,
-        'aria-pressed': (s.themeMode || 'auto') === opt.id ? 'true' : 'false',
+        'aria-pressed': (s.themeMode || 'onyx') === opt.id ? 'true' : 'false',
         onClick: () => void setThemeMode(opt.id)
       },
         el('div', { className: 'aglg-theme-swatch-preview', style: { background: opt.stage } },
@@ -2434,7 +2434,7 @@
         el('div', { className: 'aglg-theme-swatch-name' }, opt.name)
       );
       controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', (state.settings.themeMode || 'auto') === opt.id ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', (state.settings.themeMode || 'onyx') === opt.id ? 'true' : 'false');
       });
       return btn;
     });
@@ -2576,8 +2576,8 @@
         el('span', null, '液态玻璃光学引擎'),
         el('span', { className: 'aglg-optics-badge' }, '已激活')
       ),
-      createOpticsSliderRow({ key: 'glassRefraction', label: '折射弯折', desc: '控制边缘玻璃透镜弯曲强度', min: 0, max: 60, step: 1, fallback: 32, format: v => String(Math.round(v)) }),
-      createOpticsSliderRow({ key: 'glassDispersion', label: 'RGB 色散', desc: '调节高光边缘的微弱棱镜色散', min: 0, max: 30, step: 1, fallback: 12, format: v => `${Math.round(v)}%` }),
+      createOpticsSliderRow({ key: 'glassRefraction', label: '折射弯折', desc: '控制边缘玻璃透镜弯曲强度', min: 0, max: 60, step: 1, fallback: 33, format: v => String(Math.round(v)) }),
+      createOpticsSliderRow({ key: 'glassDispersion', label: 'RGB 色散', desc: '调节高光边缘的微弱棱镜色散', min: 0, max: 30, step: 1, fallback: 22, format: v => `${Math.round(v)}%` }),
       createOpticsSliderRow({ key: 'glassBlur', label: '玻璃雾度', desc: '控制毛玻璃前景扩散与通透感', min: 0, max: 10, step: 0.5, fallback: 2.5, format: v => String(Math.round(v * 2) / 2), noBorder: true })
     );
     const opticsCollapsedEl = el('div', { className: 'aglg-optics-collapsed', hidden: s.themeMode === 'glass' },
@@ -2614,16 +2614,16 @@
     });
 
     const streamStyleOptionMeta = [
-      { id: 'liquid', label: '液态流光', desc: '渐变柔亮推流，过渡感最强' },
+      { id: 'liquid', label: '液态流光', desc: '渐变柔亮推流，过渡感最强（默认）' },
       { id: 'curtain', label: '柔焦笔锋', desc: '轻量渐显跟随光标落笔' },
-      { id: 'editorial', label: '段落轻浮', desc: '整段上浮呼吸感，推荐默认' },
+      { id: 'editorial', label: '段落轻浮', desc: '整段上浮呼吸感，清爽耐看' },
       { id: 'fluid', label: '恒速溪流', desc: '匀速平滑输出，适合长文本' }
     ];
     const streamStyleButtons = streamStyleOptionMeta.map(opt => {
       const btn = el('button', {
         type: 'button',
         className: 'aglg-stream-option',
-        'aria-pressed': (s.smoothStreamingStyle || 'editorial') === opt.id ? 'true' : 'false',
+        'aria-pressed': (s.smoothStreamingStyle || 'liquid') === opt.id ? 'true' : 'false',
         onClick: () => void setSmoothStreamingConfig({ smoothStreamingStyle: opt.id }, { commit: true })
       },
         el('div', { className: 'aglg-stream-option-head' },
@@ -2633,7 +2633,7 @@
         el('div', { className: 'aglg-stream-option-desc' }, opt.desc)
       );
       controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingStyle || 'editorial') === opt.id ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingStyle || 'liquid') === opt.id ? 'true' : 'false');
       });
       return btn;
     });
@@ -2680,11 +2680,11 @@
       const btn = el('button', {
         type: 'button',
         className: 'aglg-theme-seg-btn',
-        'aria-pressed': (s.smoothStreamingScrollMode || 'silk') === opt.id ? 'true' : 'false',
+        'aria-pressed': (s.smoothStreamingScrollMode || 'off') === opt.id ? 'true' : 'false',
         onClick: () => void setSmoothStreamingConfig({ smoothStreamingScrollMode: opt.id }, { commit: true })
       }, opt.label);
       controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingScrollMode || 'silk') === opt.id ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingScrollMode || 'off') === opt.id ? 'true' : 'false');
       });
       return btn;
     });
@@ -2735,10 +2735,10 @@
     });
 
     const sendBubbleStyleOptionMeta = [
-      { id: 'editorial', label: '短距轻浮', desc: '无回弹平滑上浮，稳重耐看（默认）' },
+      { id: 'editorial', label: '短距轻浮', desc: '无回弹平滑上浮，稳重耐看' },
       { id: 'spring', label: '微弹落定', desc: '物理弹簧轻柔过冲，落点反馈清晰' },
       { id: 'corner', label: '右下角弹出', desc: '右下角缩放展开，气泡吐出感' },
-      { id: 'glass', label: '柔焦汇聚', desc: '轻量柔焦与高光渐清，适配玻璃' },
+      { id: 'glass', label: '柔焦汇聚', desc: '轻量柔焦与高光渐清，适配玻璃（默认）' },
       { id: 'diagonal', label: '斜向弧线', desc: '偏左下轻弧滑入，保留方向引导' },
       { id: 'off', label: '关闭', desc: '不启用发送气泡入场动画' }
     ];
@@ -2746,7 +2746,7 @@
       const btn = el('button', {
         type: 'button',
         className: 'aglg-stream-option',
-        'aria-pressed': (s.sendBubbleStyle || 'editorial') === opt.id ? 'true' : 'false',
+        'aria-pressed': (s.sendBubbleStyle || 'glass') === opt.id ? 'true' : 'false',
         onClick: () => void setSendBubbleStyle(opt.id)
       },
         el('div', { className: 'aglg-stream-option-head' },
@@ -2756,7 +2756,7 @@
         el('div', { className: 'aglg-stream-option-desc' }, opt.desc)
       );
       controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', (state.settings.sendBubbleStyle || 'editorial') === opt.id ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', (state.settings.sendBubbleStyle || 'glass') === opt.id ? 'true' : 'false');
       });
       return btn;
     });

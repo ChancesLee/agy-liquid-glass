@@ -31,13 +31,17 @@
   ]);
   const INTERNAL_ORB_STATES = new Set([...VALID_ORB_STATES, 'step_done', 'step_pending']);
 
-  function readStoredThemeMode() {
+  function readExplicitStoredThemeMode() {
     try {
       const v = localStorage.getItem(THEME_STORAGE_KEY);
       if (v === 'white') return 'glass';
       if (v === 'auto' || v === 'glass' || v === 'light' || v === 'dark' || v === 'onyx') return v;
     } catch {}
-    return 'auto';
+    return '';
+  }
+
+  function readStoredThemeMode() {
+    return readExplicitStoredThemeMode() || 'onyx';
   }
 
   function readStoredUiStyle() {
@@ -57,8 +61,8 @@
       return roundInt ? Math.round(c) : Math.round(c * 2) / 2;
     };
     return {
-      glassRefraction: num(src.glassRefraction, 32, 0, 60, true),
-      glassDispersion: num(src.glassDispersion, 12, 0, 30, true),
+      glassRefraction: num(src.glassRefraction, 33, 0, 60, true),
+      glassDispersion: num(src.glassDispersion, 22, 0, 30, true),
       glassBlur: num(src.glassBlur, 2.5, 0, 10, false),
       glassSpecular: src.glassSpecular !== false
     };
@@ -140,9 +144,9 @@
     const num = Number(src.smoothStreamingSpeed);
     const clamped = Number.isFinite(num) ? Math.min(2, Math.max(0.5, num)) : 0.8;
     return {
-      smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'editorial',
+      smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'liquid',
       smoothStreamingSpeed: Math.round(clamped * 10) / 10,
-      smoothStreamingScrollMode: VALID_STREAM_SCROLL_MODES.has(src.smoothStreamingScrollMode) ? src.smoothStreamingScrollMode : 'silk',
+      smoothStreamingScrollMode: VALID_STREAM_SCROLL_MODES.has(src.smoothStreamingScrollMode) ? src.smoothStreamingScrollMode : 'off',
       smoothStreamingSkipCodeAnim: src.smoothStreamingSkipCodeAnim !== false
     };
   }
@@ -166,12 +170,12 @@
       const v = localStorage.getItem(SEND_BUBBLE_STYLE_STORAGE_KEY);
       if (VALID_SEND_BUBBLE_STYLES.has(v)) return v;
     } catch {}
-    return 'editorial';
+    return 'glass';
   }
 
   function writeStoredSendBubbleStyle(style) {
     try {
-      const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'editorial';
+      const clean = VALID_SEND_BUBBLE_STYLES.has(style) ? style : 'glass';
       localStorage.setItem(SEND_BUBBLE_STYLE_STORAGE_KEY, clean);
     } catch {}
   }
@@ -328,7 +332,7 @@
       macAutoRelaunch: true,
       themeMode: readStoredThemeMode(),
       uiStyle: readStoredUiStyle(),
-      backdropIntensity: 100,
+      backdropIntensity: 130,
       glassRefraction: storedGlassOptics.glassRefraction,
       glassDispersion: storedGlassOptics.glassDispersion,
       glassBlur: storedGlassOptics.glassBlur,
