@@ -4,6 +4,7 @@
   function resolveColorMode() {
     const mode = state.settings.themeMode;
     if (mode === 'glass' || mode === 'white') return 'white';
+    if (mode === 'onyx') return 'dark';
     if (mode === 'light' || mode === 'dark') return mode;
     const isHostDark = document.documentElement.classList.contains('dark')
       || document.body?.classList?.contains('dark')
@@ -317,6 +318,8 @@
     state.lastFocusedComposer = null;
     state.activeSendFlight?.finish?.(false);
     state.activeSendFlight = null;
+    if (typeof clearSendHoldLayer === 'function') clearSendHoldLayer();
+    for (const node of document.querySelectorAll('[data-aglg-root="send-hold"]')) node.remove();
     if (typeof clearStaleFlyingAttrs === 'function') clearStaleFlyingAttrs();
 
     globalThis.__aglgI18n?.setEnabled?.(false);
@@ -326,6 +329,7 @@
     delete document.documentElement.dataset.aglgSmoothStream;
     delete document.documentElement.dataset.aglgStreamStyle;
     delete document.documentElement.dataset.aglgColorMode;
+    delete document.documentElement.dataset.aglgDarkTone;
     delete document.documentElement.dataset.aglgUiStyle;
     delete document.documentElement.dataset.aglgGlassStyle;
     delete document.documentElement.dataset.aglgSpecular;
@@ -397,6 +401,7 @@
     }
 
     const colorMode = resolveColorMode();
+    const darkTone = state.settings.themeMode === 'onyx' ? 'onyx' : '';
     const glassStyle = state.settings.themeMode === 'glass' ? 'refract' : '';
 
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
@@ -409,6 +414,11 @@
     const streamSpeed = Math.min(2, Math.max(0.5, Number(state.settings.smoothStreamingSpeed) || 0.8));
     document.documentElement.style.setProperty('--aglg-stream-speed', String(streamSpeed));
     document.documentElement.dataset.aglgColorMode = colorMode;
+    if (darkTone) {
+      document.documentElement.dataset.aglgDarkTone = darkTone;
+    } else {
+      delete document.documentElement.dataset.aglgDarkTone;
+    }
     const uiStyle = state.settings.uiStyle === 'flat' ? 'flat' : 'default';
     document.documentElement.dataset.aglgUiStyle = uiStyle;
     if (glassStyle) {
@@ -429,8 +439,8 @@
 
   function setThemeMode(mode) {
     const normalized = mode === 'white' ? 'glass' : mode;
-    const clean = (normalized === 'glass' || normalized === 'light' || normalized === 'dark') ? normalized : 'auto';
-    if (clean === 'glass') {
+    const clean = (normalized === 'glass' || normalized === 'light' || normalized === 'dark' || normalized === 'onyx') ? normalized : 'auto';
+    if (clean === 'glass' || clean === 'onyx') {
       state.awaitingThemePersist = clean;
     } else {
       state.awaitingThemePersist = '';
@@ -442,7 +452,7 @@
     syncSettingsUiAfterChange();
     return persistSettingsPatch({ themeMode: clean }, {
       onSettled: next => {
-        if (clean !== 'glass') return;
+        if (clean !== 'glass' && clean !== 'onyx') return;
         state.awaitingThemePersist = '';
         if (next && next.themeMode === clean) {
           state.staleSidecarThemeFallback = '';
@@ -455,7 +465,7 @@
           syncStyleTags();
           syncSettingsUiAfterChange();
           if (typeof showToast === 'function') {
-            showToast('已临时应用玻璃主题（后台服务尚未重启，重启 Antigravity 后可持久保存）');
+            showToast(`已临时应用${clean === 'onyx' ? '黑金' : '玻璃'}主题（后台服务尚未重启，重启 Antigravity 后可持久保存）`);
           }
         }
       }
@@ -717,15 +727,16 @@
     if (merged.themeMode === 'white') {
       merged.themeMode = 'glass';
     }
-    if (merged.themeMode === 'glass') {
+    if (merged.themeMode === 'glass' || merged.themeMode === 'onyx') {
       state.staleSidecarThemeFallback = '';
     } else if (merged.themeMode === 'auto') {
       const storedTheme = firstApply ? readStoredThemeMode() : '';
-      const candidate = (state.awaitingThemePersist === 'glass' && prevThemeMode === 'glass')
-        ? 'glass'
-        : (state.staleSidecarThemeFallback === 'glass' && prevThemeMode === 'glass')
-          ? 'glass'
-          : (storedTheme === 'glass' ? 'glass' : '');
+      const isFallbackTheme = v => v === 'glass' || v === 'onyx';
+      const candidate = (isFallbackTheme(state.awaitingThemePersist) && prevThemeMode === state.awaitingThemePersist)
+        ? state.awaitingThemePersist
+        : (isFallbackTheme(state.staleSidecarThemeFallback) && prevThemeMode === state.staleSidecarThemeFallback)
+          ? state.staleSidecarThemeFallback
+          : (isFallbackTheme(storedTheme) ? storedTheme : '');
       if (candidate) {
         merged.themeMode = candidate;
         state.staleSidecarThemeFallback = candidate;

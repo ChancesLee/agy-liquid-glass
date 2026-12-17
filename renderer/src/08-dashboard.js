@@ -2043,6 +2043,7 @@
       { id: 'glass', label: '玻璃' },
       { id: 'light', label: '暖石' },
       { id: 'dark', label: '深炭' },
+      { id: 'onyx', label: '黑金' },
       { id: 'auto', label: '自动' }
     ].map(opt => {
       const btn = el('button', {

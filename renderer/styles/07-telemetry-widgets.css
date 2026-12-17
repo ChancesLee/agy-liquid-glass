@@ -676,6 +676,23 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is
   color: var(--studio-ink);
 }
 
+html[data-aglg-dark-tone="onyx"] .aglg-branch-trigger {
+  background:
+    var(--studio-glass-light),
+    rgb(31 27 23 / 80%);
+  box-shadow:
+    0 0 0 0.5px var(--studio-line-faint),
+    inset 0 1px 0 rgb(255 246 232 / 12%),
+    0 8px 22px rgb(0 0 0 / 30%) !important;
+}
+
+html[data-aglg-dark-tone="onyx"] .aglg-branch-trigger:is(:hover, :focus, :focus-visible, [aria-expanded="true"]) {
+  background:
+    var(--studio-glass-light),
+    rgb(42 36 30 / 88%);
+  color: var(--studio-ink);
+}
+
 html[data-aglg-color-mode="white"] .aglg-branch-trigger {
   background: linear-gradient(180deg, rgb(255 255 255 / 62%), rgb(248 250 252 / 78%));
   backdrop-filter: blur(calc(16px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1.01));

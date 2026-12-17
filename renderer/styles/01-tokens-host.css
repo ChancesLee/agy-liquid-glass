@@ -310,6 +310,144 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) bod
     linear-gradient(160deg, #0c0d10 0%, #121419 52%, #0b0c0f 100%);
 }
 
+/* Warm Onyx (黑金 1B): Deep Walnut Charcoal + Restrained Champagne Gold */
+html[data-aglg-dark-tone="onyx"],
+html[data-aglg-dark-tone="onyx"] body,
+html[data-aglg-dark-tone="onyx"] body[data-agy-theme],
+html[data-aglg-color-mode="dark"][data-aglg-dark-tone="onyx"],
+html[data-aglg-color-mode="dark"][data-aglg-dark-tone="onyx"] body,
+html[data-aglg-color-mode="dark"][data-aglg-dark-tone="onyx"] body[data-agy-theme] {
+  --shell: transparent !important;
+  --shell-canvas: transparent !important;
+  --body-background: transparent !important;
+  --color-background: transparent !important;
+  --color-sidebar: transparent !important;
+  --link: #e7b56b !important;
+  --code-foreground: #f0dfc4 !important;
+  --studio-sidebar-glass: rgb(22 19 16 / 74%);
+  --studio-sidebar-sticky-bg: rgb(24 20 17 / 96%);
+  --studio-main-tint: rgb(16 14 12 / 24%);
+  --studio-code-inline-bg: rgb(255 246 232 / 8%);
+  --glass: rgb(30 26 22 / 76%) !important;
+  --glass-border: rgb(255 244 228 / 12%) !important;
+  --glass-highlight: rgb(255 246 232 / 15%) !important;
+  --glass-shadow: var(--studio-glass-shadow) !important;
+  --nux-chip-shadow: var(--studio-stage-shadow) !important;
+
+  --background: #141210 !important;
+  --foreground: #f6f1e9 !important;
+  --card: #1d1916 !important;
+  --card-foreground: #ded6ca !important;
+  --card-border: #322b25 !important;
+  --card-edge: #423931 !important;
+  --popover: #1e1a17 !important;
+  --popover-foreground: #f6f1e9 !important;
+  --sidebar: #161310 !important;
+  --sidebar-foreground: #ded6ca !important;
+  --sidebar-secondary: #1e1a17 !important;
+  --sidebar-muted: #221d19 !important;
+  --sidebar-accent: #2a241f !important;
+  --sidebar-border: #2c2620 !important;
+  --secondary: #26211c !important;
+  --secondary-foreground: #ded6ca !important;
+  --muted: #1b1714 !important;
+  --muted-foreground: #9b9183 !important;
+  --accent: #2e2822 !important;
+  --accent-foreground: #f6f1e9 !important;
+  --border: #312a24 !important;
+  --input: #39312a !important;
+  --primary: #f3e8d7 !important;
+  --primary-foreground: #171411 !important;
+  --ring: #d6c5ae !important;
+  --onyx-frame: #161310 !important;
+  --onyx-well: #1a1613 !important;
+  --onyx-raised: #221d19 !important;
+  --onyx-selected: #332c25 !important;
+  --onyx-key: #2c2620 !important;
+  --success: #e7b56b !important;
+  --warning: #f0b86b !important;
+  --error: #ebb9b3 !important;
+
+  --studio-color-scheme: dark;
+  --studio-bg-solid: #141210;
+  --studio-bg-glass: rgb(30 26 22 / 74%);
+  --studio-popover-bg: rgb(31 27 23 / 80%);
+  --studio-dialog-bg: rgb(25 22 19 / 88%);
+  --studio-tooltip-bg: rgb(31 27 23 / 90%);
+  --studio-backdrop: rgb(12 10 8 / 42%);
+  --studio-backdrop-solid: rgb(8 7 6 / 64%);
+  --studio-glass-light: linear-gradient(180deg, rgb(255 246 232 / 6%), transparent 44%);
+  --studio-dialog-light: linear-gradient(180deg, rgb(255 246 232 / 4.5%), transparent 28%);
+  --studio-glass-contact: 0 0 0 0.5px rgb(0 0 0 / 38%);
+  --studio-glass-edge:
+    inset 0 0 0 0.5px rgb(255 244 228 / 12%),
+    inset 0 1px 1.5px rgb(255 246 232 / 16%),
+    inset 0 -1px 1.5px rgb(255 244 228 / 6%);
+  --studio-glass-hairline:
+    inset 0 0 0 0.5px rgb(255 244 228 / 9%),
+    inset 0 0.5px 0 rgb(255 246 232 / 16%),
+    inset 0 -0.5px 0 rgb(255 244 228 / 5%);
+  --studio-glass-shadow:
+    var(--studio-glass-contact),
+    0 20px 48px -10px rgb(0 0 0 / 58%),
+    0 4px 12px rgb(0 0 0 / 26%);
+  --studio-glass-rim: linear-gradient(
+    135deg,
+    rgb(255 244 224 / 42%) 0%,
+    rgb(255 244 224 / 10%) 18%,
+    transparent 36% 64%,
+    rgb(255 244 224 / 8%) 82%,
+    rgb(255 244 224 / 26%) 100%
+  );
+  --studio-glass-brightness: 0.98;
+  --studio-stage-glass: rgb(30 26 22 / 60%);
+  --studio-stage-edge:
+    inset 0 0 0 0.5px rgb(255 244 228 / 16%),
+    inset 0 1px 1px rgb(255 246 232 / 15%),
+    inset 0 -1px 1px rgb(255 244 228 / 6%);
+  --studio-stage-shadow:
+    var(--studio-glass-contact),
+    var(--studio-stage-edge),
+    0 8px 22px rgb(0 0 0 / 32%);
+  --studio-card-edge:
+    inset 0 1px 0 rgb(255 246 232 / 11%),
+    inset 0 0 0 0.5px rgb(255 244 228 / 7.5%);
+  --studio-segment-bg: rgb(255 242 222 / 13%);
+  --studio-segment-ink: #f6f1e9;
+  --studio-segment-shadow:
+    inset 0 1px 0 rgb(255 246 232 / 24%),
+    inset 0 0 0 0.5px rgb(255 246 232 / 12%),
+    0 2px 8px rgb(0 0 0 / 30%);
+  --studio-surface-1: rgb(255 246 232 / 4.5%);
+  --studio-surface-2: rgb(255 246 232 / 8%);
+  --studio-surface-3: rgb(255 246 232 / 13%);
+  --studio-field-bg: rgb(18 15 13 / 64%);
+  --studio-field-bg-focus: #211d19;
+  --studio-picker-bg: #24201b;
+  --studio-accent-bg: #f3e8d7;
+  --studio-accent-hover: #fff8ee;
+  --studio-accent-ink: #171411;
+  --studio-ink: #f6f1e9;
+  --studio-ink-body: #ded6ca;
+  --studio-ink-muted: #9b9183;
+  --studio-line-faint: rgb(255 244 228 / 7.5%);
+  --studio-line: rgb(255 244 228 / 12%);
+  --studio-line-strong: rgb(255 244 228 / 22%);
+  --studio-canvas-bg: rgb(20 17 14 / 54%);
+  --studio-card-bg: rgb(255 246 232 / 4.5%);
+  --studio-focus-ring: rgb(243 232 215 / 65%);
+  --studio-danger-ink: #ebb9b3;
+  --studio-danger-bg: #f1b6ad;
+  --studio-danger-border: rgb(241 182 173 / 36%);
+  --studio-token-decision: #e7b56b;
+  --studio-badge-amber: #f2c885;
+
+  /* Warm Onyx Purified Champagne Stage */
+  --studio-stage-bg:
+    radial-gradient(ellipse 56% 42% at 50% 0%, rgb(245 212 162 / 7%) 0%, transparent 72%),
+    linear-gradient(160deg, #100e0c 0%, #171411 52%, #0e0c0a 100%);
+}
+
 html[data-aglg-color-mode="white"],
 html[data-aglg-color-mode="white"] body,
 html[data-aglg-color-mode="white"] body[data-agy-theme],

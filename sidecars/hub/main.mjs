@@ -75,13 +75,17 @@ function buildSwarmI18nExpression(i18nBundle, enabled) {
 
 function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto') {
   const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100));
-  const explicitMode = themeMode === 'glass' ? 'white' : (themeMode === 'light' || themeMode === 'dark' ? themeMode : '');
+  const explicitMode = themeMode === 'glass'
+    ? 'white'
+    : (themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx' ? (themeMode === 'onyx' ? 'dark' : themeMode) : '');
+  const darkTone = themeMode === 'onyx' ? 'onyx' : '';
   return `(() => {
     const id = 'agy-liquid-glass-style';
     let s = document.getElementById(id);
     if (!${JSON.stringify(Boolean(enabled))}) {
       s?.remove();
       delete document.documentElement.dataset.aglgColorMode;
+      delete document.documentElement.dataset.aglgDarkTone;
       return;
     }
     if (!s) { s = document.createElement('style'); s.id = id; document.head?.append(s); }
@@ -92,13 +96,18 @@ function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'auto'
     } else {
       delete document.documentElement.dataset.aglgColorMode;
     }
+    if (${JSON.stringify(darkTone)}) {
+      document.documentElement.dataset.aglgDarkTone = ${JSON.stringify(darkTone)};
+    } else {
+      delete document.documentElement.dataset.aglgDarkTone;
+    }
     document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(scale))});
   })();`;
 }
 
 function buildEmbedGlassExpression(enabled, themeMode, intensity) {
   const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 100) / 100)));
-  const isDark = themeMode === 'dark';
+  const isDark = themeMode === 'dark' || themeMode === 'onyx';
   const isGlass = themeMode === 'glass';
   const css = isGlass
     ? `:root {
@@ -296,7 +305,7 @@ async function removeOnNewDocumentScript(entry, timeoutMs = 1500) {
 
 async function disposeAllConnectedTargets({ closeClients = false, timeoutMs = 1500 } = {}) {
   const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100);
-  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndelete document.documentElement.dataset.aglgColorMode;\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
+  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndelete document.documentElement.dataset.aglgColorMode;\ndelete document.documentElement.dataset.aglgDarkTone;\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
   const jobs = [];
 
   for (const entry of hubClients.values()) {
@@ -476,7 +485,10 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
 
   const swarmExplicitMode = settingsObj.themeMode === 'glass'
     ? 'white'
-    : (settingsObj.themeMode === 'light' || settingsObj.themeMode === 'dark' ? settingsObj.themeMode : '');
+    : (settingsObj.themeMode === 'light' || settingsObj.themeMode === 'dark' || settingsObj.themeMode === 'onyx'
+      ? (settingsObj.themeMode === 'onyx' ? 'dark' : settingsObj.themeMode)
+      : '');
+  const swarmDarkTone = settingsObj.themeMode === 'onyx' ? 'onyx' : '';
   const swarmCssExpr = sendFullCss
     ? buildSwarmCssExpression(assets.hostCss, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity, settingsObj.themeMode)
     : `(() => {
@@ -486,8 +498,14 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
         } else {
           delete document.documentElement.dataset.aglgColorMode;
         }
+        if (${JSON.stringify(swarmDarkTone)}) {
+          document.documentElement.dataset.aglgDarkTone = ${JSON.stringify(swarmDarkTone)};
+        } else {
+          delete document.documentElement.dataset.aglgDarkTone;
+        }
       } else {
         delete document.documentElement.dataset.aglgColorMode;
+        delete document.documentElement.dataset.aglgDarkTone;
       }
       document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 100) / 100))))});
     })();`;

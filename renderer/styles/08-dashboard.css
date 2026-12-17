@@ -89,6 +89,10 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is
   background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%);
 }
 
+html[data-aglg-dark-tone="onyx"] .aglg-shell::before {
+  background: radial-gradient(circle at 50% 48%, rgb(12 10 8 / 38%) 0%, rgb(6 5 4 / 72%) 100%);
+}
+
 html[data-aglg-color-mode="white"] .aglg-shell::before,
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-shell::before {
   background: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%);
@@ -1072,6 +1076,21 @@ html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="light"]):not([data-a
   --aglg-hm-dot-ring: #111318;
 }
 
+html[data-aglg-dark-tone="onyx"] .aglg-activity-card,
+html:not([data-aglg-glass="on"])[data-aglg-dark-tone="onyx"] .aglg-activity-card {
+  --aglg-hm-0: rgb(255 244 228 / 4.5%);
+  --aglg-hm-1: rgb(231 181 107 / 24%);
+  --aglg-hm-2: rgb(231 181 107 / 48%);
+  --aglg-hm-3: rgb(231 181 107 / 74%);
+  --aglg-hm-4: #f2c885;
+  --aglg-hm-line: #e7b56b;
+  --aglg-hm-bar-top: #f2c885;
+  --aglg-hm-bar-bottom: #c99244;
+  --aglg-hm-accent: #e7b56b;
+  --aglg-hm-today-ring: rgb(255 244 228 / 40%);
+  --aglg-hm-dot-ring: #141210;
+}
+
 html[data-aglg-color-mode="white"] .aglg-activity-card {
   --aglg-hm-0: rgb(15 23 42 / 4.8%);
   --aglg-hm-1: rgb(13 148 136 / 22%);
@@ -1884,7 +1903,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is(.aglg-se
   min-height: 0;
   height: 100%;
   min-width: 0;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 7px;
   background: transparent;
   box-shadow: none;
