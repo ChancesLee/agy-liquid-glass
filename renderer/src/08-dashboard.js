@@ -739,6 +739,10 @@
     { id: 'weekly', label: '每周' },
     { id: 'cumulative', label: '累计总量' }
   ];
+  const ACTIVITY_RANGES = [
+    { id: '26w', label: '近 26 周', weeks: 26 },
+    { id: '53w', label: '全年 53 周', weeks: 53 }
+  ];
   let cumChartSeq = 0;
 
   function toLocalDayKey(d) {
@@ -757,7 +761,8 @@
     return 4;
   }
 
-  function buildActivityCalendar(dailyList = []) {
+  function buildActivityCalendar(dailyList = [], weeksCount = 26) {
+    const totalWeeks = weeksCount === 53 ? 53 : 26;
     const byDay = new Map();
     for (const item of dailyList) {
       if (item?.day) byDay.set(item.day, item);
@@ -769,14 +774,14 @@
     const todayKey = toLocalDayKey(today);
 
     const start = new Date(today);
-    start.setDate(start.getDate() - 52 * 7 - start.getDay());
+    start.setDate(start.getDate() - (totalWeeks - 1) * 7 - start.getDay());
 
     const weeks = [];
     const activeTokens = [];
     const rawMonthCandidates = [];
     const seenMonths = new Set();
 
-    for (let col = 0; col < 53; col++) {
+    for (let col = 0; col < totalWeeks; col++) {
       const week = [];
       let monthCandidate = null;
       for (let row = 0; row < 7; row++) {
@@ -833,7 +838,7 @@
     if (monthLabels.length >= 2 && monthLabels[0].col === 0 && monthLabels[1].col - monthLabels[0].col < 3) {
       monthLabels.shift();
     }
-    if (monthLabels.length >= 2 && monthLabels[monthLabels.length - 1].col >= 52 && monthLabels[monthLabels.length - 1].col - monthLabels[monthLabels.length - 2].col < 2) {
+    if (monthLabels.length >= 2 && monthLabels[monthLabels.length - 1].col >= totalWeeks - 1 && monthLabels[monthLabels.length - 1].col - monthLabels[monthLabels.length - 2].col < 2) {
       monthLabels.pop();
     }
 
@@ -933,7 +938,6 @@
     const rawDaily = Array.isArray(data?.activityDaily) && data.activityDaily.length
       ? data.activityDaily
       : (data?.dailyActivity || []);
-    const cal = buildActivityCalendar(rawDaily);
 
     const tipTitleEl = el('div', { className: 'aglg-heatmap-tip-title' }, '');
     const tipMetaEl = el('div', { className: 'aglg-heatmap-tip-meta' }, '');
@@ -941,6 +945,8 @@
     const tipEl = el('div', { className: 'aglg-heatmap-tip', hidden: true, role: 'tooltip' }, tipTitleEl, tipMetaEl, tipHintEl);
 
     const bodyEl = el('div', { className: 'aglg-activity-body' });
+    let rangeId = state.activityRange === '53w' ? '53w' : '26w';
+    let cal = buildActivityCalendar(rawDaily, rangeId === '53w' ? 53 : 26);
 
     const hideTip = () => {
       tipEl.hidden = true;
@@ -967,6 +973,7 @@
 
     const buildMonthsRow = () => el('div', {
       className: 'aglg-heatmap-months',
+      'data-aglg-range': rangeId,
       style: { '--aglg-hm-cols': String(cal.weeks.length) }
     }, ...cal.monthLabels.map(m =>
       el('span', {
@@ -976,11 +983,18 @@
     ));
 
     const modeButtons = [];
+    const rangeButtons = [];
     const renderModeContent = () => {
       hideTip();
+      rangeId = state.activityRange === '53w' ? '53w' : '26w';
+      const totalWeeks = rangeId === '53w' ? 53 : 26;
+      cal = buildActivityCalendar(rawDaily, totalWeeks);
       const mode = ACTIVITY_MODES.some(m => m.id === state.activityMode) ? state.activityMode : 'daily';
       for (const item of modeButtons) {
         item.btn.setAttribute('aria-pressed', item.id === mode ? 'true' : 'false');
+      }
+      for (const item of rangeButtons) {
+        item.btn.setAttribute('aria-pressed', item.id === rangeId ? 'true' : 'false');
       }
 
       const scrollEl = el('div', {
@@ -992,6 +1006,7 @@
       if (mode === 'daily') {
         const gridEl = el('div', {
           className: 'aglg-heatmap-grid',
+          'data-aglg-range': rangeId,
           style: { '--aglg-hm-cols': String(cal.weeks.length) }
         }, ...cal.weeks.map(week =>
           el('div', { className: 'aglg-heatmap-col' }, ...week.map(cell => {
@@ -1025,6 +1040,7 @@
         const maxWeekTokens = Math.max(...cal.weeklyBuckets.map(w => w.tokens), 1);
         const chartEl = el('div', {
           className: 'aglg-weekly-chart',
+          'data-aglg-range': rangeId,
           style: { '--aglg-hm-cols': String(cal.weeks.length) }
         }, ...cal.weeklyBuckets.map(wb => {
           const hasData = wb.requests > 0;
@@ -1101,6 +1117,7 @@
 
         const cumWrap = el('div', {
           className: 'aglg-cumulative-wrap',
+          'data-aglg-range': rangeId,
           onMousemove: e => {
             if (!n) return;
             const rect = cumWrap.getBoundingClientRect();
@@ -1145,7 +1162,7 @@
           guideEl,
           dotEl,
           el('div', { className: 'aglg-cumulative-summary' },
-            `近 53 周累计 ${fmtTokens(cal.totalTokens)} · ${cal.totalActiveDays} 天活跃`
+            `近 ${cal.weeks.length} 周累计 ${fmtTokens(cal.totalTokens)} · ${cal.totalActiveDays} 天活跃`
           )
         );
         scrollEl.append(cumWrap, buildMonthsRow());
@@ -1153,6 +1170,20 @@
 
       bodyEl.replaceChildren(scrollEl, tipEl);
     };
+
+    for (const opt of ACTIVITY_RANGES) {
+      const btn = el('button', {
+        type: 'button',
+        className: 'aglg-activity-mode-btn',
+        'aria-pressed': rangeId === opt.id ? 'true' : 'false',
+        onClick: () => {
+          if (state.activityRange === opt.id) return;
+          state.activityRange = opt.id;
+          renderModeContent();
+        }
+      }, opt.label);
+      rangeButtons.push({ id: opt.id, btn });
+    }
 
     for (const opt of ACTIVITY_MODES) {
       const btn = el('button', {
@@ -1173,9 +1204,23 @@
     return el('section', { className: 'aglg-card aglg-activity-card' },
       el('div', { className: 'aglg-card-head aglg-activity-head' },
         el('h3', { className: 'aglg-card-title' }, 'Token 活动'),
-        el('div', { className: 'aglg-activity-modes', role: 'group', 'aria-label': 'Token 活动视图' }, ...modeButtons.map(m => m.btn))
+        el('div', { className: 'aglg-activity-controls' },
+          el('div', { className: 'aglg-activity-modes aglg-activity-range', role: 'group', 'aria-label': '活动时间跨度' }, ...rangeButtons.map(r => r.btn)),
+          el('div', { className: 'aglg-activity-modes', role: 'group', 'aria-label': 'Token 活动视图' }, ...modeButtons.map(m => m.btn))
+        )
       ),
       bodyEl
+    );
+  }
+
+  function buildKpiValue(rawText, { accent = false } = {}) {
+    const str = String(rawText ?? '-');
+    const cls = accent ? 'aglg-kpi-value is-accent' : 'aglg-kpi-value';
+    const match = str.match(/^([0-9,.\-]+)\s*(tok\/s|[KMB%])$/);
+    if (!match) return el('div', { className: cls }, str);
+    return el('div', { className: cls },
+      el('span', null, match[1]),
+      el('span', { className: 'aglg-kpi-unit' }, match[2])
     );
   }
 
@@ -1190,34 +1235,34 @@
     return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
       buildDataContextBar(data, el('span', null, windowSummary)),
       el('div', { className: 'aglg-metric-grid' },
-        el('section', { className: 'aglg-card' },
+        el('section', { className: 'aglg-card aglg-card-hero' },
           el('div', { className: 'aglg-muted' }, '请求次数 / 会话数'),
-          el('div', { className: 'aglg-kpi-value' }, `${ov.requests}`),
+          buildKpiValue(`${ov.requests}`),
           el('div', { className: 'aglg-kpi-sub' }, `覆盖 ${ov.conversationCount} 个本地会话`)
         ),
-        el('section', { className: 'aglg-card' },
+        el('section', { className: 'aglg-card aglg-card-hero' },
           el('div', { className: 'aglg-muted' }, 'Token 总量'),
-          el('div', { className: 'aglg-kpi-value' }, fmtTokens(ov.totalTokens)),
+          buildKpiValue(fmtTokens(ov.totalTokens)),
           el('div', { className: 'aglg-kpi-sub' }, `输入 ${fmtTokens(ov.totalInputTokens)} · 缓存 ${fmtTokens(ov.totalCacheReadTokens)} · 输出 ${fmtTokens(ov.totalOutputTokens)}`)
         ),
-        el('section', { className: 'aglg-card' },
+        el('section', { className: 'aglg-card aglg-card-hero' },
           el('div', { className: 'aglg-muted' }, '缓存命中率'),
-          el('div', { className: 'aglg-kpi-value' }, `${ov.cacheHitRate}%`),
+          buildKpiValue(`${ov.cacheHitRate}%`, { accent: true }),
           el('div', { className: 'aglg-kpi-sub' }, `估算节省 ${fmtMoney(ov.totalSavedUsd)}`)
         ),
-        el('section', { className: 'aglg-card' },
+        el('section', { className: 'aglg-card aglg-card-secondary' },
           el('div', { className: 'aglg-muted' }, '平均输出速率'),
-          el('div', { className: 'aglg-kpi-value' }, ov.avgSpeed ? `${ov.avgSpeed} tok/s` : '-'),
+          buildKpiValue(ov.avgSpeed ? `${ov.avgSpeed} tok/s` : '-'),
           el('div', { className: 'aglg-kpi-sub' }, `平均首字 ${ov.avgTtftMs ? `${ov.avgTtftMs} ms` : '-'}`)
         ),
-        el('section', { className: 'aglg-card' },
+        el('section', { className: 'aglg-card aglg-card-secondary' },
           el('div', { className: 'aglg-muted' }, '参考费用估算'),
-          el('div', { className: 'aglg-kpi-value' }, fmtMoney(ov.totalUsd)),
+          buildKpiValue(fmtMoney(ov.totalUsd)),
           el('div', { className: 'aglg-kpi-sub' }, '基于当前模型单价估算')
         ),
-        el('section', { className: 'aglg-card' },
+        el('section', { className: 'aglg-card aglg-card-secondary' },
           el('div', { className: 'aglg-muted' }, '思维 Token'),
-          el('div', { className: 'aglg-kpi-value' }, fmtTokens(ov.totalThinkingTokens)),
+          buildKpiValue(fmtTokens(ov.totalThinkingTokens)),
           el('div', { className: 'aglg-kpi-sub' },
             ov.totalOutputTokens > 0
               ? `占总输出 ${Math.round(((ov.totalThinkingTokens || 0) / ov.totalOutputTokens) * 100)}% · 正文 ${fmtTokens(Math.max(0, ov.totalOutputTokens - (ov.totalThinkingTokens || 0)))}`
@@ -1257,7 +1302,12 @@
                       }
                     }
                   },
-                    el('td', { className: 'aglg-nowrap' }, m.modelName),
+                    el('td', { className: 'aglg-nowrap' },
+                      el('span', { className: 'aglg-model-name-wrap' },
+                        el('span', { className: `aglg-model-dot${m.requests > 0 ? ' is-active' : ''}`, 'aria-hidden': 'true' }),
+                        el('span', null, m.modelName)
+                      )
+                    ),
                     el('td', { className: 'aglg-num' }, String(m.requests)),
                     el('td', { className: 'aglg-num' }, fmtTokens(m.inputTokens)),
                     el('td', { className: 'aglg-num' }, `${m.cacheHitRate}%`),
