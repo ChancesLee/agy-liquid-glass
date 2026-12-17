@@ -1343,12 +1343,10 @@
 
     if (targets.length > 0) {
       const batch = targets.slice(0, 16);
-      smoothStream.stepHorizon = Math.max(now, smoothStream.stepHorizon);
-      const perItem = Math.max(28, Math.min(48, 420 / batch.length));
+      smoothStream.stepHorizon = now;
       for (let i = 0; i < batch.length; i++) {
         const target = batch[i];
-        const delayMs = Math.max(0, Math.round((smoothStream.stepHorizon + i * perItem) - now));
-        target.style.setProperty('--aglg-stream-delay', `${delayMs}ms`);
+        target.style.removeProperty('--aglg-stream-delay');
         target.classList.add('aglg-stream-step-in');
         let cleaned = false;
         const clean = () => {
@@ -1360,11 +1358,10 @@
           target.classList.remove('aglg-stream-step-in');
           target.style.removeProperty('--aglg-stream-delay');
         };
-        const timer = setTimeout(clean, delayMs + 340);
+        const timer = setTimeout(clean, 240);
         smoothStream.fadeTimers.add(timer);
         target.addEventListener('animationend', clean, { once: true });
       }
-      smoothStream.stepHorizon = Math.min(now + 480, smoothStream.stepHorizon + batch.length * perItem);
     }
 
     scheduleExitSnapshotRefresh(targets.length > 0);
@@ -1479,8 +1476,7 @@
 
     if (!targets.length) return;
     const batch = targets.slice(0, 24);
-    smoothStream.blockHorizon = Math.max(now, smoothStream.blockHorizon);
-    const perBlock = Math.max(14, scaleStreamMs(Math.max(24, Math.min(60, 680 / batch.length)), 12));
+    smoothStream.blockHorizon = now;
     const blockCls = streamStyle === 'editorial'
       ? 'aglg-stream-editorial'
       : streamStyle === 'curtain'
@@ -1495,13 +1491,10 @@
         : streamStyle === 'fluid'
           ? scaleStreamMs(420, 160)
           : scaleStreamMs(520, 180);
-    const blockCap = scaleStreamMs(760, 260);
     for (let i = 0; i < batch.length; i++) {
       const target = batch[i];
       smoothStream.animatedBlocks.add(target);
-      const delayMs = Math.max(0, Math.round((smoothStream.blockHorizon + i * perBlock) - now));
-      playTimedClassAnimation(target, blockCls, blockDur, delayMs);
+      playTimedClassAnimation(target, blockCls, blockDur, 0);
     }
-    smoothStream.blockHorizon = Math.min(now + blockCap, smoothStream.blockHorizon + batch.length * perBlock);
   }
 
