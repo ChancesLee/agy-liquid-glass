@@ -28,7 +28,7 @@
     try {
       const v = localStorage.getItem(THEME_STORAGE_KEY);
       if (v === 'white') return 'glass';
-      if (v === 'auto' || v === 'glass' || v === 'light' || v === 'dark') return v;
+      if (v === 'auto' || v === 'glass' || v === 'light' || v === 'dark' || v === 'onyx') return v;
     } catch {}
     return 'auto';
   }
@@ -339,6 +339,7 @@
     lastTrackedConvUrl: '',
     lastFocusedComposer: null,
     activeSendFlight: null,
+    activeSendHold: null,
     activeFileMenu: null,
     activeFallbackDrawer: null,
     lastClickedFile: null,

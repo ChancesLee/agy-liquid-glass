@@ -369,6 +369,7 @@
   });
 
   function clearStaleFlyingAttrs() {
+    if (typeof clearSendHoldLayer === 'function') clearSendHoldLayer();
     for (const node of document.querySelectorAll('[data-aglg-flying]')) {
       delete node.dataset.aglgFlying;
     }

@@ -417,6 +417,20 @@ html[data-aglg-color-mode="white"] .aglg-smooth-caret::before {
   transition: none !important;
 }
 
+.aglg-send-hold {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483639;
+  pointer-events: none;
+  will-change: transform, opacity;
+  contain: layout style;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
 .aglg-send-flight {
   position: fixed;
   left: 0;
@@ -501,12 +515,12 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   overscroll-behavior-y: contain;
 }
 
-html[data-aglg-smooth-stream="on"] [data-aglg-gpu-clip="1"] {
+[data-aglg-gpu-clip="1"] {
   overflow-y: clip !important;
   overflow-x: visible !important;
 }
 
-html[data-aglg-smooth-stream="on"] [data-aglg-gpu-gliding="1"] {
+[data-aglg-gpu-gliding="1"] {
   will-change: transform;
 }
 
