@@ -411,43 +411,52 @@ html[data-aglg-color-mode="white"] .aglg-smooth-caret::before {
 
 html:not([data-aglg-glass="on"]) {
   --aglg-stream-ink: var(--foreground, #1f1e1c);
-  --aglg-stream-glow: #1e40af;
-  --aglg-stream-halo-1: rgb(59 130 246 / 28%);
-  --aglg-stream-halo-2: rgb(96 165 250 / 16%);
+  --aglg-stream-glow: #2563eb;
+  --aglg-stream-halo-1: rgb(59 130 246 / 48%);
+  --aglg-stream-halo-2: rgb(96 165 250 / 28%);
 }
 
 html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark),
 html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) {
   --aglg-stream-ink: var(--foreground, #e5e2dc);
-  --aglg-stream-glow: #ffffff;
-  --aglg-stream-halo-1: rgb(216 228 248 / 50%);
-  --aglg-stream-halo-2: rgb(186 210 255 / 26%);
+  --aglg-stream-glow: #93c5fd;
+  --aglg-stream-halo-1: rgb(96 165 250 / 68%);
+  --aglg-stream-halo-2: rgb(147 197 253 / 38%);
 }
 
-/* Warm Stone (light): restrained warm champagne-ivory core */
+/* Warm Stone (light): luminous warm amber-gold core distinct from ivory body ink */
 html[data-aglg-glass="on"] {
   --aglg-stream-ink: var(--studio-ink-body, #f1efe9);
-  --aglg-stream-glow: #fff5dc;
-  --aglg-stream-halo-1: rgb(252 202 116 / 56%);
-  --aglg-stream-halo-2: rgb(245 178 86 / 32%);
+  --aglg-stream-glow: #ffd479;
+  --aglg-stream-halo-1: rgb(255 198 92 / 78%);
+  --aglg-stream-halo-2: rgb(255 168 62 / 46%);
 }
 
-/* Deep Charcoal (dark): restrained moonlit amber-silver core */
+/* Obsidian Graphite (dark): crisp moonlit ice-blue core distinct from silver-white ink */
 html[data-aglg-glass="on"][data-aglg-color-mode="dark"],
 html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]).dark,
 html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) body:is(.dark, .theme-dark) {
-  --aglg-stream-ink: var(--studio-ink-body, #e5e2dc);
-  --aglg-stream-glow: #fff4df;
-  --aglg-stream-halo-1: rgb(238 198 138 / 50%);
-  --aglg-stream-halo-2: rgb(255 236 200 / 28%);
+  --aglg-stream-ink: var(--studio-ink-body, #cbd2dc);
+  --aglg-stream-glow: #93c5fd;
+  --aglg-stream-halo-1: rgb(96 165 250 / 74%);
+  --aglg-stream-halo-2: rgb(147 197 253 / 42%);
 }
 
-/* Crystal Glass (white): restrained sapphire cobalt core */
+/* Warm Onyx (dark onyx): refined champagne-gold core matching dark gold accents */
+html[data-aglg-glass="on"][data-aglg-color-mode="dark"][data-aglg-dark-tone="onyx"],
+html[data-aglg-glass="on"][data-aglg-dark-tone="onyx"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) {
+  --aglg-stream-ink: var(--studio-ink-body, #ded6ca);
+  --aglg-stream-glow: #f7c978;
+  --aglg-stream-halo-1: rgb(245 186 92 / 76%);
+  --aglg-stream-halo-2: rgb(235 154 64 / 44%);
+}
+
+/* Crystal Glass (white): vibrant sapphire cobalt core on bright glass */
 html[data-aglg-glass="on"][data-aglg-color-mode="white"] {
-  --aglg-stream-ink: var(--studio-ink-body, #111827);
-  --aglg-stream-glow: #1d4ed8;
-  --aglg-stream-halo-1: rgb(59 130 246 / 36%);
-  --aglg-stream-halo-2: rgb(96 165 250 / 22%);
+  --aglg-stream-ink: var(--studio-ink-body, #1e293b);
+  --aglg-stream-glow: #2563eb;
+  --aglg-stream-halo-1: rgb(59 130 246 / 52%);
+  --aglg-stream-halo-2: rgb(96 165 250 / 32%);
 }
 
 /* Smooth Streaming Scroll Stabilization & 4 Selectable Streaming Paradigms */
@@ -476,10 +485,10 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 @keyframes aglg-stream-editorial {
   0% {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    transform: translate3d(0, 14px, 0);
   }
-  42% {
-    opacity: 1;
+  55% {
+    opacity: 0.94;
   }
   100% {
     opacity: 1;
@@ -490,9 +499,34 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 @keyframes aglg-stream-editorial-tok {
   0% {
     opacity: 0;
+    color: transparent;
+    text-shadow: 0 6px 1px var(--aglg-stream-ink);
+  }
+  52% {
+    opacity: 0.92;
+    color: transparent;
+    text-shadow: 0 1.8px 0.3px var(--aglg-stream-ink);
+  }
+  82% {
+    opacity: 1;
+    color: inherit;
+    text-shadow: 0 0.4px 0 transparent;
   }
   100% {
     opacity: 1;
+    color: inherit;
+    text-shadow: 0 0 0 transparent;
+  }
+}
+
+@keyframes aglg-stream-editorial-pill {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -500,17 +534,33 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   0% {
     opacity: 0;
     color: transparent;
-    text-shadow: -18px 0 14px var(--aglg-stream-ink);
+    text-shadow: -26px 0 16px var(--aglg-stream-ink), -10px 0 6px var(--aglg-stream-ink);
   }
-  46% {
+  48% {
     opacity: 0.88;
     color: transparent;
-    text-shadow: -5px 0 4.5px var(--aglg-stream-ink);
+    text-shadow: -8px 0 6px var(--aglg-stream-ink), -2px 0 2px var(--aglg-stream-ink);
+  }
+  80% {
+    opacity: 1;
+    color: inherit;
+    text-shadow: -1.5px 0 1.5px transparent, 0 0 0 transparent;
   }
   100% {
     opacity: 1;
     color: inherit;
-    text-shadow: 0 0 0 transparent;
+    text-shadow: 0 0 0 transparent, 0 0 0 transparent;
+  }
+}
+
+@keyframes aglg-stream-curtain-inline {
+  0% {
+    opacity: 0;
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
   }
 }
 
@@ -531,9 +581,6 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   0% {
     opacity: 0;
   }
-  50% {
-    opacity: 0.68;
-  }
   100% {
     opacity: 1;
   }
@@ -543,44 +590,44 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
   0% {
     opacity: 0;
     color: var(--aglg-stream-glow);
-    text-shadow: 0 0 11px var(--aglg-stream-halo-1), 0 0 4px var(--aglg-stream-halo-2);
+    text-shadow: 0 0 18px var(--aglg-stream-halo-1), 0 0 8px var(--aglg-stream-halo-2);
   }
-  30% {
+  34% {
     opacity: 1;
     color: var(--aglg-stream-glow);
-    text-shadow: 0 0 9px var(--aglg-stream-halo-1), 0 0 3px var(--aglg-stream-halo-2);
+    text-shadow: 0 0 13px var(--aglg-stream-halo-1), 0 0 5px var(--aglg-stream-halo-2);
   }
   100% {
     opacity: 1;
     color: inherit;
-    text-shadow: 0 0 0 transparent;
+    text-shadow: 0 0 0 transparent, 0 0 0 transparent;
   }
 }
 
 @keyframes aglg-stream-liquid-preserve {
   0% {
     opacity: 0;
-    text-shadow: 0 0 10px var(--aglg-stream-halo-1), 0 0 3px var(--aglg-stream-halo-2);
+    text-shadow: 0 0 15px var(--aglg-stream-halo-1), 0 0 6px var(--aglg-stream-halo-2);
   }
-  32% {
+  35% {
     opacity: 1;
-    text-shadow: 0 0 8px var(--aglg-stream-halo-1);
+    text-shadow: 0 0 11px var(--aglg-stream-halo-1), 0 0 4px var(--aglg-stream-halo-2);
   }
   100% {
     opacity: 1;
-    text-shadow: 0 0 0 transparent;
+    text-shadow: 0 0 0 transparent, 0 0 0 transparent;
   }
 }
 
 @keyframes aglg-stream-liquid-block {
   0% {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
-    box-shadow: 0 0 12px var(--aglg-stream-halo-2);
+    transform: translate3d(0, 5px, 0);
+    box-shadow: 0 0 18px var(--aglg-stream-halo-2);
   }
-  32% {
+  35% {
     opacity: 1;
-    box-shadow: 0 0 6px var(--aglg-stream-halo-2);
+    box-shadow: 0 0 10px var(--aglg-stream-halo-2);
   }
   100% {
     opacity: 1;
@@ -601,36 +648,36 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 1. Liquid Glow (liquid) */
+  /* 1. Liquid Glow (liquid): luminous color-core sweep & soft halo condensation */
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-liquid !important;
-    animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-duration: calc(760ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
     animation-name: aglg-stream-liquid-preserve !important;
-    animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-duration: calc(760ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="liquid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-liquid-block !important;
-    animation-duration: calc(520ms / var(--aglg-stream-speed, 0.8)) !important;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
-  }
-
-  /* 2. Soft-Focus Brush (curtain): wide horizontal blur-sweep & curtain wipe */
-  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="curtain"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
-    animation-name: aglg-stream-curtain-tok !important;
     animation-duration: calc(620ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
+  /* 2. Soft-Focus Brush (curtain): directional horizontal blur-sweep & curtain wipe */
+  html[data-aglg-smooth-stream="on"][data-aglg-stream-style="curtain"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
+    animation-name: aglg-stream-curtain-tok !important;
+    animation-duration: calc(660ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94) !important;
+  }
+
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="curtain"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img), button.inline-pill[style*="fade-in"]) {
-    animation-name: aglg-stream-fluid-tok !important;
-    animation-duration: calc(460ms / var(--aglg-stream-speed, 0.8)) !important;
-    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+    animation-name: aglg-stream-curtain-inline !important;
+    animation-duration: calc(540ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94) !important;
   }
 
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="curtain"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, hr, div:has(> table))[style*="fade-in"] {
@@ -641,28 +688,40 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
     -webkit-mask-repeat: no-repeat;
     mask-repeat: no-repeat;
     animation-name: aglg-stream-curtain-block !important;
-    animation-duration: calc(560ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-duration: calc(600ms / var(--aglg-stream-speed, 0.8)) !important;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  /* 3. Paragraph Float (editorial, default): restrained 10px paragraph float + clean pure fade-in */
+  /* 3. Paragraph Float (editorial, default): crisp 14px vertical block lift + 6px inline rise */
   html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, li, blockquote, hr, div:has(> table))[style*="fade-in"] {
     animation-name: aglg-stream-editorial !important;
-    animation-duration: calc(460ms / var(--aglg-stream-speed, 0.8)) !important;
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+    animation-duration: calc(540ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
   }
 
-  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"]) {
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:not(:has(code, a, button, [data-uri], svg, img)) {
     animation-name: aglg-stream-editorial-tok !important;
-    animation-duration: calc(420ms / var(--aglg-stream-speed, 0.8)) !important;
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+    animation-duration: calc(480ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
   }
 
-  /* 4. Constant Stream (fluid): pure zero-motion, zero-blur, zero-glow velvet opacity */
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) span[style*="fade-in"]:has(code, a, button, [data-uri], svg, img) {
+    animation-name: aglg-stream-fluid-tok !important;
+    animation-duration: calc(440ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
+  }
+
+  html[data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="editorial"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) button.inline-pill[style*="fade-in"] {
+    animation-name: aglg-stream-editorial-pill !important;
+    animation-duration: calc(480ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.19, 1, 0.22, 1) !important;
+  }
+
+  /* 4. Constant Stream (fluid): pure zero-motion, zero-blur, zero-glow linear velvet opacity */
   html[data-aglg-smooth-stream="on"][data-aglg-stream-style="fluid"] :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"], pre[style*="fade-in"], li[style*="fade-in"], blockquote[style*="fade-in"], hr[style*="fade-in"], div[style*="fade-in"]:has(> table)) {
     animation-name: aglg-stream-fluid-tok !important;
-    animation-duration: calc(420ms / var(--aglg-stream-speed, 0.8)) !important;
-    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+    animation-duration: calc(460ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: linear !important;
   }
 
   /* Skip Code & Table Animation: instant zero-jank display for large code blocks and tables */
@@ -674,17 +733,17 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-in {
-  animation: aglg-stream-fade-in var(--aglg-stream-dur, 420ms) cubic-bezier(0.25, 0.1, 0.25, 1) var(--aglg-stream-delay, 0ms) both;
+  animation: aglg-stream-fade-in var(--aglg-stream-dur, 460ms) linear var(--aglg-stream-delay, 0ms) both;
   will-change: opacity;
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-editorial {
-  animation: aglg-stream-editorial var(--aglg-stream-dur, 460ms) cubic-bezier(0.16, 1, 0.3, 1) var(--aglg-stream-delay, 0ms) both;
+  animation: aglg-stream-editorial var(--aglg-stream-dur, 540ms) cubic-bezier(0.19, 1, 0.22, 1) var(--aglg-stream-delay, 0ms) both;
   will-change: opacity, transform;
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-block-liquid {
-  animation: aglg-stream-liquid-block var(--aglg-stream-dur, 520ms) cubic-bezier(0.22, 1, 0.36, 1) var(--aglg-stream-delay, 0ms) both;
+  animation: aglg-stream-liquid-block var(--aglg-stream-dur, 620ms) cubic-bezier(0.22, 1, 0.36, 1) var(--aglg-stream-delay, 0ms) both;
   will-change: opacity, transform;
 }
 
@@ -695,7 +754,7 @@ html[data-aglg-smooth-stream="on"] .aglg-stream-block-curtain:not(li) {
   mask-size: 260% 100%;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
-  animation: aglg-stream-curtain-block var(--aglg-stream-dur, 560ms) cubic-bezier(0.22, 1, 0.36, 1) var(--aglg-stream-delay, 0ms) both;
+  animation: aglg-stream-curtain-block var(--aglg-stream-dur, 600ms) cubic-bezier(0.22, 1, 0.36, 1) var(--aglg-stream-delay, 0ms) both;
 }
 
 html[data-aglg-smooth-stream="on"] .aglg-stream-block-in {
