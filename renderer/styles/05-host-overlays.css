@@ -1,7 +1,7 @@
 [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
 [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
 body[data-agy-theme] .agy-dialog {
-  border-radius: 18px !important;
+  border-radius: var(--aglg-r-modal, 22px) !important;
   background: var(--studio-dialog-light) var(--studio-dialog-bg) !important;
   backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
   -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale))) saturate(190%) brightness(var(--studio-glass-brightness)) !important;
@@ -24,7 +24,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is([role="d
 }
 
 body[data-agy-theme] .agy-dialog.settings-modal-container:not([class*="rounded-none"]) {
-  border-radius: 24px !important;
+  border-radius: var(--aglg-r-modal, 22px) !important;
 }
 
 html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog.settings-modal-container:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay) {
@@ -119,7 +119,8 @@ body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
   transform: none !important;
   animation: none !important;
   transition: none !important;
-  border-radius: 16px !important;
+  border-radius: var(--aglg-r-card, 14px) !important;
+  padding: 5px !important;
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -127,6 +128,12 @@ body[data-agy-theme] .agy-dialog.animate-modalScaleIn {
   outline: none !important;
   box-shadow: none !important;
   color: var(--studio-ink-body) !important;
+}
+
+:is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu)) :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]:not(:has(> div + div))) {
+  min-height: 32px;
+  border-radius: var(--aglg-r-ctrl, 8px) !important;
+  font-size: 12.5px;
 }
 
 [role="menu"]:not(.aglg-file-menu):not(.fixed):not(.absolute),
@@ -340,14 +347,23 @@ body[data-agy-theme] .agy-overlay[data-ending-style] > :is([role="menu"]:not(.ag
 }
 
 body[data-agy-theme] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
-  background: var(--studio-backdrop) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  background: radial-gradient(circle at 50% 48%, rgb(24 21 18 / 28%) 0%, rgb(16 14 12 / 60%) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   animation: aglg-backdrop-in 180ms var(--motion-ease) backwards;
 }
 
+html[data-aglg-color-mode="dark"] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))),
+html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
+  background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%) !important;
+}
+
+html[data-aglg-color-mode="white"] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
+  background: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%) !important;
+}
+
 body[data-agy-theme] [data-testid="modal-backdrop"] {
-  background: rgb(20 18 16 / 34%) !important;
+  background: radial-gradient(circle at 50% 48%, rgb(24 21 18 / 28%) 0%, rgb(16 14 12 / 60%) 100%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   animation: aglg-backdrop-in 180ms var(--motion-ease) backwards !important;
@@ -355,15 +371,12 @@ body[data-agy-theme] [data-testid="modal-backdrop"] {
 
 html[data-aglg-color-mode="dark"] [data-testid="modal-backdrop"],
 html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-testid="modal-backdrop"] {
-  background: rgb(8 8 7 / 52%) !important;
+  background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%) !important;
 }
 
-html[data-aglg-color-mode="white"] [data-testid="modal-backdrop"] {
-  background: rgb(15 23 42 / 16%) !important;
-}
-
+html[data-aglg-color-mode="white"] [data-testid="modal-backdrop"],
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] [data-testid="modal-backdrop"] {
-  background: rgb(15 23 42 / 8%) !important;
+  background: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%) !important;
 }
 
 body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0, .animate-modalFadeIn):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))) {
@@ -383,21 +396,18 @@ body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="mo
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: rgb(20 18 16 / 32%);
+  background: radial-gradient(circle at 50% 48%, rgb(24 21 18 / 28%) 0%, rgb(16 14 12 / 60%) 100%);
   animation: aglg-backdrop-in 180ms var(--motion-ease) backwards;
 }
 
 html[data-aglg-color-mode="dark"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before,
 html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
-  background: rgb(8 8 7 / 50%);
+  background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%);
 }
 
-html[data-aglg-color-mode="white"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
-  background: rgb(15 23 42 / 16%);
-}
-
+html[data-aglg-color-mode="white"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before,
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
-  background: rgb(15 23 42 / 8%);
+  background: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%);
 }
 
 body[data-agy-theme] :is(.fixed.inset-0, .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay))) > * {
@@ -467,9 +477,10 @@ body[data-agy-theme] .agy-dialog .bg-sidebar input:not(.aglg-settings-search):no
 }
 
 body[data-agy-theme] .agy-dialog .bg-sidebar :is(button, a):not(.aglg-theme-seg-btn):is([aria-current="page"], [data-active="true"], .bg-background, .bg-sidebar-accent, .bg-sidebar-secondary) {
-  background: var(--studio-surface-2) !important;
-  color: var(--studio-ink) !important;
-  box-shadow: var(--studio-card-edge) !important;
+  background: var(--studio-segment-bg) !important;
+  color: var(--studio-segment-ink) !important;
+  box-shadow: var(--studio-segment-shadow) !important;
+  border-radius: var(--aglg-r-ctrl, 8px) !important;
 }
 
 html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog .bg-sidebar :is(button, a):not(.aglg-theme-seg-btn):is([aria-current="page"], [data-active="true"], .bg-background, .bg-sidebar-accent, .bg-sidebar-secondary) {
@@ -597,25 +608,17 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-ag
   background: rgb(255 255 255 / 86%) !important;
 }
 
-/* Native Settings Switch Toggle */
+/* Native Settings Switch Toggle (Unified with Vantage Switch Semantics) */
 body[data-agy-theme] .agy-dialog button[role="switch"][aria-checked="false"] {
-  background: rgb(255 255 255 / 18%) !important;
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 26%) !important;
+  background: var(--studio-line) !important;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 20%), inset 0 0 0 0.5px var(--studio-line-strong) !important;
 }
 
 body[data-agy-theme] .agy-dialog button[role="switch"][aria-checked="true"] {
-  background: #b8dfca !important;
-  box-shadow:
-    inset 0 0 0 0.5px rgb(255 255 255 / 35%),
-    0 2px 8px rgb(24 21 18 / 20%) !important;
-}
-
-html[data-aglg-color-mode="dark"] body[data-agy-theme] .agy-dialog button[role="switch"][aria-checked="true"],
-html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .agy-dialog button[role="switch"][aria-checked="true"] {
-  background: #6cc99e !important;
+  background: var(--studio-token-decision) !important;
   box-shadow:
     inset 0 0 0 0.5px rgb(255 255 255 / 24%),
-    0 2px 8px rgb(0 0 0 / 32%) !important;
+    0 2px 8px rgb(0 0 0 / 24%) !important;
 }
 
 html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog button[role="switch"][aria-checked="false"] {
@@ -626,10 +629,10 @@ html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog button[role=
 }
 
 html[data-aglg-color-mode="white"] body[data-agy-theme] .agy-dialog button[role="switch"][aria-checked="true"] {
-  background: #0f172a !important;
+  background: var(--studio-token-decision) !important;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 16%),
-    0 2px 6px rgb(15 23 42 / 18%) !important;
+    inset 0 1px 0 rgb(255 255 255 / 20%),
+    0 2px 6px rgb(13 148 136 / 24%) !important;
 }
 
 body[data-agy-theme] .agy-dialog button[role="switch"] > span {
@@ -824,9 +827,9 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
   border-radius: 6px !important;
 }
 
-/* 3. Composer Card, Controls, Queued Tray & Message Bubbles */
+/* 3. Composer Card, Controls, Queued Tray & Message Bubbles (Shared Geometry across Glass & Flat) */
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .surface-composer-card {
-  border-radius: 12px !important;
+  border-radius: var(--aglg-r-composer, 20px) !important;
   box-shadow: none !important;
 }
 
@@ -869,20 +872,20 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] [data-testid="queued-messages-card"],
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer [data-testid="input-box-bottom-toolbar"] {
-  border-radius: 10px 10px 0 0 !important;
+  border-radius: var(--aglg-r-composer, 20px) var(--aglg-r-composer, 20px) 0 0 !important;
   background: var(--muted) !important;
   background-image: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
   border: 1px solid var(--studio-line) !important;
-  border-bottom: 0 !important;
+  border-bottom: 1px solid var(--studio-line-faint) !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .surface-composer > .surface-composer-card ~ :has([data-testid="input-box-bottom-toolbar"]) [data-testid="input-box-bottom-toolbar"] {
-  border-radius: 0 0 10px 10px !important;
+  border-radius: 0 0 var(--aglg-r-composer, 20px) var(--aglg-r-composer, 20px) !important;
   border: 1px solid var(--studio-line) !important;
-  border-top: 0 !important;
+  border-top: 1px solid var(--studio-line-faint) !important;
   box-shadow: none !important;
 }
 
@@ -895,7 +898,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="model-selector-trigger"] {
-  border-radius: 7px !important;
+  border-radius: var(--aglg-r-ctrl, 8px) !important;
   background: var(--muted) !important;
   border: 1px solid var(--studio-line-faint) !important;
   box-shadow: none !important;
@@ -908,7 +911,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-testid="user-input-step"] [data-testid="user-message-bubble"] {
-  border-radius: 10px !important;
+  border-radius: var(--aglg-r-card, 14px) !important;
   box-shadow: none !important;
 }
 
@@ -1006,7 +1009,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(
   [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
   body[data-agy-theme] .agy-dialog
 ) {
-  border-radius: 14px !important;
+  border-radius: var(--aglg-r-modal, 22px) !important;
   background: var(--background) !important;
   background-image: none !important;
   backdrop-filter: none !important;
@@ -1016,7 +1019,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::before {
-  border-radius: 10px !important;
+  border-radius: var(--aglg-r-card, 14px) !important;
   background: var(--popover) !important;
   background-image: none !important;
   backdrop-filter: none !important;
@@ -1036,7 +1039,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
   background-image: none !important;
   box-shadow: none !important;
   border: 1px solid var(--studio-line-faint) !important;
-  border-radius: 10px !important;
+  border-radius: var(--aglg-r-card, 14px) !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-dialog :is(button, [role="button"]):is(.bg-secondary, .bg-muted, .bg-card):not([role="switch"]) {

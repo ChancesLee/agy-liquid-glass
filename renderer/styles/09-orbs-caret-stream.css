@@ -826,45 +826,7 @@ html[data-aglg-smooth-stream="on"] [data-testid="step-plan-item"] > span {
     button,
     [role="button"]
   ):not([aria-haspopup]):not([data-aglg-root]):not([data-aglg-root] *):not(.agy-button-icon):not(:has(> svg:only-child)):not(.border):not(.bg-card):not(.bg-secondary):not(.bg-primary):not(.bg-destructive):not(pre *):not(.md-code-surface *)
-),
-:is(
-  [data-main-content-body="true"] :is(
-    button,
-    [role="button"],
-    [aria-expanded],
-    [class*="hover:bg-"],
-    [class*="group-hover:bg-"]
-  ):not([data-aglg-root]):not([data-aglg-root] *):not(.surface-composer):not(.surface-composer *):not([data-testid="user-input-step"]):not([data-testid="user-input-step"] *):not([data-testid="step-plan"]):not([data-testid="step-plan"] *):not(.files-changed-header):not(.files-changed-header *):not(pre):not(pre *):not(.md-code-surface):not(.md-code-surface *):not([data-step-rows]):not(:has([data-step-rows], .md-code-surface, [data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-testid="user-message-bubble"])):has(
-    [data-testid="tool-group-elapsed"],
-    [data-aglg-root="orb-chat"],
-    .animate-shimmer-text,
-    .shimmer-text-content
-  ),
-  [data-testid="agent-response"] :is(
-    button,
-    [role="button"]
-  ):is(
-    .w-full,
-    [aria-expanded],
-    [data-state],
-    [data-slot*="trigger"],
-    [class*="-mx-"],
-    [class*="hover:bg-"],
-    [class*="group-hover:bg-"]
-  ):not([aria-haspopup]):not([data-aglg-root]):not([data-aglg-root] *):not(.agy-button-icon):not(:has(> svg:only-child)):not(.border):not(.bg-card):not(.bg-secondary):not(.bg-primary):not(.bg-destructive):not([data-testid="planner-response-text"] *):not([data-testid="progress-update-response-text"] *):not([data-markdown-root] *):not(pre *):not(.md-code-surface *):not(.files-changed-header):not(.files-changed-header *),
-  [data-testid="agent-response"] :is(
-    [class*="hover:bg-"],
-    [class*="group-hover:bg-"]
-  ):is(
-    .w-full,
-    [class*="-mx-"],
-    .cursor-pointer
-  ):not([aria-haspopup]):not([data-aglg-root]):not([data-aglg-root] *):not(.agy-button-icon):not(:has(> svg:only-child)):not(.border):not(.bg-card):not(.bg-secondary):not(.bg-primary):not(.bg-destructive):not([data-testid="planner-response-text"]):not([data-testid="planner-response-text"] *):not([data-testid="progress-update-response-text"]):not([data-testid="progress-update-response-text"] *):not([data-markdown-root]):not([data-markdown-root] *):not(pre):not(pre *):not(.md-code-surface):not(.md-code-surface *):not(.files-changed-header):not(.files-changed-header *):not([data-step-rows]):not(:has([data-step-rows], .md-code-surface, pre, [data-testid="planner-response-text"], [data-testid="progress-update-response-text"])),
-  [data-testid="agent-response"] [data-step-rows] :is(
-    button,
-    [role="button"]
-  ):not([aria-haspopup]):not([data-aglg-root]):not([data-aglg-root] *):not(.agy-button-icon):not(:has(> svg:only-child)):not(.border):not(.bg-card):not(.bg-secondary):not(.bg-primary):not(.bg-destructive):not(pre *):not(.md-code-surface *)
-):is(:hover, :focus, :focus-visible, :active, [aria-expanded="true"], [aria-expanded="false"], [data-state="open"], [data-state="closed"], [data-open], [data-highlighted]) {
+):is(*, :hover, :focus, :focus-visible, :active, [aria-expanded="true"], [aria-expanded="false"], [data-state="open"], [data-state="closed"], [data-open], [data-highlighted]) {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;

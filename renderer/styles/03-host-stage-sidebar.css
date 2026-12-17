@@ -57,7 +57,7 @@ html:not([data-agy-custom-font]) body[data-agy-theme] :is(
 ) {
   font-family: var(--font-mono) !important;
   font-size: 12px !important;
-  font-weight: 700 !important;
+  font-weight: 450;
 }
 
 html:not([data-agy-custom-font]) body[data-agy-theme] :is([data-testid="agent-response"] pre, .code-block) {
@@ -186,6 +186,13 @@ div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar
 div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar) :is(.border-t, .border-b, .border-sidebar-border) {
   border-top-color: transparent !important;
   border-bottom-color: transparent !important;
+}
+
+/* Soft bottom separator and fade above sidebar Settings footer */
+div.bg-sidebar:not(div.bg-sidebar div.bg-sidebar):not(.agy-dialog div.bg-sidebar) > :last-child:has(button:has(svg.lucide-settings), [data-testid*="settings" i]) {
+  position: relative;
+  border-top: 1px solid var(--studio-line-faint) !important;
+  background: linear-gradient(180deg, transparent, var(--studio-sidebar-glass) 38%) !important;
 }
 
 @keyframes aglg-sidebar-row-clip {
