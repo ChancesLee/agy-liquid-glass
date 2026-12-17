@@ -487,12 +487,17 @@
   // Composer Multi-Draft Left-Attached Tray (Scheme B)
   // ---------------------------------------------------------------------------
   var AGLG_DRAFT_STORAGE_KEY = 'aglg-composer-drafts-v1';
-  var AGLG_MAX_DRAFT_SCOPES = 10;
-  var AGLG_MAX_DRAFTS_PER_SCOPE = 10;
+  var AGLG_MAX_DRAFT_SCOPES = 30;
+  var AGLG_MAX_DRAFTS_PER_SCOPE = 20;
+  var AGLG_MAX_SINGLE_MEDIA_JSON_BYTES = 1500 * 1024;
+  var AGLG_MAX_TOTAL_MEDIA_JSON_BYTES = 4 * 1024 * 1024;
   var draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map());
   var draftComposerListeners = new WeakSet();
   var activeDraftPopover = null; // { popEl, composerEl, anchorBtn, scopeKey }
   var draftQueueingInProgress = false;
+  var draftsHydratedFromHost = false;
+  var draftsHostFetchInFlight = false;
+  var draftsLegacyMigrated = false;
 
   function getDraftStore() {
     return draftStore || (draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map()));
@@ -502,66 +507,291 @@
     return draftComposerListeners || (draftComposerListeners = new WeakSet());
   }
 
+  function normalizeDraftScopeKey(rawScopeKey, card) {
+    const pathname = typeof location !== 'undefined' ? String(location.pathname || '') : '';
+    const pathMatch = pathname.match(UUID_RE);
+    if (pathMatch) return pathMatch[0];
+    const convIdAttr = card?.querySelector?.('[data-aglg-root="composer"][data-conv-id]')?.dataset?.convId || '';
+    const convMatch = convIdAttr.match(UUID_RE);
+    if (convMatch) return convMatch[0];
+    const raw = String(rawScopeKey || '').trim();
+    const isHomeLike = /^\/(?:$|home|new)/i.test(pathname);
+    if (!isHomeLike) {
+      const rawMatch = raw.match(UUID_RE);
+      if (rawMatch) return rawMatch[0];
+    }
+    return '__new__';
+  }
+
+  function normalizeLegacyScopeKey(rawKey) {
+    const raw = String(rawKey || '').trim();
+    const m = raw.match(UUID_RE);
+    if (m) return m[0];
+    return '__new__';
+  }
+
+  function toPlainJsonValue(val, depth = 0) {
+    if (depth > 8 || val === null || val === undefined) return null;
+    const t = typeof val;
+    if (t === 'string' || t === 'boolean') return val;
+    if (t === 'number') return Number.isFinite(val) ? val : null;
+    if (t !== 'object') return null;
+    if (typeof Blob !== 'undefined' && val instanceof Blob) return null;
+    if (typeof Node !== 'undefined' && val instanceof Node) return null;
+    if (Array.isArray(val)) {
+      const arr = [];
+      for (let i = 0; i < val.length; i++) {
+        arr.push(toPlainJsonValue(val[i], depth + 1));
+      }
+      return arr;
+    }
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (typeof v === 'function' || typeof v === 'symbol' || v === undefined) continue;
+      const clean = toPlainJsonValue(v, depth + 1);
+      if (clean !== null || v === null) out[k] = clean;
+    }
+    return out;
+  }
+
+  function serializeMediaForDisk(media) {
+    if (!Array.isArray(media) || !media.length) return [];
+    const out = [];
+    let totalBytes = 0;
+    const maxSingle = AGLG_MAX_SINGLE_MEDIA_JSON_BYTES || (1500 * 1024);
+    const maxTotal = AGLG_MAX_TOTAL_MEDIA_JSON_BYTES || (4 * 1024 * 1024);
+    for (const item of media) {
+      if (!item || typeof item !== 'object') continue;
+      const plain = toPlainJsonValue(item);
+      if (!plain || Array.isArray(plain) || !Object.keys(plain).length) continue;
+      let bytes = 0;
+      try {
+        const json = JSON.stringify(plain);
+        bytes = json.length;
+      } catch {
+        continue;
+      }
+      if (bytes <= 2 || bytes > maxSingle || totalBytes + bytes > maxTotal) continue;
+      totalBytes += bytes;
+      out.push(plain);
+    }
+    return out;
+  }
+
+  function serializeDraftForPersistence(d) {
+    const editorJson = d?.editorJson && typeof d.editorJson === 'object' && !Array.isArray(d.editorJson)
+      ? toPlainJsonValue(d.editorJson)
+      : null;
+    const media = serializeMediaForDisk(d?.media);
+    const imageCount = Number(d?.imageCount) || 0;
+    const fileCount = Number(d?.fileCount) || 0;
+    return {
+      id: String(d?.id || ''),
+      createdAt: Number(d?.createdAt) || 0,
+      plainText: typeof d?.plainText === 'string' ? d.plainText : '',
+      editorJson,
+      mentionCount: Number(d?.mentionCount) || 0,
+      imageCount,
+      fileCount,
+      media,
+      textOnlyFallback: Boolean((imageCount + fileCount) > media.length)
+    };
+  }
+
+  function serializeDraftForLocalFallback(d) {
+    return {
+      id: String(d?.id || ''),
+      createdAt: Number(d?.createdAt) || 0,
+      plainText: typeof d?.plainText === 'string' ? d.plainText : '',
+      editorJson: d?.editorJson && typeof d.editorJson === 'object' && !Array.isArray(d.editorJson)
+        ? toPlainJsonValue(d.editorJson)
+        : null,
+      mentionCount: Number(d?.mentionCount) || 0,
+      imageCount: Number(d?.imageCount) || 0,
+      fileCount: Number(d?.fileCount) || 0,
+      textOnlyFallback: true
+    };
+  }
+
   function loadPersistedDraftsMap() {
     try {
       const raw = localStorage.getItem(AGLG_DRAFT_STORAGE_KEY || 'aglg-composer-drafts-v1');
       if (!raw) return {};
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     } catch {
       return {};
     }
   }
 
-  function persistScopeDrafts(scopeKey, list) {
+  function writeLocalDraftsFallbackMap(allMap) {
     try {
-      const maxPerScope = AGLG_MAX_DRAFTS_PER_SCOPE || 10;
-      const maxScopes = AGLG_MAX_DRAFT_SCOPES || 10;
+      const maxPerScope = AGLG_MAX_DRAFTS_PER_SCOPE || 20;
+      const maxScopes = AGLG_MAX_DRAFT_SCOPES || 30;
+      const slim = {};
+      const entries = Object.entries(allMap || {})
+        .filter(([k, list]) => k && Array.isArray(list) && list.length > 0)
+        .sort((a, b) => (Number(b[1]?.[0]?.createdAt) || 0) - (Number(a[1]?.[0]?.createdAt) || 0))
+        .slice(0, maxScopes);
+      for (const [k, list] of entries) {
+        slim[k] = list.slice(0, maxPerScope).map(serializeDraftForLocalFallback);
+      }
+      localStorage.setItem(AGLG_DRAFT_STORAGE_KEY || 'aglg-composer-drafts-v1', JSON.stringify(slim));
+    } catch {}
+  }
+
+  function persistScopeDraftsLocal(scopeKey, list) {
+    try {
       const all = loadPersistedDraftsMap();
       if (!list || list.length === 0) {
         delete all[scopeKey];
       } else {
-        all[scopeKey] = list.slice(0, maxPerScope).map(d => ({
-          id: d.id,
-          createdAt: d.createdAt,
-          plainText: d.plainText || '',
-          mentionCount: d.mentionCount || 0,
-          imageCount: d.imageCount || 0,
-          fileCount: d.fileCount || 0,
-          textOnlyFallback: true
-        }));
+        all[scopeKey] = list.slice(0, AGLG_MAX_DRAFTS_PER_SCOPE || 20).map(serializeDraftForLocalFallback);
       }
-      const keys = Object.keys(all);
-      if (keys.length > maxScopes) {
-        keys.sort((a, b) => {
-          const ta = all[a]?.[0]?.createdAt || 0;
-          const tb = all[b]?.[0]?.createdAt || 0;
-          return tb - ta;
-        });
-        for (const oldKey of keys.slice(maxScopes)) {
-          delete all[oldKey];
-        }
-      }
-      localStorage.setItem(AGLG_DRAFT_STORAGE_KEY || 'aglg-composer-drafts-v1', JSON.stringify(all));
+      writeLocalDraftsFallbackMap(all);
     } catch {}
   }
+
+  function collectLegacyDraftsDiff(referenceMap) {
+    const legacyRaw = loadPersistedDraftsMap();
+    const legacyDiff = {};
+    let hasDiff = false;
+    for (const [rawScope, rawList] of Object.entries(legacyRaw)) {
+      if (!Array.isArray(rawList) || !rawList.length) continue;
+      const normScope = normalizeLegacyScopeKey(rawScope);
+      const existingIds = new Set((referenceMap?.[normScope] || []).map(d => d?.id).filter(Boolean));
+      const missing = rawList.filter(d => d && typeof d === 'object' && d.id && !existingIds.has(d.id));
+      if (missing.length) {
+        legacyDiff[normScope] = (legacyDiff[normScope] || []).concat(missing);
+        hasDiff = true;
+      }
+    }
+    return hasDiff ? legacyDiff : null;
+  }
+
+  function applyPersistedDraftsMap(persistedMap) {
+    if (!persistedMap || typeof persistedMap !== 'object' || Array.isArray(persistedMap)) return;
+    draftsHydratedFromHost = true;
+
+    let legacyDiff = null;
+    if (!draftsLegacyMigrated) {
+      draftsLegacyMigrated = true;
+      legacyDiff = collectLegacyDraftsDiff(persistedMap);
+    }
+
+    const effectiveMap = {};
+    for (const [k, list] of Object.entries(persistedMap)) {
+      if (k && Array.isArray(list) && list.length > 0) effectiveMap[k] = list.slice();
+    }
+    if (legacyDiff) {
+      for (const [normScope, missing] of Object.entries(legacyDiff)) {
+        const cur = Array.isArray(effectiveMap[normScope]) ? effectiveMap[normScope] : [];
+        const seen = new Set(cur.map(d => d?.id).filter(Boolean));
+        effectiveMap[normScope] = [...cur, ...missing.filter(d => !seen.has(d.id))];
+      }
+    }
+
+    const store = getDraftStore();
+    const prevByKey = new Map();
+    for (const [sk, list] of store.entries()) {
+      for (const d of list || []) {
+        if (d?.id) prevByKey.set(`${sk}\0${d.id}`, d);
+      }
+    }
+
+    const nextKeys = new Set();
+    for (const [scopeKey, rawList] of Object.entries(effectiveMap)) {
+      if (!scopeKey || !Array.isArray(rawList) || !rawList.length) continue;
+      nextKeys.add(scopeKey);
+      const mergedList = rawList.map(item => {
+        const prev = item?.id ? prevByKey.get(`${scopeKey}\0${item.id}`) : null;
+        const diskMedia = Array.isArray(item?.media) ? item.media : [];
+        const liveMedia = prev && Array.isArray(prev.media) && prev.media.length > 0 ? prev.media : diskMedia;
+        return {
+          ...item,
+          editorState: prev?.editorState || null,
+          media: liveMedia,
+          textOnlyFallback: Boolean((Number(item?.imageCount || 0) + Number(item?.fileCount || 0)) > liveMedia.length)
+        };
+      });
+      store.set(scopeKey, mergedList);
+    }
+    for (const existingKey of [...store.keys()]) {
+      if (!nextKeys.has(existingKey)) {
+        store.delete(existingKey);
+      }
+    }
+
+    writeLocalDraftsFallbackMap(effectiveMap);
+    syncAllDraftTrays();
+    if (activeDraftPopover) {
+      renderDraftPopoverContent();
+    }
+
+    if (legacyDiff && typeof callHost === 'function') {
+      void callHost('drafts.merge', { drafts: legacyDiff })
+        .then(merged => {
+          if (!state.disposed && merged && typeof merged === 'object') {
+            applyPersistedDraftsMap(merged);
+          }
+        })
+        .catch(() => {
+          draftsLegacyMigrated = false;
+        });
+    }
+  }
+
+  async function hydrateDraftsFromHost(force = false) {
+    if (state.disposed || typeof callHost !== 'function') return;
+    if (draftsHostFetchInFlight && !force) return;
+    draftsHostFetchInFlight = true;
+    try {
+      const diskMap = await callHost('drafts.get');
+      if (state.disposed) return;
+      if (diskMap && typeof diskMap === 'object' && !Array.isArray(diskMap)) {
+        applyPersistedDraftsMap(diskMap);
+      }
+    } catch {
+    } finally {
+      draftsHostFetchInFlight = false;
+    }
+  }
+
+  globalThis.__aglgApplyDrafts = persistedMap => {
+    if (!state.disposed) applyPersistedDraftsMap(persistedMap);
+  };
+  globalThis.__aglgReloadDrafts = () => {
+    if (!state.disposed) void hydrateDraftsFromHost(true);
+  };
 
   function getDraftsForScope(scopeKey) {
     const store = getDraftStore();
     if (store.has(scopeKey)) {
       return store.get(scopeKey);
     }
+    if (draftsHydratedFromHost) {
+      store.set(scopeKey, []);
+      return [];
+    }
     const persisted = loadPersistedDraftsMap();
-    const list = Array.isArray(persisted[scopeKey]) ? persisted[scopeKey].map(d => ({ ...d, media: [] })) : [];
+    const list = Array.isArray(persisted[scopeKey])
+      ? persisted[scopeKey].map(d => ({ ...d, media: Array.isArray(d.media) ? d.media : [] }))
+      : [];
     store.set(scopeKey, list);
     return list;
   }
 
   function setDraftsForScope(scopeKey, list) {
     const store = getDraftStore();
-    const trimmed = list.slice(0, AGLG_MAX_DRAFTS_PER_SCOPE || 10);
+    const trimmed = list.slice(0, AGLG_MAX_DRAFTS_PER_SCOPE || 20);
     store.set(scopeKey, trimmed);
-    persistScopeDrafts(scopeKey, trimmed);
+    persistScopeDraftsLocal(scopeKey, trimmed);
+    if (typeof callHost === 'function') {
+      void callHost('drafts.setScope', {
+        scopeKey,
+        list: trimmed.map(serializeDraftForPersistence)
+      }).catch(() => {});
+    }
     return trimmed;
   }
 
@@ -631,10 +861,7 @@
       }
     }
 
-    if (!scopeKey) {
-      const ctxGroup = composerEl.querySelector('[data-aglg-root="composer"][data-conv-id]');
-      scopeKey = ctxGroup?.dataset?.convId || location.pathname || '__default__';
-    }
+    scopeKey = normalizeDraftScopeKey(scopeKey, card);
 
     return {
       composerEl,
@@ -785,6 +1012,14 @@
       try {
         const cloned = typeof draft.editorState.clone === 'function' ? draft.editorState.clone() : draft.editorState;
         ed.setEditorState(cloned);
+        editable.focus({ preventScroll: true });
+      } catch {
+        setComposerInputText(editable, draft.plainText || '');
+      }
+    } else if (draft.editorJson && ed && typeof ed.parseEditorState === 'function' && typeof ed.setEditorState === 'function') {
+      try {
+        const parsed = ed.parseEditorState(draft.editorJson);
+        ed.setEditorState(parsed);
         editable.focus({ preventScroll: true });
       } catch {
         setComposerInputText(editable, draft.plainText || '');
@@ -1027,7 +1262,7 @@
   function isDraftSendable(draft) {
     if (!draft) return false;
     if ((draft.plainText || '').replace(/[\u200B\s]/g, '').length > 0) return true;
-    if (draft.editorState) return true;
+    if (draft.editorState || draft.editorJson) return true;
     if (!draft.textOnlyFallback && Array.isArray(draft.media) && draft.media.length > 0) return true;
     return false;
   }
@@ -1381,6 +1616,9 @@
     if (!isPluginUiActive()) {
       removeDraftTrays();
       return;
+    }
+    if (!draftsHydratedFromHost && !draftsHostFetchInFlight && typeof callHost === 'function') {
+      void hydrateDraftsFromHost(false);
     }
 
     for (const tray of document.querySelectorAll('[data-aglg-root="draft-tray"]')) {

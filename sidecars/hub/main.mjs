@@ -19,6 +19,7 @@ import {
 } from '../../lib/launcher.mjs';
 import { createPricingCache } from '../../lib/pricing.mjs';
 import { createSettingsStore, defaultDataDir, migrateLegacyDataDir } from '../../lib/settings.mjs';
+import { createDraftsStore } from '../../lib/drafts.mjs';
 import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
 import {
   copyLocalFileToClipboard,
@@ -48,6 +49,7 @@ const getAssets = createAssetLoader(PLUGIN_ROOT);
 migrateLegacyDataDir();
 const dataDir = defaultDataDir();
 const settingsStore = createSettingsStore(dataDir);
+const draftsStore = createDraftsStore(dataDir);
 const pricingCache = createPricingCache(dataDir);
 const updaterMonitor = createUpdaterMonitor();
 const appDataDir = getAppDataDir();
@@ -496,8 +498,17 @@ async function replaceOnNewDocumentScript(entry, source) {
   if (docRes?.identifier) entry.scriptId = docRes.identifier;
 }
 
-function buildHubInitBundle(assets, s, runningPayload) {
-  return `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${JSON.stringify(runningPayload)});`;
+const MAX_INLINE_DRAFTS_BUNDLE_BYTES = 256 * 1024;
+
+function buildHubInitBundle(assets, s, runningPayload, draftsPayload = null) {
+  let bundle = `${assets.ui}\nglobalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(s.enabled && s.glassThemeEnabled)}, ${JSON.stringify(s.backdropIntensity)});\nglobalThis.__aglgApplySettings?.(${JSON.stringify(s)});\nglobalThis.__aglgApplyRunningProjects?.(${JSON.stringify(runningPayload)});`;
+  if (draftsPayload && typeof draftsPayload === 'object') {
+    const draftsJson = JSON.stringify(draftsPayload);
+    if (draftsJson.length <= MAX_INLINE_DRAFTS_BUNDLE_BYTES) {
+      bundle += `\nglobalThis.__aglgApplyDrafts?.(${draftsJson});`;
+    }
+  }
+  return bundle;
 }
 
 function buildSwarmBundle(assets, s) {
@@ -573,6 +584,19 @@ async function handleRpcMethod(method, params = {}) {
   if (method === 'pluginUpdate.apply') {
     return applyPluginUpdate({ pluginRoot: PLUGIN_ROOT, dataDir });
   }
+  if (method === 'drafts.get') {
+    return draftsStore.get();
+  }
+  if (method === 'drafts.setScope') {
+    const next = draftsStore.setScope(params.scopeKey, params.list);
+    void broadcastDrafts(next);
+    return next;
+  }
+  if (method === 'drafts.merge') {
+    const next = draftsStore.merge(params.drafts);
+    void broadcastDrafts(next);
+    return next;
+  }
 
   const currentSettings = settingsStore.get();
   if (method === 'telemetry.conversation') {
@@ -632,7 +656,7 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
 
   const canRefreshHubDoc = hubClients.size > 0 && hasValidHubAssets(assets);
   const hubInitBundle = canRefreshHubDoc
-    ? buildHubInitBundle(assets, settingsObj, getRunningProjects(appDataDir))
+    ? buildHubInitBundle(assets, settingsObj, getRunningProjects(appDataDir), draftsStore.get())
     : '';
   for (const entry of hubClients.values()) {
     if (hubInitBundle) void replaceOnNewDocumentScript(entry, hubInitBundle);
@@ -709,6 +733,16 @@ async function broadcastUpdateStatus(payload) {
   }
 }
 
+async function broadcastDrafts(draftsMap) {
+  const json = JSON.stringify(draftsMap || {});
+  const expr = json.length <= MAX_INLINE_DRAFTS_BUNDLE_BYTES
+    ? `globalThis.__aglgApplyDrafts?.(${json});`
+    : 'globalThis.__aglgReloadDrafts?.();';
+  for (const entry of hubClients.values()) {
+    void entry.client.send('Runtime.evaluate', { expression: expr }).catch(() => {});
+  }
+}
+
 async function attachHubTarget(target) {
   const client = new CdpClient(target.webSocketDebuggerUrl);
   await client.connect();
@@ -749,7 +783,7 @@ async function attachHubTarget(target) {
   const s = settingsStore.get();
   lastBroadcastSettingsJson = JSON.stringify(s);
   const running = getRunningProjects(appDataDir);
-  const initBundle = buildHubInitBundle(assets, s, running);
+  const initBundle = buildHubInitBundle(assets, s, running, draftsStore.get());
 
   const docRes = await client.send('Page.addScriptToEvaluateOnNewDocument', { source: initBundle }).catch(() => null);
   await client.send('Runtime.evaluate', { expression: initBundle });
@@ -814,7 +848,7 @@ async function pollOnce() {
     if ((lastAssetsInvalid || assets.cssChanged || assets.uiChanged) && (hubClients.size > 0 || swarmClients.size > 0 || embedClients.size > 0)) {
       if (lastAssetsInvalid || assets.uiChanged) {
         const runningPayload = getRunningProjects(appDataDir);
-        const initBundle = buildHubInitBundle(assets, s, runningPayload);
+        const initBundle = buildHubInitBundle(assets, s, runningPayload, draftsStore.get());
         for (const entry of hubClients.values()) {
           void replaceOnNewDocumentScript(entry, initBundle);
           void entry.client.send('Runtime.evaluate', { expression: initBundle }).catch(() => {});
@@ -833,7 +867,7 @@ async function pollOnce() {
       } else {
         const runningPayload = hubClients.size > 0 ? getRunningProjects(appDataDir) : null;
         if (runningPayload) {
-          const initBundle = buildHubInitBundle(assets, s, runningPayload);
+          const initBundle = buildHubInitBundle(assets, s, runningPayload, draftsStore.get());
           for (const entry of hubClients.values()) {
             void replaceOnNewDocumentScript(entry, initBundle);
           }
