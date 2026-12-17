@@ -11,7 +11,7 @@
     const zh = new Map(typeof AGLG_I18N_ZH_ENTRIES !== "undefined" ? AGLG_I18N_ZH_ENTRIES : []);
     const homeSuggestions = new Map([["Brief me on my meetings every morning","每天早上为我汇总会议安排"],["Catch up on my recent meeting notes","帮我补上最近的会议纪要"],["Turn a doc into a slide deck","把文档转成幻灯片"],["Dismiss suggestion","忽略此建议"],["Build me a web app","帮我构建一个 Web 应用"],["Add a Gemini feature to my app","为我的应用添加 Gemini 功能"],["Bring over my setup from other Agentic Developer Tools","从其他 AI 开发工具导入配置"],["Check a BigQuery table for anomalies","检查 BigQuery 数据表中的异常"],["Build a dashboard from my sheet","根据表格构建数据看板"],["Analyze user trends and retention cohorts","分析用户趋势与留存队列"],["Query research databases for recent papers on a topic","检索科研数据库获取该主题最新论文"],["Explore the proteins behind our 24-hour body clock.","探索调控人体 24 小时生物钟的蛋白质。"],["Predict the functional impact of a genomic variant","预测基因组变异的功能影响"],["Explore the synthesis of aspirin.","探索阿司匹林的合成路线。"],["Build a page from my Figma design","根据 Figma 设计稿构建页面"],["Turn a screenshot into a web page","把截图转换成网页"],["Write a design brief from my research","根据调研内容撰写设计简报"],["Set up my environment","配置我的开发环境"]]);
     const homeStaticGreetings = new Map([["Welcome back. Where should we pick up?","欢迎回来。要从哪里继续？"],["Good to see you. What's next?","很高兴见到你。接下来做什么？"],["Hey there, what should we build today?","嗨，今天打算构建点什么？"],["Good to see you","很高兴见到你"]]);
-    const homeGreetingRules = [{"source":"^Welcome back,[ \\t](.+?)\\.\\s*Where should we pick up\\?$","flags":"i","zh":"欢迎回来，$1。要从哪里继续？"},{"source":"^Good to see you,[ \\t](.+?)\\.\\s*What's next\\?$","flags":"i","zh":"很高兴见到你，$1。接下来做什么？"},{"source":"^Hey[ \\t](.+?),\\s*what should we build today\\?$","flags":"i","zh":"嗨，$1，今天打算构建点什么？"},{"source":"^Good to see you,[ \\t](.+?)[.!]?$","flags":"i","zh":"很高兴见到你，$1"}].map(r => ({
+    const homeGreetingRules = [{"source":"^Welcome back,[ \\t]+(.+?)\\s*\\.\\s*Where should we pick up\\?$","flags":"i","zh":"欢迎回来，$1 · 要从哪里继续？"},{"source":"^Good to see you,[ \\t]+(.+?)\\s*\\.\\s*What's next\\?$","flags":"i","zh":"很高兴见到你，$1 · 接下来做什么？"},{"source":"^Hey[ \\t]+(.+?)\\s*,\\s*what should we build today\\?$","flags":"i","zh":"你好，$1 · 今天一起构建什么？"},{"source":"^Good to see you,[ \\t]+(.+?)[.!]?$","flags":"i","zh":"很高兴见到你，$1"}].map(r => ({
       re: new RegExp(r.source, r.flags),
       zh: r.zh
     }));
@@ -271,15 +271,18 @@
       if (attribute === 'aria-label' && key !== 'Dismiss suggestion') return undefined;
       if (attribute && attribute !== 'title' && attribute !== 'aria-label') return undefined;
       if (element) {
+        const isEmptyStageGreeting = isGreeting && !attribute
+          && !element.closest?.('.bg-sidebar, .surface-composer, [data-testid="user-input-step"], [data-testid="agent-response"]')
+          && !document.querySelector('[data-testid="user-input-step"], [data-testid="agent-response"]');
         const inHome = element.closest?.(homeSurface);
         if (element.closest?.(excluded) || element.closest?.(conversationContent)
-          || (!inHome && element.closest?.(conversationView))
-          || (!(inHome && !attribute) && !element.closest?.(isGreeting ? homeHeading : homeControl))) {
+          || (!inHome && !isEmptyStageGreeting && element.closest?.(conversationView))
+          || (!(inHome && !attribute) && !isEmptyStageGreeting && !element.closest?.(isGreeting ? homeHeading : homeControl))) {
           return null;
         }
       }
       const copy = key ? homeSuggestions.get(key) : staticGreetingKey ? homeStaticGreetings.get(staticGreetingKey) : greetingRule.zh;
-      return greetingMatch ? copy.replace('$1', () => greetingMatch[1]) : copy;
+      return greetingMatch ? copy.replace('$1', () => String(greetingMatch[1] || '').trim()) : copy;
     }
 
     const translationCache = new Map();
@@ -424,6 +427,55 @@
       return true;
     }
 
+    const splitGreetingPatterns = [
+      { prefix: 'Hey', suffixRe: /^,?\s*what should we build today\?$/i, zhPrefix: '你好，', zhSuffix: ' · 今天一起构建什么？' },
+      { prefix: 'Welcome back', suffixRe: /^,?\s*Where should we pick up\?$/i, zhPrefix: '欢迎回来，', zhSuffix: ' · 要从哪里继续？' },
+      { prefix: 'Good to see you', suffixRe: /^,?\s*What['\u2019]s next\?$/i, zhPrefix: '很高兴见到你，', zhSuffix: ' · 接下来做什么？' }
+    ];
+
+    function splitHomeGreeting(node) {
+      const parent = node.parentElement;
+      if (!parent || (parent.childNodes?.length || 0) <= 1) return false;
+      if (parent.closest?.('.bg-sidebar, .surface-composer, [data-testid="user-input-step"], [data-testid="agent-response"]')) return false;
+      if (document.querySelector('[data-testid="user-input-step"], [data-testid="agent-response"]')) return false;
+
+      const textParts = [...(parent.childNodes || [])].filter(child => child.nodeType === 3);
+      if (textParts.length < 2) return false;
+
+      const fullOriginal = [...(parent.childNodes || [])].map(child => {
+        if (child.nodeType === 3) {
+          const entry = originals.get(child);
+          return entry && child.nodeValue === entry.last ? entry.original : child.nodeValue;
+        }
+        return child.textContent || '';
+      }).join('').replaceAll('\u2019', "'").trim();
+
+      const matchedRule = homeGreetingRules.find(r => r.re.test(fullOriginal));
+      if (!matchedRule) return false;
+
+      const entry = originals.get(node);
+      const original = entry && node.nodeValue === entry.last ? entry.original : node.nodeValue;
+      const trimmed = original.trim();
+      const firstText = textParts[0];
+      const lastText = textParts[textParts.length - 1];
+
+      for (const pat of splitGreetingPatterns) {
+        if (node === firstText && trimmed === pat.prefix) {
+          if (node.nodeValue !== pat.zhPrefix) node.nodeValue = pat.zhPrefix;
+          originals.set(node, { original, last: pat.zhPrefix, split: true });
+          markTranslated(parent);
+          return true;
+        }
+        if (node === lastText && pat.suffixRe.test(trimmed)) {
+          if (node.nodeValue !== pat.zhSuffix) node.nodeValue = pat.zhSuffix;
+          originals.set(node, { original, last: pat.zhSuffix, split: true });
+          markTranslated(parent);
+          return true;
+        }
+      }
+      return false;
+    }
+
     function restoreExcludedTree(root) {
       if (!originals.size && !attrs.size) return;
       if (root?.nodeType === 3) {
@@ -467,7 +519,7 @@
         restoreText(node);
         return;
       }
-      if (!inExcluded && (splitText(node) || projectDeleteDescription(node))) return;
+      if (!inExcluded && (splitText(node) || projectDeleteDescription(node) || splitHomeGreeting(node))) return;
       const blockedByScope = (menuOnlyLabels.has(trimmed) && !parent.closest(menuContext))
         || (controlOnlyLabels.has(trimmed) && !parent.closest(controlContext));
       const hit = blockedByScope ? null : domTranslation(trimmed, parent, undefined, skipSidebarAndHome);
