@@ -56,6 +56,7 @@
         if (node.dataset.aglgForkBanner !== '1') {
           node.dataset.aglgForkBanner = '1';
         }
+        globalThis.__aglgI18n?.scanNode?.(node);
         syncForkBannerTitle(node);
       }
     }
@@ -66,15 +67,112 @@
     return Boolean(elNode?.closest?.('[data-side-panel-body="true"]'));
   }
 
-  function isSidePanelTransitioning(now = performance.now()) {
-    return now < (state.sidePanelBusyUntil || 0);
+  function cancelIdleMountQueue() {
+    if (state.idleMountHandle) {
+      if (state.idleMountIsIdle && typeof cancelIdleCallback === 'function') {
+        cancelIdleCallback(state.idleMountHandle);
+      } else {
+        cancelAnimationFrame(state.idleMountHandle);
+      }
+      state.idleMountHandle = 0;
+      state.idleMountIsIdle = false;
+    }
+    state.idleMountQueue = [];
   }
 
-  function markSidePanelTransition(ms = 520) {
+  function flushIdleMountSlice() {
+    state.idleMountHandle = 0;
+    state.idleMountIsIdle = false;
+    if (state.disposed || !isPluginUiActive()) {
+      state.idleMountQueue = [];
+      return;
+    }
+    if (
+      (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
+      || state.activeSendFlight
+      || isUiTransitioning()
+    ) {
+      scheduleMount();
+      return;
+    }
+    const nextSlice = state.idleMountQueue.shift();
+    if (typeof nextSlice === 'function') {
+      nextSlice();
+    }
+    if (state.idleMountQueue.length > 0 && !state.disposed) {
+      if (typeof requestIdleCallback === 'function') {
+        state.idleMountIsIdle = true;
+        state.idleMountHandle = requestIdleCallback(flushIdleMountSlice, { timeout: 180 });
+      } else {
+        state.idleMountIsIdle = false;
+        state.idleMountHandle = requestAnimationFrame(flushIdleMountSlice);
+      }
+    }
+  }
+
+  function scheduleIdleMountSlices(slices) {
+    cancelIdleMountQueue();
+    if (!Array.isArray(slices) || !slices.length || state.disposed) return;
+    state.idleMountQueue = slices;
+    if (typeof requestIdleCallback === 'function') {
+      state.idleMountIsIdle = true;
+      state.idleMountHandle = requestIdleCallback(flushIdleMountSlice, { timeout: 180 });
+    } else {
+      state.idleMountIsIdle = false;
+      state.idleMountHandle = requestAnimationFrame(flushIdleMountSlice);
+    }
+  }
+
+  cleanupFns.push(() => {
+    cancelIdleMountQueue();
+    if (state.uiTransitionTimer) {
+      clearTimeout(state.uiTransitionTimer);
+      state.uiTransitionTimer = null;
+    }
+    delete document.documentElement.dataset.aglgTransitioning;
+  });
+
+  function isUiTransitioning(now = performance.now()) {
+    return now < Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0);
+  }
+
+  function isSidePanelTransitioning(now = performance.now()) {
+    return isUiTransitioning(now);
+  }
+
+  function markUiTransition(ms = 380) {
+    const now = performance.now();
+    const until = now + ms;
+    if (until > (state.uiTransitionUntil || 0)) {
+      state.uiTransitionUntil = until;
+    }
+    if (!state.disposed && document.documentElement.dataset.aglgTransitioning !== '1') {
+      document.documentElement.dataset.aglgTransitioning = '1';
+    }
+    if (state.uiTransitionTimer) {
+      clearTimeout(state.uiTransitionTimer);
+      state.uiTransitionTimer = null;
+    }
+    const waitMs = Math.max(60, Math.ceil(Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0) - now) + 12);
+    state.uiTransitionTimer = setTimeout(() => {
+      state.uiTransitionTimer = null;
+      if (state.disposed) return;
+      if (isUiTransitioning()) {
+        markUiTransition(Math.max(80, Math.ceil(Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0) - performance.now())));
+        return;
+      }
+      delete document.documentElement.dataset.aglgTransitioning;
+      globalThis.__aglgI18n?.kickDeferred?.();
+      scheduleMount();
+    }, waitMs);
+  }
+
+  function markSidePanelTransition(ms = 420) {
     const until = performance.now() + ms;
     if (until > (state.sidePanelBusyUntil || 0)) {
       state.sidePanelBusyUntil = until;
     }
+    markUiTransition(ms);
   }
 
   function runMount() {
@@ -87,7 +185,7 @@
     if (
       (typeof isUserActivelyScrolling === 'function' && isUserActivelyScrolling())
       || state.activeSendFlight
-      || isSidePanelTransitioning()
+      || isUiTransitioning()
     ) {
       if (state.activeSendFlight) state.deferredMountAfterFlight = true;
       scheduleMount();
@@ -95,24 +193,12 @@
     }
     state.deferredMountAfterFlight = false;
     syncPaneSurfaceAttrs();
+    mountForkBannerTray();
     mountComposerCapsules();
     mountGitBranchBar();
     if (typeof mountDraftTrays === 'function') mountDraftTrays();
-    mountForkBannerTray();
     mountSidebarEntry();
-    mountSidebarScrollState();
     mountSmoothScroller();
-    refreshActiveResponseExitSnapshots();
-    scanVisibleQueueCards();
-    refreshTrackedQueuedItemRects();
-    mountThinkingOrbs();
-    mountSmoothCarets();
-    mountSettingsEnhancements();
-    mountAttachmentClickability();
-    if (typeof mountAttachmentRefBadges === 'function') mountAttachmentRefBadges();
-    mountSidePanelFilePreviews();
-    if (typeof mountWelcomeLogoMotion === 'function') mountWelcomeLogoMotion();
-    if (typeof mountUpdaterProgress === 'function') mountUpdaterProgress();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
     const convId = activeGroup?.dataset?.convId || '';
@@ -123,7 +209,6 @@
       state.trackedQueuedItems = [];
       state.lastInteractedQueueCard = null;
       void refreshActiveGitBranch(true);
-      if (typeof mountThinkingOrbs === 'function') mountThinkingOrbs();
     }
     const mainBody = document.querySelector('[data-main-content-body="true"]');
     const stepCount = mainBody
@@ -134,6 +219,29 @@
       state.lastObservedStepCount = stepCount;
       scheduleTelemetryRefresh(1100);
     }
+
+    scheduleIdleMountSlices([
+      () => {
+        mountSidebarScrollState();
+        mountSmoothCarets();
+      },
+      () => {
+        mountThinkingOrbs();
+      },
+      () => {
+        mountSidePanelFilePreviews();
+        mountSettingsEnhancements();
+        if (typeof mountWelcomeLogoMotion === 'function') mountWelcomeLogoMotion();
+      },
+      () => {
+        mountAttachmentClickability();
+        if (typeof mountAttachmentRefBadges === 'function') mountAttachmentRefBadges();
+        if (typeof mountUpdaterProgress === 'function') mountUpdaterProgress();
+        scanVisibleQueueCards();
+        refreshTrackedQueuedItemRects();
+        refreshActiveResponseExitSnapshots();
+      }
+    ]);
   }
 
   function scheduleMount() {
@@ -207,6 +315,14 @@
 
   const onDocPointerDown = e => {
     if (e.button === 0) {
+      const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+      if (isPluginUiActive() && targetEl && !targetEl.closest?.('[data-aglg-root]')) {
+        if (targetEl.closest?.('div.bg-sidebar :is([data-testid="conversation-row-history"], .agy-sidebar-row, [data-testid="new-conversation-button"], a[href*="/c/"])')) {
+          markUiTransition(380);
+        } else if (targetEl.closest?.('[data-testid="aux-pane-split"] [data-tab-id], [data-testid="user-message-document-chip"], a[href^="file:"], [data-file-path], [data-path]')) {
+          markSidePanelTransition(420);
+        }
+      }
       captureSendActionFromEventTarget(e.target, { isPointerDown: true });
     }
   };
@@ -521,7 +637,9 @@
     if (state.disposed) return;
     const routeSwitched = syncSmoothStreamConvRoute();
     if (routeSwitched && isPluginUiActive()) {
+      markUiTransition(380);
       syncPaneSurfaceAttrs();
+      mountForkBannerTray();
       if (!branchSwitchRaf && typeof mountGitBranchBar === 'function') {
         branchSwitchRaf = requestAnimationFrame(() => {
           branchSwitchRaf = 0;
@@ -567,7 +685,47 @@
     const responseMarkdownRecords = [];
     const agentResponseRecords = [];
     const isNonPluginNode = n => n?.nodeType === 1 && !n.hasAttribute?.('data-aglg-root') && !n.closest?.('[data-aglg-root]');
-    for (const rec of records) {
+    const fastSkipBulk = (inConvSwitchWindow || isUiTransitioning(nowPerf))
+      && !hasFlyingNow
+      && state.trackedQueuedItems.length === 0
+      && records.length > 16;
+
+    if (fastSkipBulk) {
+      let sawAddedChild = false;
+      for (const rec of records) {
+        if (rec.type !== 'childList') continue;
+        if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-aglg-root]')) continue;
+        if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-side-panel-body="true"]')) {
+          needFilePreviewSync = true;
+          continue;
+        }
+        for (const rn of rec.removedNodes || []) {
+          if (rn.nodeType !== 1) continue;
+          if (rn.matches?.('[data-side-panel-body="true"]')) {
+            markSidePanelTransition(420);
+            break;
+          }
+        }
+        for (const node of rec.addedNodes || []) {
+          if (node.nodeType !== 1 || node.hasAttribute?.('data-aglg-root') || node.closest?.('[data-aglg-root]')) continue;
+          sawAddedChild = true;
+          if (
+            node.matches?.('[data-side-panel-body="true"]')
+            || (node.childElementCount > 0 && node.querySelector?.('[data-side-panel-body="true"]'))
+          ) {
+            needFilePreviewSync = true;
+            markSidePanelTransition(420);
+          } else if (!needDialogSync && (node.matches?.('.agy-dialog, [role="dialog"]') || (node.childElementCount > 0 && node.querySelector?.('.agy-dialog, [role="dialog"]')))) {
+            needDialogSync = true;
+          }
+        }
+      }
+      if (sawAddedChild && isPluginUiActive()) {
+        mountForkBannerTray();
+      }
+      needScheduleMount = true;
+    } else {
+      for (const rec of records) {
       if (rec.type === 'attributes') {
         if (rec.attributeName === 'class' && (isInsideResponseMarkdown(rec.target) || isInsideSidePanelBody(rec.target))) continue;
         if (rec.attributeName === 'data-status') {
@@ -693,6 +851,7 @@
       if (!hasAddedElements && hasRemovedNodes && !targetInsideAgent) {
         needScheduleMount = true;
       }
+    }
     }
 
     if ((hasAddedElements || hasRemovedNodes) && state.activeSendFlight) {

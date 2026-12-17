@@ -325,6 +325,13 @@
     state.lastUserSendIntentTs = 0;
     state.deferredMountAfterFlight = false;
     state.sidePanelBusyUntil = 0;
+    state.uiTransitionUntil = 0;
+    if (state.uiTransitionTimer) {
+      clearTimeout(state.uiTransitionTimer);
+      state.uiTransitionTimer = null;
+    }
+    delete document.documentElement.dataset.aglgTransitioning;
+    if (typeof cancelIdleMountQueue === 'function') cancelIdleMountQueue();
     state.lastFocusedComposer = null;
     state.activeSendFlight?.finish?.(false);
     state.activeSendFlight = null;

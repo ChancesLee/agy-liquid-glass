@@ -924,3 +924,18 @@ html[data-aglg-glass="on"][data-aglg-ui-style="flat"]:not([data-aglg-color-mode=
   color: var(--studio-danger-ink) !important;
   border-color: var(--studio-danger-border, var(--studio-line)) !important;
 }
+
+/* Temporary GPU backdrop-filter pause during conversation switch & side-panel split transitions */
+html[data-aglg-transitioning="1"] :is(
+  .surface-composer-card,
+  .surface-composer-card::before,
+  [data-testid="queued-messages-card"],
+  .surface-composer [data-testid="input-box-bottom-toolbar"],
+  [data-testid="overview-panel-host-sibling"],
+  .aglg-branch-trigger,
+  .aglg-draft-tray,
+  .aglg-toast
+) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

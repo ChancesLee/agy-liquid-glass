@@ -778,6 +778,15 @@
         cancelDeferredWork();
         return;
       }
+      if (document.documentElement?.dataset?.aglgTransitioning === '1') {
+        if (!deferredTimer && (activeDeferred || deferredMainRoots.size > 0 || deferredSidePanelRoots.size > 0)) {
+          deferredTimer = setTimeout(() => {
+            deferredTimer = 0;
+            if (!disposed && !deferredRaf) flushDeferredSlice();
+          }, 160);
+        }
+        return;
+      }
       const sliceStart = performance.now();
       let steps = 0;
       while (activeDeferred || deferredMainRoots.size > 0 || deferredSidePanelRoots.size > 0) {
@@ -935,12 +944,16 @@
         return false;
       };
       const batchMainDefer = added.size > 6;
+      const isUiTransitioningNow = document.documentElement?.dataset?.aglgTransitioning === '1';
       for (const node of added) {
         if (coveredByAncestor(node)) continue;
         if (
-          batchMainDefer
-          && inMainChatBody(node)
-          && (node.nodeType !== 1 || !node.matches?.(`${nativeMenuPopup},${menuRoles}`))
+          (isUiTransitioningNow && records.length > 12 && (node.nodeType !== 1 || !node.matches?.(`${nativeMenuPopup},${menuRoles}`)))
+          || (
+            batchMainDefer
+            && inMainChatBody(node)
+            && (node.nodeType !== 1 || !node.matches?.(`${nativeMenuPopup},${menuRoles}`))
+          )
         ) {
           enqueueDeferredMainRoot(node);
           continue;
@@ -1043,6 +1056,24 @@
       rescan();
     }
 
+    function kickDeferred() {
+      if (disposed || !enabled || hasExternalChineseLocalizer()) return;
+      if (document.documentElement?.dataset?.aglgTransitioning === '1') return;
+      if (!activeDeferred && deferredMainRoots.size === 0 && deferredSidePanelRoots.size === 0) return;
+      if (deferredTimer) {
+        clearTimeout(deferredTimer);
+        deferredTimer = 0;
+      }
+      if (!deferredRaf) {
+        deferredRaf = scheduleFrame(flushDeferredSlice);
+      }
+    }
+
+    function scanNode(node) {
+      if (disposed || !enabled || hasExternalChineseLocalizer() || !node || !node.isConnected) return;
+      scan(node, { allowMainChatBody: true });
+    }
+
     function dispose() {
       disposed = true;
       enabled = false;
@@ -1058,6 +1089,8 @@
     globalThis.__aglgI18n = {
       setEnabled,
       rescan,
+      kickDeferred,
+      scanNode,
       dispose,
       originalText,
       get enabled() { return enabled; }
