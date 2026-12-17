@@ -231,6 +231,9 @@
     if (hold.watchTimer) clearTimeout(hold.watchTimer);
     if (hold.expireTimer) clearTimeout(hold.expireTimer);
     if (hold.fadeTimer) clearTimeout(hold.fadeTimer);
+    if (hold.anim) {
+      try { hold.anim.cancel(); } catch {}
+    }
     hold.el?.remove?.();
   }
 
@@ -241,6 +244,7 @@
     }
     const hold = {
       el: null,
+      anim: null,
       editable: pending.editableEl,
       mo: null,
       onInput: null,
@@ -284,6 +288,16 @@
       }, pending.rawText);
       hold.el = holdEl;
       document.body.append(holdEl);
+      if (typeof holdEl.animate === 'function') {
+        hold.anim = holdEl.animate([
+          { transform: `translate3d(${tr.left.toFixed(2)}px, ${tr.top.toFixed(2)}px, 0)` },
+          { transform: `translate3d(${tr.left.toFixed(2)}px, ${(tr.top - 14).toFixed(2)}px, 0)` }
+        ], {
+          duration: 160,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'forwards'
+        });
+      }
       hold.expireTimer = setTimeout(() => {
         if (state.activeSendHold !== hold || !hold.el?.isConnected) return;
         hold.el.style.transition = 'opacity 120ms ease';
@@ -855,9 +869,15 @@
     return null;
   }
 
+  function readAnimElapsedMs(anim, startedAt) {
+    const ct = anim?.currentTime;
+    if (typeof ct === 'number' && Number.isFinite(ct) && ct > 0) return ct;
+    return Math.max(0, performance.now() - startedAt);
+  }
+
   function buildFlightSpring(x0, y0, vx0, vy0, durMs) {
-    const durSec = Math.max(0.14, (Number(durMs) || 300) / 1000);
-    const omega = 6.4 / durSec;
+    const durSec = Math.max(0.10, (Number(durMs) || 225) / 1000);
+    const omega = 5.5 / durSec;
     const eEnd = Math.exp(-omega * durSec);
     const cx = vx0 + omega * x0;
     const cy = vy0 + omega * y0;
@@ -877,6 +897,12 @@
       endY,
       startedAt: performance.now()
     };
+  }
+
+  function buildLaunchFlightSpring(dx, dy, durMs) {
+    const durSec = Math.max(0.10, (Number(durMs) || 225) / 1000);
+    const omega = 5.5 / durSec;
+    return buildFlightSpring(dx, dy, -0.68 * omega * dx, -0.68 * omega * dy, durMs);
   }
 
   function evalFlightSpring(sp, elapsedMs) {
@@ -920,8 +946,13 @@
     let setupRafId = 0;
     let landingRafId = 0;
     let layoutSyncRafId = 0;
+    let safetyTimer = 0;
     let flightEl = null;
     let flightAnim = null;
+    let corrAnim = null;
+    let corrSpring = null;
+    let stageDone = false;
+    let corrDone = true;
     let bgAnim = null;
     let extraAnims = [];
     let cleanupTrackers = null;
@@ -955,6 +986,18 @@
 
     const disposeFlightLayer = () => {
       clearSendHoldLayer();
+      if (safetyTimer) {
+        clearTimeout(safetyTimer);
+        safetyTimer = 0;
+      }
+      if (corrAnim) {
+        try {
+          corrAnim.onfinish = null;
+          corrAnim.cancel();
+        } catch {}
+      }
+      corrAnim = null;
+      corrSpring = null;
       if (flightAnim) {
         try {
           flightAnim.onfinish = null;
@@ -983,6 +1026,10 @@
       if (finished) return;
       finished = true;
       clearSendHoldLayer();
+      if (safetyTimer) {
+        clearTimeout(safetyTimer);
+        safetyTimer = 0;
+      }
       if (setupRafId) {
         cancelAnimationFrame(setupRafId);
         setupRafId = 0;
@@ -1035,8 +1082,8 @@
                 { opacity: 0 },
                 { opacity: 1 }
               ], {
-                duration: 180,
-                delay: 20,
+                duration: 130,
+                delay: 0,
                 easing: 'cubic-bezier(0.2, 0.72, 0.24, 1)',
                 fill: 'backwards'
               });
@@ -1096,8 +1143,19 @@
 
       const textOffsetX = Number.isFinite(tRect.left - bRect.left) ? Math.max(0, tRect.left - bRect.left) : padLeft;
       const textOffsetY = Number.isFinite(tRect.top - bRect.top) ? Math.max(0, tRect.top - bRect.top) : padTop;
-      const originLeft = (pending.textRect?.left ?? pending.inputRect.left) - textOffsetX;
-      const originTop = (pending.textRect?.top ?? pending.inputRect.top) - textOffsetY;
+      let originTextRect = pending.textRect;
+      if (originTextRect && state.activeSendHold?.el?.isConnected) {
+        const holdRect = state.activeSendHold.el.getBoundingClientRect();
+        if (
+          holdRect.width > 0
+          && Math.abs(holdRect.left - originTextRect.left) < 40
+          && Math.abs(holdRect.top - originTextRect.top) < 40
+        ) {
+          originTextRect = holdRect;
+        }
+      }
+      const originLeft = (originTextRect?.left ?? pending.inputRect.left) - textOffsetX;
+      const originTop = (originTextRect?.top ?? pending.inputRect.top) - textOffsetY;
       const dx = originLeft - anchorX;
       const dy = originTop - anchorY;
       const dist = Math.hypot(dx, dy);
@@ -1108,10 +1166,10 @@
       }
 
       let duration = isBubble
-        ? Math.max(290, Math.min(400, Math.round(255 + dist * 0.20)))
-        : Math.max(210, Math.min(310, Math.round(185 + dist * 0.18)));
+        ? Math.max(200, Math.min(275, Math.round(180 + dist * 0.14)))
+        : Math.max(165, Math.min(230, Math.round(145 + dist * 0.12)));
       if (glideRemMs > duration) {
-        duration = Math.min(430, Math.round(glideRemMs));
+        duration = Math.min(300, Math.round(glideRemMs));
       }
 
       const beforeStyle = getComputedStyle(targetEl, '::before');
@@ -1135,8 +1193,8 @@
           borderRadius: bStyle.borderRadius,
           background: glassSrc.background,
           boxShadow: combinedShadow,
-          opacity: '0',
-          transform: 'scale(0.96)'
+          opacity: '0.18',
+          transform: 'scale(0.97)'
         }
       });
 
@@ -1196,9 +1254,16 @@
       const stageEl = el('div', {
         className: 'aglg-send-flight-stage',
         style: {
-          transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`
+          transform: 'translate3d(0, 0, 0)'
         }
       }, bgEl, bodyEl);
+
+      const corrEl = el('div', {
+        className: 'aglg-send-flight-corr',
+        style: {
+          transform: 'translate3d(0, 0, 0)'
+        }
+      }, stageEl);
 
       flightEl = el('div', {
         className: 'aglg-send-flight',
@@ -1209,7 +1274,7 @@
           height: `${anchorH.toFixed(2)}px`,
           transform: `translate3d(${anchorX.toFixed(2)}px, ${anchorY.toFixed(2)}px, 0)`
         }
-      }, stageEl);
+      }, corrEl);
 
       clearSendHoldLayer();
       document.body.append(flightEl);
@@ -1222,26 +1287,14 @@
       const scroller = findEnclosingScrollParent(targetEl);
       let baseScrollTop = scroller ? scroller.scrollTop : 0;
       let baseScrollLeft = scroller ? scroller.scrollLeft : 0;
-      let flightSpring = buildFlightSpring(dx, dy, 0, 0, duration);
+      const flightSpring = buildLaunchFlightSpring(dx, dy, duration);
 
-      const startSpringAnim = spring => {
-        if (flightAnim) {
-          try {
-            flightAnim.onfinish = null;
-            flightAnim.cancel();
-          } catch {}
-        }
-        flightSpring = spring;
-        flightAnim = stageEl.animate(sampleFlightSpringFrames(spring, 24), {
-          duration: spring.durMs,
-          easing: 'linear',
-          fill: 'forwards'
-        });
-        flightAnim.onfinish = () => finish(true);
+      const tryFinish = () => {
+        if (stageDone && corrDone) finish(true);
       };
 
       const retargetToAnchor = (nextX, nextY, nextW, nextH, minRemainingMs = 0) => {
-        if (finished || !flightEl || !flightSpring || !flightAnim) return;
+        if (finished || !flightEl || !flightAnim) return;
         const deltaX = nextX - anchorX;
         const deltaY = nextY - anchorY;
         if (Number.isFinite(nextW) && nextW > 0 && Math.abs(nextW - anchorW) > 0.5) {
@@ -1252,24 +1305,56 @@
           anchorH = nextH;
           flightEl.style.height = `${anchorH.toFixed(2)}px`;
         }
-        if (Math.hypot(deltaX, deltaY) < 0.5) return;
+        if (Math.hypot(deltaX, deltaY) < 1.5) return;
 
-        const rawCt = Number(flightAnim.currentTime);
-        const elapsedMs = Number.isFinite(rawCt) ? Math.max(0, rawCt) : Math.max(0, performance.now() - flightSpring.startedAt);
-        const curState = evalFlightSpring(flightSpring, elapsedMs);
-        const curVisX = anchorX + curState.x;
-        const curVisY = anchorY + curState.y;
+        let curCorrX = 0;
+        let curCorrY = 0;
+        let curCorrVx = 0;
+        let curCorrVy = 0;
+        if (corrAnim && corrSpring) {
+          const corrElapsed = readAnimElapsedMs(corrAnim, corrSpring.startedAt);
+          const cs = evalFlightSpring(corrSpring, corrElapsed);
+          curCorrX = cs.x;
+          curCorrY = cs.y;
+          curCorrVx = cs.vx;
+          curCorrVy = cs.vy;
+        }
 
         anchorX = nextX;
         anchorY = nextY;
         flightEl.style.transform = `translate3d(${anchorX.toFixed(2)}px, ${anchorY.toFixed(2)}px, 0)`;
 
-        const remDx = curVisX - anchorX;
-        const remDy = curVisY - anchorY;
-        const origRemainingMs = Math.max(0, flightSpring.durMs - elapsedMs);
-        const remDurMs = Math.max(150, Math.min(340, Math.max(origRemainingMs, minRemainingMs || 0)));
+        const newCorrX = curCorrX - deltaX;
+        const newCorrY = curCorrY - deltaY;
+        const stageElapsed = readAnimElapsedMs(flightAnim, flightSpring.startedAt);
+        const stageRemMs = Math.max(0, flightSpring.durMs - stageElapsed);
+        const corrDurMs = Math.max(120, Math.min(240, Math.max(stageRemMs, minRemainingMs || 0)));
 
-        startSpringAnim(buildFlightSpring(remDx, remDy, curState.vx, curState.vy, remDurMs));
+        if (corrAnim) {
+          try {
+            corrAnim.onfinish = null;
+            corrAnim.cancel();
+          } catch {}
+        }
+
+        const isStill = Math.abs(curCorrVx) < 1 && Math.abs(curCorrVy) < 1;
+        corrSpring = isStill
+          ? buildLaunchFlightSpring(newCorrX, newCorrY, corrDurMs)
+          : buildFlightSpring(newCorrX, newCorrY, curCorrVx, curCorrVy, corrDurMs);
+        corrDone = false;
+        corrAnim = corrEl.animate(sampleFlightSpringFrames(corrSpring, 20), {
+          duration: corrSpring.durMs,
+          easing: 'linear',
+          fill: 'both'
+        });
+        const activeCorrAnim = corrAnim;
+        activeCorrAnim.onfinish = () => {
+          if (corrAnim !== activeCorrAnim) return;
+          corrAnim = null;
+          corrSpring = null;
+          corrDone = true;
+          tryFinish();
+        };
       };
 
       const onPassiveScroll = () => {
@@ -1336,13 +1421,24 @@
         targetRo = null;
       };
 
-      // Launch pure GPU compositor critically-damped spring trajectory
-      startSpringAnim(flightSpring);
+      // Launch pure GPU compositor critically-damped spring trajectory (never cancelled mid-flight)
+      flightAnim = stageEl.animate(sampleFlightSpringFrames(flightSpring, 24), {
+        duration: flightSpring.durMs,
+        easing: 'linear',
+        fill: 'both'
+      });
+      flightAnim.onfinish = () => {
+        stageDone = true;
+        tryFinish();
+      };
+      safetyTimer = setTimeout(() => {
+        safetyTimer = 0;
+        if (!finished) finish(true);
+      }, 900);
 
       bgAnim = bgEl.animate([
-        { opacity: 0, transform: 'scale(0.96)', offset: 0 },
-        { opacity: 0, transform: 'scale(0.96)', offset: 0.08 },
-        { opacity: 1, transform: 'scale(1)', offset: 0.56 },
+        { opacity: 0.18, transform: 'scale(0.97)', offset: 0 },
+        { opacity: 1, transform: 'scale(1)', offset: 0.45 },
         { opacity: 1, transform: 'scale(1)', offset: 1 }
       ], {
         duration,
@@ -1354,8 +1450,8 @@
         if (typeof extra.animate === 'function') {
           extraAnims.push(extra.animate([
             { opacity: 0, offset: 0 },
-            { opacity: 0, offset: 0.18 },
-            { opacity: 1, offset: 0.72 },
+            { opacity: 0, offset: 0.12 },
+            { opacity: 1, offset: 0.60 },
             { opacity: 1, offset: 1 }
           ], {
             duration,

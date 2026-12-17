@@ -429,9 +429,9 @@
     if (!anim || !g || anim.playState === 'finished' || anim.playState === 'idle') {
       return { y: 0, v: 0 };
     }
-    const rawCt = Number(anim.currentTime);
-    const elapsedMs = Number.isFinite(rawCt)
-      ? Math.max(0, rawCt)
+    const rawCt = anim.currentTime;
+    const elapsedMs = (typeof rawCt === 'number' && Number.isFinite(rawCt) && rawCt > 0)
+      ? rawCt
       : Math.max(0, performance.now() - g.startedAt);
     const s = elapsedMs / 1000;
     if (s >= g.durSec) {
@@ -458,12 +458,14 @@
     if (!anim || !g || !smoothStream.gpuContentEl || !elNode) return 0;
     if (anim.playState === 'finished' || anim.playState === 'idle') return 0;
     if (!smoothStream.gpuContentEl.contains(elNode)) return 0;
-    const rawCt = Number(anim.currentTime);
-    const elapsedMs = Number.isFinite(rawCt) ? Math.max(0, rawCt) : Math.max(0, performance.now() - g.startedAt);
+    const rawCt = anim.currentTime;
+    const elapsedMs = (typeof rawCt === 'number' && Number.isFinite(rawCt) && rawCt > 0)
+      ? rawCt
+      : Math.max(0, performance.now() - g.startedAt);
     return Math.max(0, Math.round(g.durSec * 1000 - elapsedMs));
   }
 
-  function triggerSendScrollGlide(scroller, jump, newTop, preferredDurMs = 310) {
+  function triggerSendScrollGlide(scroller, jump, newTop, preferredDurMs = 225) {
     const targets = resolveGpuGlideTargets(scroller);
     if (!targets || typeof targets.contentEl.animate !== 'function') return 0;
     const { clipEl, contentEl } = targets;
@@ -485,10 +487,11 @@
       return 0;
     }
 
-    const durSec = Math.max(0.24, Math.min(0.40, (Number(preferredDurMs) || 310) / 1000));
+    const durSec = Math.max(0.18, Math.min(0.27, (Number(preferredDurMs) || 225) / 1000));
     const durMs = Math.round(durSec * 1000);
-    const omega = Math.max(6.2 / durSec, (-curV) / Math.max(1, newY0));
-    const c = curV + omega * newY0;
+    const omega = Math.max(5.5 / durSec, (-curV) / Math.max(1, newY0));
+    const initV = Math.abs(curV) < 1 ? (-0.68 * omega * newY0) : curV;
+    const c = initV + omega * newY0;
     const endY = (newY0 + c * durSec) * Math.exp(-omega * durSec);
 
     const steps = 20;
@@ -531,7 +534,7 @@
     smoothStream.gpuAnim = anim;
     smoothStream.gpuGlide = {
       y0: newY0,
-      v0: curV,
+      v0: initV,
       omega,
       durSec,
       endY,
