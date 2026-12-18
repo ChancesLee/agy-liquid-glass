@@ -459,18 +459,9 @@ html[data-aglg-glass="on"][data-aglg-color-mode="white"] {
   --aglg-stream-halo-2: rgb(96 165 250 / 32%);
 }
 
-/* Smooth Streaming Scroll Stabilization & 4 Selectable Streaming Paradigms */
+/* Smooth Streaming Scroll Stabilization */
 html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-testid="autoscroll-viewport"], .overflow-y-auto.md-table-bleed) {
   overscroll-behavior-y: contain;
-}
-
-[data-aglg-gpu-clip="1"] {
-  overflow-y: clip !important;
-  overflow-x: visible !important;
-}
-
-[data-aglg-gpu-gliding="1"] {
-  will-change: transform;
 }
 
 @keyframes aglg-stream-fade-in {

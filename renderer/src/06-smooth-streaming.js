@@ -295,7 +295,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Smooth Streaming Controller (damped auto-follow + paced token/block reveal)
+  // Smooth Streaming Controller (paced token/block reveal)
   // ---------------------------------------------------------------------------
   const RESPONSE_MD_SELECTOR = '[data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]';
   const AGENT_RESPONSE_SELECTOR = '[data-testid="agent-response"]';
@@ -318,17 +318,10 @@
   const smoothStream = {
     scroller: null,
     cleanupScroller: null,
-    gpuAnim: null,
-    gpuGlide: null,
-    gpuClipEl: null,
-    gpuContentEl: null,
     convSwitchAnim: null,
-    bakingScroll: false,
-    lastMaxScroll: 0,
     lastClientWidth: 0,
     userScrollUntil: 0,
     lastUserScrollTs: 0,
-    lastObservedTop: 0,
     scrollbarDrag: false,
     scrollingTimer: null,
     bootstrappedAt: performance.now(),
@@ -358,21 +351,10 @@
   };
 
   const VALID_SMOOTH_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
-  const STREAM_SCROLL_SPRING_PRESETS = Object.freeze({
-    snappy: Object.freeze({ baseW: 22.0, slope: 0.05, minDur: 0.16, maxDur: 0.34, maxOffsetRatio: 0.28, maxOffsetCap: 200 }),
-    silk: Object.freeze({ baseW: 15.5, slope: 0.045, minDur: 0.24, maxDur: 0.54, maxOffsetRatio: 0.34, maxOffsetCap: 240 }),
-    cinematic: Object.freeze({ baseW: 10.5, slope: 0.032, minDur: 0.34, maxDur: 0.72, maxOffsetRatio: 0.40, maxOffsetCap: 280 })
-  });
 
   function getSmoothStreamStyle() {
     const raw = state.settings.smoothStreamingStyle;
     return VALID_SMOOTH_STREAM_STYLES.has(raw) ? raw : 'liquid';
-  }
-
-  function getSmoothScrollSpringPreset() {
-    const mode = state.settings.smoothStreamingScrollMode || 'off';
-    if (mode === 'off') return null;
-    return STREAM_SCROLL_SPRING_PRESETS[mode] || STREAM_SCROLL_SPRING_PRESETS.silk;
   }
 
   function getSmoothStreamSpeed() {
@@ -565,157 +547,7 @@
     return Number(scroller?.scrollTop) || 0;
   }
 
-  function resolveGpuGlideTargets(scroller) {
-    return hostAdapter.resolveScrollContentTargets(scroller);
-  }
-
-  function evalGpuGlideState() {
-    const anim = smoothStream.gpuAnim;
-    const g = smoothStream.gpuGlide;
-    if (!anim || !g || anim.playState === 'finished' || anim.playState === 'idle') {
-      return { y: 0, v: 0 };
-    }
-    const rawCt = anim.currentTime;
-    const sinceStart = Math.max(0, performance.now() - g.startedAt);
-    const elapsedMs = (anim.startTime !== null && typeof rawCt === 'number' && Number.isFinite(rawCt) && rawCt >= 0)
-      ? rawCt
-      : (anim.startTime === null && sinceStart < 20 ? 0 : sinceStart);
-    const s = elapsedMs / 1000;
-    if (s >= g.durSec) {
-      return { y: 0, v: 0 };
-    }
-    const e = Math.exp(-g.omega * s);
-    const c = g.v0 + g.omega * g.y0;
-    const endY = g.endY || 0;
-    const ratio = g.durSec > 0 ? (s / g.durSec) : 1;
-    const y = Math.max(0, (g.y0 + c * s) * e - endY * ratio * ratio * ratio);
-    const v = Math.min(0, (g.v0 - g.omega * c * s) * e - (g.durSec > 0 ? (3 * endY * ratio * ratio) / g.durSec : 0));
-    return { y, v };
-  }
-
-  function clearGpuGlide({ bakeIntoScrollTop = false } = {}) {
-    const curY = bakeIntoScrollTop ? evalGpuGlideState().y : 0;
-    const anim = smoothStream.gpuAnim;
-    smoothStream.gpuAnim = null;
-    smoothStream.gpuGlide = null;
-    if (anim) {
-      try {
-        anim.onfinish = null;
-        anim.cancel();
-      } catch {}
-    }
-    if (smoothStream.gpuClipEl) {
-      delete smoothStream.gpuClipEl.dataset.aglgGpuClip;
-      smoothStream.gpuClipEl = null;
-    }
-    if (smoothStream.gpuContentEl) {
-      delete smoothStream.gpuContentEl.dataset.aglgGpuGliding;
-      smoothStream.gpuContentEl = null;
-    }
-    const scroller = smoothStream.scroller;
-    if (bakeIntoScrollTop && curY > 0.5 && scroller?.isConnected) {
-      const nextTop = Math.max(0, getCurrentScrollerTop(scroller) - curY);
-      smoothStream.bakingScroll = true;
-      try {
-        scroller.scrollTop = nextTop;
-        smoothStream.lastObservedTop = getCurrentScrollerTop(scroller);
-      } finally {
-        smoothStream.bakingScroll = false;
-      }
-    }
-  }
-
-  function triggerGpuGlideJump(scroller, jump, newTop) {
-    const preset = getSmoothScrollSpringPreset();
-    if (!preset) return;
-    const targets = resolveGpuGlideTargets(scroller);
-    if (!targets || typeof targets.contentEl.animate !== 'function') return;
-    const { clipEl, contentEl } = targets;
-
-    let curY = 0;
-    let curV = 0;
-    if (smoothStream.gpuContentEl === contentEl && smoothStream.gpuAnim) {
-      const stateNow = evalGpuGlideState();
-      curY = stateNow.y;
-      curV = stateNow.v;
-    } else if (smoothStream.gpuAnim || smoothStream.gpuClipEl || smoothStream.gpuContentEl) {
-      clearGpuGlide({ bakeIntoScrollTop: false });
-    }
-
-    const maxOffset = Math.min(preset.maxOffsetCap, Math.max(96, scroller.clientHeight * preset.maxOffsetRatio));
-    if (jump <= 0 && curY <= 0.5) {
-      return;
-    }
-    const newY0 = Math.min(newTop, maxOffset, curY + jump);
-    if (newY0 <= 0.5) {
-      if (smoothStream.gpuAnim) clearGpuGlide({ bakeIntoScrollTop: false });
-      return;
-    }
-
-    // Critically-damped spring sampled for GPU compositor WAAPI playback:
-    // omega >= -curV / newY0 guarantees v0 + omega * y0 >= 0 (strictly monotonic, zero overshoot, C1 velocity continuity).
-    const baseW = preset.baseW + Math.min(12, Math.max(0, newY0 - 60) * preset.slope);
-    const omega = Math.max(baseW, (-curV) / Math.max(1, newY0));
-    const durSec = Math.max(preset.minDur, Math.min(preset.maxDur, (Math.log(Math.max(2, newY0 / 0.25)) + 1.4) / omega));
-    const durMs = Math.round(durSec * 1000);
-    const c = curV + omega * newY0;
-    const endY = Math.max(0, (newY0 + c * durSec) * Math.exp(-omega * durSec));
-
-    const steps = 24;
-    const frames = new Array(steps + 1);
-    frames[0] = { transform: `translate3d(0, ${newY0.toFixed(2)}px, 0)` };
-    for (let i = 1; i < steps; i++) {
-      const ratio = i / steps;
-      const s = ratio * durSec;
-      const y = Math.max(0, (newY0 + c * s) * Math.exp(-omega * s) - endY * ratio * ratio * ratio);
-      frames[i] = { transform: `translate3d(0, ${y.toFixed(2)}px, 0)` };
-    }
-    frames[steps] = { transform: 'translate3d(0, 0px, 0)' };
-
-    const prevAnim = smoothStream.gpuAnim;
-    smoothStream.gpuAnim = null;
-    if (prevAnim) {
-      try {
-        prevAnim.onfinish = null;
-        prevAnim.cancel();
-      } catch {}
-    }
-
-    clipEl.dataset.aglgGpuClip = '1';
-    contentEl.dataset.aglgGpuGliding = '1';
-    smoothStream.gpuClipEl = clipEl;
-    smoothStream.gpuContentEl = contentEl;
-
-    let anim = null;
-    try {
-      anim = contentEl.animate(frames, {
-        duration: durMs,
-        easing: 'linear',
-        fill: 'none'
-      });
-    } catch {
-      clearGpuGlide({ bakeIntoScrollTop: false });
-      return;
-    }
-
-    smoothStream.gpuAnim = anim;
-    smoothStream.gpuGlide = {
-      y0: newY0,
-      v0: curV,
-      omega,
-      durSec,
-      endY,
-      startedAt: performance.now()
-    };
-    anim.onfinish = () => {
-      if (smoothStream.gpuAnim === anim) {
-        clearGpuGlide({ bakeIntoScrollTop: false });
-      }
-    };
-  }
-
   function detachSmoothScroller() {
-    clearGpuGlide({ bakeIntoScrollTop: false });
     clearLiveTurnFloor();
     if (smoothStream.cleanupScroller) {
       try { smoothStream.cleanupScroller(); } catch {}
@@ -729,101 +561,7 @@
 
   function attachSmoothScroller(scroller) {
     smoothStream.scroller = scroller;
-    smoothStream.lastObservedTop = getCurrentScrollerTop(scroller);
-    smoothStream.lastMaxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     smoothStream.lastClientWidth = scroller.clientWidth || 0;
-
-    const hadOwnScrollTo = Object.prototype.hasOwnProperty.call(scroller, 'scrollTo');
-    const prevOwnScrollToDesc = hadOwnScrollTo ? Object.getOwnPropertyDescriptor(scroller, 'scrollTo') : null;
-    const origScrollTo = scroller.scrollTo;
-    const hadOwnScroll = Object.prototype.hasOwnProperty.call(scroller, 'scroll');
-    const prevOwnScrollDesc = hadOwnScroll ? Object.getOwnPropertyDescriptor(scroller, 'scroll') : null;
-    const origScroll = scroller.scroll;
-
-    const canCompensateJump = (jump, newTop, maxScroll, now) => {
-      if (!isSmoothStreamingActive() || !getSmoothScrollSpringPreset()) return false;
-      const maxCompensateJump = Math.max(380, scroller.clientHeight * 0.65);
-      if (
-        smoothStream.scrollbarDrag
-        || now <= smoothStream.userScrollUntil
-        || !isHostGeneratingNow()
-        || isConvSwitching(now)
-        || jump > maxCompensateJump
-        || (maxScroll - newTop) > 64
-      ) {
-        if (jump > maxCompensateJump) {
-          clearGpuGlide({ bakeIntoScrollTop: false });
-        }
-        return false;
-      }
-      return true;
-    };
-
-    const patchScrollMethod = origFn => function patchedScrollMethod(xOrOpts, y) {
-      if (typeof origFn !== 'function') return undefined;
-      const prevObserved = smoothStream.lastObservedTop;
-      const prevMaxScroll = smoothStream.lastMaxScroll;
-      const beforeTop = getCurrentScrollerTop(scroller);
-      const res = origFn.apply(this, arguments);
-      const newTop = getCurrentScrollerTop(scroller);
-      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      const clientWidth = scroller.clientWidth || 0;
-      if (smoothStream.lastClientWidth && Math.abs(clientWidth - smoothStream.lastClientWidth) > 2) {
-        clearLiveTurnFloor();
-      }
-      smoothStream.lastClientWidth = clientWidth;
-      if (isHostStrictlyGeneratingNow() && !isConvSwitching()) {
-        updateLiveTurnFloor();
-      }
-
-      const explicitJump = newTop - beforeTop;
-      const implicitDelta = beforeTop - prevObserved;
-      const now = performance.now();
-      const isUserBusy = smoothStream.scrollbarDrag || now <= smoothStream.userScrollUntil;
-      const hadPassiveClampBeforeCall = Boolean(
-        smoothStream.gpuAnim
-        && !smoothStream.bakingScroll
-        && !isUserBusy
-        && implicitDelta < -1
-        && maxScroll < prevMaxScroll - 0.5
-      );
-      const jump = hadPassiveClampBeforeCall ? (newTop - prevObserved) : explicitJump;
-
-      smoothStream.lastMaxScroll = maxScroll;
-      smoothStream.lastObservedTop = newTop;
-
-      if (jump < -1) {
-        const isPassiveShrinkClamp = Boolean(
-          smoothStream.gpuAnim
-          && !smoothStream.bakingScroll
-          && !isUserBusy
-          && isSmoothStreamingActive()
-          && isHostGeneratingNow()
-          && !isConvSwitching(now)
-          && (maxScroll - newTop) <= 64
-          && maxScroll < prevMaxScroll - 0.5
-        );
-        if (isPassiveShrinkClamp) {
-          triggerGpuGlideJump(scroller, jump, newTop);
-        } else {
-          clearGpuGlide({ bakeIntoScrollTop: false });
-        }
-        return res;
-      }
-      if (jump <= 0.5) {
-        return res;
-      }
-
-      if (canCompensateJump(jump, newTop, maxScroll, now)) {
-        triggerGpuGlideJump(scroller, jump, newTop);
-      }
-      return res;
-    };
-
-    scroller.scrollTo = patchScrollMethod(origScrollTo);
-    if (typeof origScroll === 'function') {
-      scroller.scroll = patchScrollMethod(origScroll);
-    }
 
     const syncFollowReleaseAtBottom = () => {
       if (smoothStream.scrollbarDrag || !isHostGeneratingNow()) return;
@@ -840,36 +578,12 @@
       markUserScrolling(now);
       if (e.deltaY < -0.5) {
         smoothStream.userScrollUntil = now + 1400;
-        clearGpuGlide({ bakeIntoScrollTop: true });
       } else if (e.deltaY > 0.5) {
         syncFollowReleaseAtBottom();
       }
     };
 
     const onScroll = () => {
-      const cur = getCurrentScrollerTop(scroller);
-      const prevObserved = smoothStream.lastObservedTop;
-      const prevMaxScroll = smoothStream.lastMaxScroll;
-      const curMaxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      smoothStream.lastMaxScroll = curMaxScroll;
-      smoothStream.lastObservedTop = cur;
-      if (!smoothStream.bakingScroll && smoothStream.gpuAnim && cur < prevObserved - 1) {
-        const now = performance.now();
-        const isUserBusy = smoothStream.scrollbarDrag || now <= smoothStream.userScrollUntil || isUserActivelyScrolling();
-        const isPassiveShrinkClamp = Boolean(
-          !isUserBusy
-          && isSmoothStreamingActive()
-          && isHostGeneratingNow()
-          && !isConvSwitching(now)
-          && (curMaxScroll - cur) <= 64
-          && curMaxScroll < prevMaxScroll - 0.5
-        );
-        if (isPassiveShrinkClamp) {
-          triggerGpuGlideJump(scroller, cur - prevObserved, cur);
-        } else {
-          clearGpuGlide({ bakeIntoScrollTop: false });
-        }
-      }
       if (smoothStream.scrollbarDrag) {
         const now = performance.now();
         markUserScrolling(now);
@@ -882,14 +596,12 @@
       smoothStream.scrollbarDrag = true;
       markUserScrolling(now);
       smoothStream.userScrollUntil = now + 1400;
-      clearGpuGlide({ bakeIntoScrollTop: true });
     };
 
     const onTouchMove = () => {
       const now = performance.now();
       markUserScrolling(now);
       smoothStream.userScrollUntil = now + 1400;
-      clearGpuGlide({ bakeIntoScrollTop: true });
     };
 
     const isMainChatOverlayScrollbar = target => {
@@ -914,7 +626,6 @@
         smoothStream.scrollbarDrag = true;
         markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
-        clearGpuGlide({ bakeIntoScrollTop: true });
         return;
       }
       if (scroller.contains(elNode)) {
@@ -924,7 +635,6 @@
           smoothStream.scrollbarDrag = true;
           markUserScrolling(now);
           smoothStream.userScrollUntil = now + 1400;
-          clearGpuGlide({ bakeIntoScrollTop: true });
         }
       }
     };
@@ -952,11 +662,9 @@
       if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
         markUserScrolling(now);
         smoothStream.userScrollUntil = now + 1400;
-        clearGpuGlide({ bakeIntoScrollTop: true });
       } else if (e.key === 'End') {
         smoothStream.userScrollUntil = 0;
         smoothStream.scrollbarDrag = false;
-        clearGpuGlide({ bakeIntoScrollTop: false });
       }
     };
 
@@ -982,7 +690,6 @@
         smoothStream.userScrollUntil = 0;
         smoothStream.scrollbarDrag = false;
       }
-      clearGpuGlide({ bakeIntoScrollTop: false });
     };
 
     const onWindowResize = () => {
@@ -1009,7 +716,6 @@
     document.addEventListener('click', onDocClickScrollBtn, true);
 
     smoothStream.cleanupScroller = () => {
-      clearGpuGlide({ bakeIntoScrollTop: false });
       scroller.removeEventListener('wheel', onWheel);
       scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('touchstart', onTouchStart);
@@ -1021,16 +727,6 @@
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onWindowResize);
       document.removeEventListener('click', onDocClickScrollBtn, true);
-      if (hadOwnScrollTo && prevOwnScrollToDesc) {
-        Object.defineProperty(scroller, 'scrollTo', prevOwnScrollToDesc);
-      } else {
-        delete scroller.scrollTo;
-      }
-      if (hadOwnScroll && prevOwnScrollDesc) {
-        Object.defineProperty(scroller, 'scroll', prevOwnScrollDesc);
-      } else {
-        delete scroller.scroll;
-      }
     };
   }
 
@@ -1100,7 +796,6 @@
     delete document.documentElement.dataset.aglgStreamBurst;
     syncLiveStreamingState(false);
     clearStreamExitGhosts();
-    clearGpuGlide({ bakeIntoScrollTop: false });
     return true;
   }
 
@@ -1108,7 +803,7 @@
     const styleId = state.settings.convSwitchStyle || 'fade';
     if (styleId === 'off' || isReducedMotion() || !isPluginUiActive()) return;
     const scroller = getActiveMainScroller();
-    const target = resolveGpuGlideTargets(scroller)?.contentEl || scroller?.firstElementChild;
+    const target = hostAdapter.resolveScrollContentTargets(scroller)?.contentEl || scroller?.firstElementChild;
     if (!target || !target.isConnected || typeof target.animate !== 'function') return;
     if (target.closest?.('.surface-composer, .bg-sidebar')) return;
     if (smoothStream.convSwitchAnim) {
@@ -1164,7 +859,6 @@
       smoothStream.blockHorizon = 0;
       smoothStream.stepHorizon = 0;
       clearStreamExitGhosts();
-      clearGpuGlide({ bakeIntoScrollTop: false });
     }
     if (!scroller) {
       if (smoothStream.scroller) detachSmoothScroller();
@@ -1234,8 +928,6 @@
     const scrollerRect = scroller.getBoundingClientRect();
     const scrollTop = getCurrentScrollerTop(scroller);
     const scrollLeft = scroller.scrollLeft || 0;
-    const activeGlideEl = smoothStream.gpuAnim && smoothStream.gpuContentEl?.isConnected ? smoothStream.gpuContentEl : null;
-    const activeGlideY = activeGlideEl ? evalGpuGlideState().y : 0;
 
     const candidates = [];
     const respStyleCache = new WeakMap();
@@ -1258,10 +950,9 @@
         cs = getComputedStyle(resp);
         respStyleCache.set(resp, cs);
       }
-      const glideOffset = (activeGlideY > 0 && activeGlideEl.contains(elNode)) ? activeGlideY : 0;
       smoothStream.exitSnapshots.set(elNode, {
         contentLeft: rect.left - scrollerRect.left + scrollLeft,
-        contentTop: rect.top - glideOffset - scrollerRect.top + scrollTop,
+        contentTop: rect.top - scrollerRect.top + scrollTop,
         width: rect.width,
         height: rect.height,
         color: cs.color,
@@ -1313,11 +1004,8 @@
     if (!target.textContent?.trim() && !target.querySelector?.('svg, canvas')) return;
 
     const scrollerRect = scroller.getBoundingClientRect();
-    const currentGlideY = (smoothStream.gpuAnim && smoothStream.gpuContentEl?.isConnected)
-      ? evalGpuGlideState().y
-      : 0;
     const left = scrollerRect.left + snap.contentLeft - (scroller.scrollLeft || 0);
-    const top = scrollerRect.top + snap.contentTop - getCurrentScrollerTop(scroller) + currentGlideY;
+    const top = scrollerRect.top + snap.contentTop - getCurrentScrollerTop(scroller);
     if (top + snap.height < scrollerRect.top || top > scrollerRect.bottom) return;
 
     while (smoothStream.exitGhosts.size >= 6) {

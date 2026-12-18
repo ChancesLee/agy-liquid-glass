@@ -2860,24 +2860,6 @@
       syncRangeFill(streamSpeedInput);
     });
 
-    const streamScrollModes = [
-      { id: 'snappy', label: '紧跟' },
-      { id: 'silk', label: '丝滑' },
-      { id: 'cinematic', label: '电影' },
-      { id: 'off', label: '关闭' }
-    ].map(opt => {
-      const btn = el('button', {
-        type: 'button',
-        className: 'aglg-theme-seg-btn',
-        'aria-pressed': (s.smoothStreamingScrollMode || 'off') === opt.id ? 'true' : 'false',
-        onClick: () => void setSmoothStreamingConfig({ smoothStreamingScrollMode: opt.id }, { commit: true })
-      }, opt.label);
-      controlSyncFns.push(() => {
-        btn.setAttribute('aria-pressed', (state.settings.smoothStreamingScrollMode || 'off') === opt.id ? 'true' : 'false');
-      });
-      return btn;
-    });
-
     const streamGroupEl = el('div', { className: s.smoothStreamingEnabled ? 'aglg-setting-subgroup' : 'aglg-setting-subgroup aglg-setting-group-disabled' },
       settingRow({
         title: '流式风格',
@@ -2889,11 +2871,6 @@
         title: '动画速度',
         desc: '调节流式字符推进倍率（0.5x – 2.0x）',
         control: el('div', { className: 'aglg-range-wrap' }, streamSpeedInput, streamSpeedValEl)
-      }),
-      settingRow({
-        title: '跟滚弹簧阻尼',
-        desc: '调节流式吐字时视图自动跟滚的物理缓冲手感',
-        control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': '跟滚弹簧阻尼' }, ...streamScrollModes)
       }),
       settingRow({
         title: '代码块免动画直出',

@@ -596,7 +596,6 @@
     const sanitized = sanitizeSmoothStreamingConfig({ ...state.settings, ...patch });
     if ('smoothStreamingStyle' in patch) cleanPatch.smoothStreamingStyle = sanitized.smoothStreamingStyle;
     if ('smoothStreamingSpeed' in patch) cleanPatch.smoothStreamingSpeed = sanitized.smoothStreamingSpeed;
-    if ('smoothStreamingScrollMode' in patch) cleanPatch.smoothStreamingScrollMode = sanitized.smoothStreamingScrollMode;
     if ('smoothStreamingSkipCodeAnim' in patch) cleanPatch.smoothStreamingSkipCodeAnim = sanitized.smoothStreamingSkipCodeAnim;
     if (Object.keys(cleanPatch).length === 0) return null;
 
@@ -769,11 +768,6 @@
     } else {
       merged.smoothStreamingSpeed = sanitizeSmoothStreamingConfig(nextSettings).smoothStreamingSpeed;
     }
-    if (!nextSettings.smoothStreamingScrollMode) {
-      merged.smoothStreamingScrollMode = prevStreamConfig.smoothStreamingScrollMode;
-    } else {
-      merged.smoothStreamingScrollMode = sanitizeSmoothStreamingConfig(nextSettings).smoothStreamingScrollMode;
-    }
     if (nextSettings.smoothStreamingSkipCodeAnim === undefined) {
       merged.smoothStreamingSkipCodeAnim = prevStreamConfig.smoothStreamingSkipCodeAnim;
     } else {
@@ -860,7 +854,7 @@
     if (!state.pendingSettingKeys.has('smoothStreamingEnabled')) {
       writeStoredSmoothStreaming(merged.smoothStreamingEnabled);
     }
-    if (!['smoothStreamingStyle', 'smoothStreamingSpeed', 'smoothStreamingScrollMode', 'smoothStreamingSkipCodeAnim'].some(k => state.pendingSettingKeys.has(k))) {
+    if (!['smoothStreamingStyle', 'smoothStreamingSpeed', 'smoothStreamingSkipCodeAnim'].some(k => state.pendingSettingKeys.has(k))) {
       writeStoredSmoothStreamingConfig(merged);
     }
     if (!state.pendingSettingKeys.has('sendBubbleStyle')) {

@@ -13,7 +13,6 @@
   const SMOOTH_STREAMING_STORAGE_KEY = 'aglg.smoothStreaming';
   const SMOOTH_STREAMING_CONFIG_STORAGE_KEY = 'aglg.smoothStreamingConfig';
   const VALID_STREAM_STYLES = new Set(['liquid', 'curtain', 'editorial', 'fluid']);
-  const VALID_STREAM_SCROLL_MODES = new Set(['snappy', 'silk', 'cinematic', 'off']);
   const SEND_BUBBLE_STYLE_STORAGE_KEY = 'aglg.sendBubbleStyle';
   const VALID_SEND_BUBBLE_STYLES = new Set(['off', 'editorial', 'spring', 'corner', 'glass', 'diagonal']);
   const CONV_SWITCH_STYLE_STORAGE_KEY = 'aglg.convSwitchStyle';
@@ -147,7 +146,6 @@
     return {
       smoothStreamingStyle: VALID_STREAM_STYLES.has(src.smoothStreamingStyle) ? src.smoothStreamingStyle : 'liquid',
       smoothStreamingSpeed: Math.round(clamped * 10) / 10,
-      smoothStreamingScrollMode: VALID_STREAM_SCROLL_MODES.has(src.smoothStreamingScrollMode) ? src.smoothStreamingScrollMode : 'off',
       smoothStreamingSkipCodeAnim: src.smoothStreamingSkipCodeAnim !== false
     };
   }
@@ -394,7 +392,6 @@
       smoothStreamingEnabled: readStoredSmoothStreaming(),
       smoothStreamingStyle: storedSmoothStreamingConfig.smoothStreamingStyle,
       smoothStreamingSpeed: storedSmoothStreamingConfig.smoothStreamingSpeed,
-      smoothStreamingScrollMode: storedSmoothStreamingConfig.smoothStreamingScrollMode,
       smoothStreamingSkipCodeAnim: storedSmoothStreamingConfig.smoothStreamingSkipCodeAnim,
       sendBubbleStyle: readStoredSendBubbleStyle(),
       convSwitchStyle: readStoredConvSwitchStyle(),
