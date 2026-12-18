@@ -37,6 +37,7 @@ import {
   getSmartCommitStatus,
   installAgyCli,
   openAgyCliLogin,
+  startGitPush,
   startSmartCommitAndPush
 } from '../../lib/git.mjs';
 import { applyPluginUpdate, checkForPluginUpdate, getLocalPluginInfo } from '../../lib/plugin-updater.mjs';
@@ -563,6 +564,9 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'git.smartCommitStatus') {
     return getSmartCommitStatus(appDataDir, params.conversationId || '', { jobId: params.jobId || '' });
+  }
+  if (method === 'git.push') {
+    return startGitPush(appDataDir, params.conversationId || '');
   }
   if (method === 'cli.status') {
     return getAgyCliStatus({ force: Boolean(params.force) });
