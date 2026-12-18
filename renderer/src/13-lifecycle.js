@@ -1184,6 +1184,7 @@
     teardownMountedUi();
     if (typeof stopAllGitCommitPolls === 'function') stopAllGitCommitPolls();
     if (typeof stopAllCompactPolls === 'function') stopAllCompactPolls();
+    if (typeof clearDailyPluginUpdateTimer === 'function') clearDailyPluginUpdateTimer();
     if (typeof disposeHostQuotaSubscription === 'function') disposeHostQuotaSubscription();
     orbIo?.disconnect?.();
     orbInstances.clear();

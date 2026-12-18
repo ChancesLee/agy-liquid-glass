@@ -61,6 +61,60 @@
   transform: scale(1.1) rotate(-6deg);
 }
 
+.aglg-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aglg-nav-update-badge {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--studio-badge-amber);
+  background: color-mix(in srgb, var(--studio-badge-amber) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--studio-badge-amber) 34%, transparent);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    border-color var(--motion-short) var(--motion-ease),
+    transform var(--motion-press) var(--motion-ease);
+}
+
+.aglg-nav-update-badge:hover {
+  background: color-mix(in srgb, var(--studio-badge-amber) 24%, transparent);
+  border-color: color-mix(in srgb, var(--studio-badge-amber) 48%, transparent);
+}
+
+.aglg-nav-update-badge:active {
+  transform: scale(0.95);
+}
+
+.aglg-nav-update-badge[hidden] {
+  display: none !important;
+}
+
+html[data-aglg-color-mode="white"] .aglg-nav-update-badge {
+  color: #b45309;
+  background: rgb(217 119 6 / 10%);
+  border-color: rgb(217 119 6 / 26%);
+}
+
+html[data-aglg-color-mode="white"] .aglg-nav-update-badge:hover {
+  background: rgb(217 119 6 / 16%);
+  border-color: rgb(217 119 6 / 38%);
+}
+
 /* Dashboard Centered Modal Host (aligns with Kollektiva StudioDialog) */
 .aglg-shell {
   position: fixed;

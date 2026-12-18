@@ -814,27 +814,87 @@
     }
   }
 
+  let dailyPluginUpdateTimer = null;
+  let dailyPluginUpdateAttempted = false;
+
+  function clearDailyPluginUpdateTimer() {
+    if (dailyPluginUpdateTimer !== null) {
+      clearTimeout(dailyPluginUpdateTimer);
+      dailyPluginUpdateTimer = null;
+    }
+  }
+
+  function syncSidebarUpdateBadge() {
+    const up = state.pluginUpdate;
+    const navBtn = (state.navBtnEl && state.navBtnEl.isConnected)
+      ? state.navBtnEl
+      : document.querySelector('[data-testid="aglg-sidebar-nav-btn"]');
+    const badge = navBtn?.querySelector?.('[data-aglg-nav-update="1"]');
+    if (!badge) return;
+
+    const show = Boolean(up.hasUpdate && up.latestVersion && !up.restarting);
+    badge.hidden = !show;
+    if (show) {
+      const firstNote = Array.isArray(up.notes) && up.notes.length ? String(up.notes[0] || '').trim() : '';
+      const tip = firstNote
+        ? `发现新版本 v${up.latestVersion}：${firstNote}（点击前往设置更新）`
+        : `发现新版本 v${up.latestVersion}，点击前往设置更新`;
+      badge.title = tip;
+      badge.setAttribute('aria-label', `发现新版本 v${up.latestVersion}，前往设置更新`);
+    } else {
+      badge.removeAttribute('title');
+      badge.removeAttribute('aria-label');
+    }
+  }
+
+  function persistPluginUpdateCache(up = state.pluginUpdate) {
+    if (typeof writeStoredPluginUpdateCache !== 'function') return;
+    writeStoredPluginUpdateCache({
+      date: up.lastCheckedDate || getLocalCalendarDateKey(),
+      checkedAt: up.checkedAt || Date.now(),
+      currentVersion: up.currentVersion,
+      latestVersion: up.latestVersion,
+      hasUpdate: up.hasUpdate,
+      isSymlink: up.isSymlink,
+      notes: up.notes,
+      notesSource: up.notesSource
+    });
+  }
+
   async function fetchPluginUpdateInfo() {
     if (state.disposed || state.pluginUpdate.infoLoaded) return;
     try {
       const res = await callHost('pluginUpdate.info', {}, 8000);
       if (res && !state.disposed) {
-        state.pluginUpdate.infoLoaded = true;
-        state.pluginUpdate.currentVersion = String(res.currentVersion || '');
-        state.pluginUpdate.isSymlink = Boolean(res.isSymlink);
+        const up = state.pluginUpdate;
+        up.infoLoaded = true;
+        up.currentVersion = String(res.currentVersion || '');
+        up.isSymlink = Boolean(res.isSymlink);
+        if (
+          up.hasUpdate
+          && up.currentVersion
+          && up.latestVersion
+          && typeof comparePluginSemver === 'function'
+          && comparePluginSemver(up.latestVersion, up.currentVersion) <= 0
+        ) {
+          up.hasUpdate = false;
+          persistPluginUpdateCache(up);
+        }
       }
     } catch {}
+    syncSidebarUpdateBadge();
     syncAgyCliSettingsUi();
   }
 
-  async function handleCheckPluginUpdate() {
+  async function handleCheckPluginUpdate({ silent = false } = {}) {
     const up = state.pluginUpdate;
     if (state.disposed || up.checking || up.updating || up.restarting) return;
     up.checking = true;
-    up.error = '';
+    if (!silent) up.error = '';
     syncAgyCliSettingsUi();
     try {
       const res = await callHost('pluginUpdate.check', {}, 20000);
+      if (state.disposed) return;
       up.infoLoaded = true;
       up.checked = true;
       up.currentVersion = String(res?.currentVersion || up.currentVersion || '');
@@ -845,18 +905,23 @@
       up.notesSource = String(res?.notesSource || 'none');
       up.notesExpanded = false;
       up.checkedAt = Number(res?.checkedAt || Date.now());
+      up.lastCheckedDate = getLocalCalendarDateKey();
       up.error = '';
-      if (!up.hasUpdate && up.latestVersion) {
+      persistPluginUpdateCache(up);
+      if (!silent && !up.hasUpdate && up.latestVersion) {
         showToast(`当前已是最新版本 v${up.latestVersion}`);
       }
     } catch (err) {
-      const raw = String(err?.message || '');
-      up.error = /Unknown RPC method:\s*pluginUpdate\.check/i.test(raw)
-        ? '后台服务尚未加载更新接口，请在插件管理中重开 Vantage'
-        : (raw || '检查更新失败');
-      showToast(up.error, true);
+      if (!silent) {
+        const raw = String(err?.message || '');
+        up.error = /Unknown RPC method:\s*pluginUpdate\.check/i.test(raw)
+          ? '后台服务尚未加载更新接口，请在插件管理中重开 Vantage'
+          : (raw || '检查更新失败');
+        showToast(up.error, true);
+      }
     } finally {
       up.checking = false;
+      syncSidebarUpdateBadge();
       syncAgyCliSettingsUi();
     }
   }
@@ -876,6 +941,7 @@
         up.hasUpdate = false;
         up.restarting = Boolean(res.relaunched);
         up.error = '';
+        persistPluginUpdateCache(up);
         showToast(
           res.relaunched
             ? `已更新至 v${nextVer}，正在重启 Antigravity...`
@@ -893,11 +959,34 @@
       showToast(up.error, true);
     } finally {
       up.updating = false;
+      syncSidebarUpdateBadge();
       syncAgyCliSettingsUi();
     }
   }
 
-  function openSettingsTab() {
+  function scheduleDailyPluginUpdateCheck() {
+    if (dailyPluginUpdateAttempted || state.disposed || !isPluginUiActive()) return;
+    dailyPluginUpdateAttempted = true;
+    const today = typeof getLocalCalendarDateKey === 'function' ? getLocalCalendarDateKey() : '';
+    const stored = typeof readStoredPluginUpdateCache === 'function' ? readStoredPluginUpdateCache() : null;
+    if (today && stored?.date === today) {
+      if (stored.hasUpdate) {
+        void fetchPluginUpdateInfo();
+      } else {
+        syncSidebarUpdateBadge();
+      }
+      return;
+    }
+    clearDailyPluginUpdateTimer();
+    dailyPluginUpdateTimer = setTimeout(() => {
+      dailyPluginUpdateTimer = null;
+      if (!state.disposed && isPluginUiActive()) {
+        void handleCheckPluginUpdate({ silent: true });
+      }
+    }, 3500);
+  }
+
+  function openSettingsTab({ focusUpdate = false } = {}) {
     if (!state.dashboardOpen) {
       state.activeTab = 'settings';
       openDashboard();
@@ -906,6 +995,16 @@
     }
     void fetchAgyCliStatus(false);
     void fetchPluginUpdateInfo();
+    if (focusUpdate) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const target = state.shellEl?.querySelector('[data-aglg-setting-section="plugin-update"]');
+          if (target) {
+            target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }
+        });
+      });
+    }
   }
 
   let dashboardOpenRafId = 0;
@@ -3120,18 +3219,22 @@
           control: cliActionsEl
         }),
         cliErrEl,
-        settingRow({
-          className: 'aglg-cli-row',
-          noBorder: true,
-          headNode: el('div', { className: 'aglg-cli-meta' },
-            el('div', { className: 'aglg-update-title-row' },
-              el('span', { className: 'aglg-setting-label' }, 'Vantage 插件版本'),
-              updateVerEl
+        (() => {
+          const r = settingRow({
+            className: 'aglg-cli-row',
+            noBorder: true,
+            headNode: el('div', { className: 'aglg-cli-meta' },
+              el('div', { className: 'aglg-update-title-row' },
+                el('span', { className: 'aglg-setting-label' }, 'Vantage 插件版本'),
+                updateVerEl
+              ),
+              updateSubEl
             ),
-            updateSubEl
-          ),
-          control: updateActionsEl
-        }),
+            control: updateActionsEl
+          });
+          r.dataset.aglgSettingSection = 'plugin-update';
+          return r;
+        })(),
         updateNotesEl,
         updateErrEl
       )
@@ -3312,6 +3415,16 @@
 
     let wrap = targetParent.querySelector(':scope > [data-aglg-root="sidebar-nav"]');
     if (!wrap) {
+      const updateBadge = el('span', {
+        className: 'aglg-nav-update-badge',
+        'data-aglg-nav-update': '1',
+        hidden: true,
+        onClick: ev => {
+          ev.stopPropagation();
+          openSettingsTab({ focusUpdate: true });
+        }
+      }, '新版本');
+
       const btn = el('button', {
         type: 'button',
         className: 'aglg-nav-btn',
@@ -3320,7 +3433,7 @@
           if (state.dashboardOpen) closeDashboard();
           else openDashboard();
         }
-      }, buildBrandSvg(), el('span', null, 'Vantage'));
+      }, buildBrandSvg(), el('span', { className: 'aglg-nav-label' }, 'Vantage'), updateBadge);
 
       if (state.dashboardOpen) btn.setAttribute('aria-current', 'page');
       state.navBtnEl = btn;
@@ -3332,5 +3445,7 @@
       }
       targetParent.insertBefore(wrap, anchor?.nextSibling || null);
     }
+    syncSidebarUpdateBadge();
+    scheduleDailyPluginUpdateCheck();
   }
 

@@ -23,6 +23,7 @@
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const LIVE_QUOTA_SNAPSHOT_STORAGE_KEY = 'aglg.liveQuotaSnapshot';
   const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
+  const PLUGIN_UPDATE_DAILY_STORAGE_KEY = 'aglg.pluginUpdateDaily';
   const USD_TO_CNY = 7.25;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const VALID_ORB_STATES = new Set([
@@ -308,10 +309,80 @@
     } catch {}
   }
 
+  function getLocalCalendarDateKey(ts = Date.now()) {
+    const d = new Date(ts);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function comparePluginSemver(a, b) {
+    const parse = v => {
+      const clean = String(v || '').trim().replace(/^v/i, '').split('-')[0];
+      const parts = clean.split('.').map(part => {
+        const n = Number.parseInt(part, 10);
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      });
+      return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+    };
+    const pa = parse(a);
+    const pb = parse(b);
+    for (let i = 0; i < 3; i++) {
+      if (pa[i] > pb[i]) return 1;
+      if (pa[i] < pb[i]) return -1;
+    }
+    return 0;
+  }
+
+  function readStoredPluginUpdateCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PLUGIN_UPDATE_DAILY_STORAGE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return null;
+      const date = typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : '';
+      if (!date) return null;
+      const checkedAt = Number(raw.checkedAt);
+      return {
+        date,
+        checkedAt: Number.isFinite(checkedAt) && checkedAt > 0 ? checkedAt : 0,
+        currentVersion: String(raw.currentVersion || '').trim().replace(/^v/i, ''),
+        latestVersion: String(raw.latestVersion || '').trim().replace(/^v/i, ''),
+        hasUpdate: Boolean(raw.hasUpdate),
+        isSymlink: Boolean(raw.isSymlink),
+        notes: Array.isArray(raw.notes) ? raw.notes.filter(n => typeof n === 'string' && n.trim()).slice(0, 12) : [],
+        notesSource: typeof raw.notesSource === 'string' ? raw.notesSource : 'none'
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeStoredPluginUpdateCache(payload) {
+    try {
+      if (!payload || typeof payload !== 'object') return;
+      const date = typeof payload.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.date)
+        ? payload.date
+        : getLocalCalendarDateKey();
+      const record = {
+        date,
+        checkedAt: Number(payload.checkedAt) || Date.now(),
+        currentVersion: String(payload.currentVersion || '').trim().replace(/^v/i, ''),
+        latestVersion: String(payload.latestVersion || '').trim().replace(/^v/i, ''),
+        hasUpdate: Boolean(payload.hasUpdate),
+        isSymlink: Boolean(payload.isSymlink),
+        notes: Array.isArray(payload.notes) ? payload.notes.filter(n => typeof n === 'string' && n.trim()).slice(0, 12) : [],
+        notesSource: typeof payload.notesSource === 'string' ? payload.notesSource : 'none'
+      };
+      localStorage.setItem(PLUGIN_UPDATE_DAILY_STORAGE_KEY, JSON.stringify(record));
+    } catch {}
+  }
+
   const storedOrbs = readStoredOrbsSettings();
   const storedGlassOptics = readStoredGlassOptics();
   const storedSmoothStreamingConfig = readStoredSmoothStreamingConfig();
   const storedLiveQuota = readStoredLiveQuotaSnapshot();
+  const storedPluginUpdate = readStoredPluginUpdateCache();
+  const todayPluginUpdateDate = getLocalCalendarDateKey();
 
   const state = {
     disposed: false,
@@ -396,15 +467,16 @@
       checking: false,
       updating: false,
       restarting: false,
-      checked: false,
-      currentVersion: '',
-      latestVersion: '',
-      hasUpdate: false,
-      isSymlink: false,
-      notes: [],
-      notesSource: 'none',
+      checked: Boolean(storedPluginUpdate && storedPluginUpdate.date === todayPluginUpdateDate),
+      currentVersion: storedPluginUpdate?.currentVersion || '',
+      latestVersion: storedPluginUpdate?.latestVersion || '',
+      hasUpdate: Boolean(storedPluginUpdate?.hasUpdate),
+      isSymlink: Boolean(storedPluginUpdate?.isSymlink),
+      notes: Array.isArray(storedPluginUpdate?.notes) ? storedPluginUpdate.notes : [],
+      notesSource: storedPluginUpdate?.notesSource || 'none',
       notesExpanded: false,
-      checkedAt: 0,
+      checkedAt: storedPluginUpdate?.checkedAt || 0,
+      lastCheckedDate: storedPluginUpdate?.date || '',
       error: ''
     },
     searchFilter: '',
