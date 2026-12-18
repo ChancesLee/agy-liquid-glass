@@ -384,6 +384,9 @@
         if (typeof syncLiveQuotaFromStore === 'function') {
           syncLiveQuotaFromStore({ silent: true });
         }
+        if (typeof requestLiveQuotaRefresh === 'function') {
+          void requestLiveQuotaRefresh();
+        }
       } else {
         void refreshActiveTelemetry();
       }
@@ -403,6 +406,9 @@
       if (typeof syncLiveQuotaFromStore === 'function') {
         syncLiveQuotaFromStore({ silent: true });
       }
+      if (typeof requestLiveQuotaRefresh === 'function') {
+        void requestLiveQuotaRefresh();
+      }
     } else {
       void refreshActiveTelemetry();
     }
@@ -412,41 +418,19 @@
     const q = state.liveQuota;
     const now = Date.now();
 
-    const handleRefreshClick = ev => {
-      ev.stopPropagation();
-      if (typeof syncLiveQuotaFromStore === 'function') {
-        syncLiveQuotaFromStore({ silent: false, notifyUnchanged: true });
-      }
-    };
-
     popEl.append(
       el('div', { className: 'aglg-pop-head' },
         el('span', { className: 'aglg-pop-title' }, '用量'),
-        el('button', {
-          type: 'button',
-          className: 'aglg-pop-refresh',
-          title: '从宿主缓存同步额度（零额外请求）',
-          'aria-label': '同步用量',
-          onClick: handleRefreshClick
-        }, buildRefreshSvg(false))
+        q.loading ? el('span', { className: 'aglg-muted', style: { fontSize: '11px' } }, '更新中...') : null
       )
     );
 
     if (!q.groups.length) {
       popEl.append(
-        el('div', { className: 'aglg-pop-row' },
-          el('span', { className: 'aglg-muted', style: { fontSize: '12px' } }, '等待宿主同步官方额度，打开原生设置或用量页后将自动同步'),
-          el('button', {
-            type: 'button',
-            className: 'aglg-btn',
-            style: { minHeight: '26px', padding: '0 10px', fontSize: '12px', flexShrink: '0' },
-            onClick: handleRefreshClick
-          }, '重新检查')
+        el('div', { className: 'aglg-muted', style: { fontSize: '12px' } },
+          q.loading ? '正在获取官方额度...' : '点击底栏用量胶囊将自动获取官方额度'
         )
       );
-      if (q.notice) {
-        popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, q.notice));
-      }
       return;
     }
 
@@ -482,14 +466,14 @@
       );
     }
 
-    if (q.notice) {
-      popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, q.notice));
-    } else if (q.fetchedAt) {
+    if (q.fetchedAt) {
       const postSync = typeof getPostSyncLocalUsage === 'function'
         ? getPostSyncLocalUsage(q.fetchedAt)
         : { count: 0, usd: 0 };
       const deltaText = postSync.count > 0 ? ` · 同步后本机 +${postSync.count} 次` : '';
-      const prefix = q.source === 'cache' ? '缓存快照' : '宿主同步于';
+      const prefix = q.source === 'cli'
+        ? 'CLI 同步于'
+        : (q.source === 'cache' ? '缓存快照' : '宿主同步于');
       popEl.append(el('div', { className: 'aglg-muted', style: { marginTop: '6px' } }, `${prefix} ${fmtTime(q.fetchedAt)}${deltaText}`));
     }
   }

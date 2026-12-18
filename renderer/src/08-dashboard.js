@@ -307,6 +307,9 @@
       if (typeof syncLiveQuotaFromStore === 'function') {
         syncLiveQuotaFromStore({ silent: true });
       }
+      if (state.activeTab === 'monitor') {
+        void requestLiveQuotaRefresh();
+      }
       const { weeklyStartMs, weeklyPoolStarts } = getLiveWeeklyWindows();
       state.dashboardData = await callHost('telemetry.dashboard', {
         range: state.range,
@@ -390,6 +393,7 @@
   let lastHostQuotaEntryRef = null;
   let lastHostQuotaStamp = 0;
   let hostQuotaSyncScheduled = false;
+  let liveQuotaRefreshPromise = null;
 
   function findHostReduxStore() {
     const providers = findHostProviders();
@@ -506,6 +510,65 @@
     return { count, usd };
   }
 
+  function notifyLiveQuotaSubscribers({ rerender = true } = {}) {
+    if (state.disposed) return;
+    if (rerender) {
+      for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
+        if (typeof updateComposerGroup === 'function') {
+          updateComposerGroup(group, group.dataset.convId || '');
+        }
+      }
+      if (state.activePopover?.kind === 'quota' && state.activePopover.el?.isConnected && typeof renderPopoverContent === 'function') {
+        renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
+      }
+      if (state.dashboardOpen && state.activeTab === 'monitor') {
+        renderDashboardViewportOnly();
+      }
+    }
+  }
+
+  function applyLiveQuotaSnapshot(rawOrNormalizedGroups, fetchedAt, source, { isNormalized = false, notifyUnchanged = false } = {}) {
+    if (state.disposed) return { synced: false, updated: false };
+    const groups = isNormalized
+      ? (Array.isArray(rawOrNormalizedGroups) ? rawOrNormalizedGroups : [])
+      : normalizeQuotaGroups(rawOrNormalizedGroups);
+    if (!groups.length) return { synced: false, updated: false };
+
+    const prevHadGroups = state.liveQuota.groups.length > 0;
+    const prevSig = quotaGroupsSig(state.liveQuota.groups);
+    const nextSig = quotaGroupsSig(groups);
+    const nextFetchedAt = Number(fetchedAt) || state.liveQuota.fetchedAt || Date.now();
+    const changed = prevSig !== nextSig
+      || state.liveQuota.fetchedAt !== nextFetchedAt
+      || state.liveQuota.source !== source;
+
+    state.liveQuota.groups = groups;
+    state.liveQuota.fetchedAt = nextFetchedAt;
+    state.liveQuota.source = source;
+    state.liveQuota.error = '';
+    state.liveQuota.loading = false;
+    if (changed) {
+      state.liveQuota.notice = '';
+      writeStoredLiveQuotaSnapshot(groups, nextFetchedAt);
+    }
+
+    notifyLiveQuotaSubscribers({ rerender: changed || notifyUnchanged });
+
+    if (
+      state.dashboardOpen
+      && (!prevHadGroups || state.dashboardData?.rangeWindow?.source === 'rolling-7d')
+      && !state.dashboardLoading
+      && !state.dashboardSilentRefreshing
+    ) {
+      queueMicrotask(() => {
+        if (!state.disposed && state.dashboardOpen) {
+          void loadDashboardData({ silent: true });
+        }
+      });
+    }
+    return { synced: true, updated: changed };
+  }
+
   function syncLiveQuotaFromStore({ silent = true, notifyUnchanged = false } = {}) {
     if (state.disposed) return { synced: false, updated: false };
     const store = ensureHostQuotaSubscription();
@@ -515,75 +578,91 @@
     if (groups.length > 0) {
       lastHostQuotaEntryRef = snap.entryRef;
       lastHostQuotaStamp = snap.fetchedAt;
-      const prevHadGroups = state.liveQuota.groups.length > 0;
-      const prevSig = quotaGroupsSig(state.liveQuota.groups);
-      const nextSig = quotaGroupsSig(groups);
       const nextFetchedAt = snap.fetchedAt || state.liveQuota.fetchedAt || Date.now();
-      const changed = prevSig !== nextSig
-        || state.liveQuota.fetchedAt !== nextFetchedAt
-        || state.liveQuota.source !== 'store';
-
-      state.liveQuota.groups = groups;
-      state.liveQuota.fetchedAt = nextFetchedAt;
-      state.liveQuota.source = 'store';
-      state.liveQuota.error = '';
-      state.liveQuota.loading = false;
-      if (notifyUnchanged) {
-        state.liveQuota.notice = changed ? '已同步宿主最新额度' : '当前已是宿主最新缓存';
-      } else if (changed) {
-        state.liveQuota.notice = '';
-      }
-      if (changed) {
-        writeStoredLiveQuotaSnapshot(groups, nextFetchedAt);
-      }
-
-      if (changed || notifyUnchanged) {
-        for (const group of document.querySelectorAll('[data-aglg-root="composer"]')) {
-          if (typeof updateComposerGroup === 'function') {
-            updateComposerGroup(group, group.dataset.convId || '');
-          }
-        }
-        if (state.activePopover?.kind === 'quota' && state.activePopover.el?.isConnected && typeof renderPopoverContent === 'function') {
-          renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
-        }
-        if (state.dashboardOpen && state.activeTab === 'monitor') {
-          renderDashboardViewportOnly();
-        }
-      }
-
       if (
-        state.dashboardOpen
-        && (!prevHadGroups || state.dashboardData?.rangeWindow?.source === 'rolling-7d')
-        && !state.dashboardLoading
-        && !state.dashboardSilentRefreshing
+        state.liveQuota.groups.length > 0
+        && (state.liveQuota.source === 'cli' || state.liveQuota.source === 'host')
+        && nextFetchedAt <= (state.liveQuota.fetchedAt || 0)
       ) {
-        queueMicrotask(() => {
-          if (!state.disposed && state.dashboardOpen) {
-            void loadDashboardData({ silent: true });
-          }
-        });
+        state.liveQuota.loading = false;
+        return { synced: true, updated: false };
       }
-      return { synced: true, updated: changed };
+      return applyLiveQuotaSnapshot(groups, nextFetchedAt, 'store', { isNormalized: true, notifyUnchanged });
     }
 
     state.liveQuota.loading = false;
     state.liveQuota.error = '';
-    if (notifyUnchanged) {
-      state.liveQuota.notice = state.liveQuota.groups.length
-        ? '宿主尚未刷新额度，当前显示上次缓存快照'
-        : '宿主尚未加载额度，打开原生设置/用量页后将自动同步';
-      if (state.activePopover?.kind === 'quota' && state.activePopover.el?.isConnected && typeof renderPopoverContent === 'function') {
-        renderPopoverContent(state.activePopover.el, 'quota', state.activePopover.convId);
-      }
-      if (state.dashboardOpen && state.activeTab === 'monitor') {
-        renderDashboardViewportOnly();
-      }
-    } else if (!silent && !state.liveQuota.groups.length) {
+    if (!silent && !state.liveQuota.groups.length) {
       if (state.dashboardOpen && state.activeTab === 'monitor') {
         renderDashboardViewportOnly();
       }
     }
     return { synced: false, updated: false };
+  }
+
+  async function requestLiveQuotaRefresh() {
+    if (state.disposed || document.hidden || !isPluginUiActive()) return false;
+    if (liveQuotaRefreshPromise) return liveQuotaRefreshPromise;
+
+    state.liveQuota.loading = true;
+    state.liveQuota.error = '';
+    if (
+      (state.activePopover?.kind === 'quota' && state.activePopover.el?.isConnected)
+      || (state.dashboardOpen && state.activeTab === 'monitor')
+    ) {
+      notifyLiveQuotaSubscribers({ rerender: true });
+    }
+
+    liveQuotaRefreshPromise = (async () => {
+      try {
+        try {
+          const cliRes = await callHost('cli.usage', {}, 15000);
+          if (state.disposed) return false;
+          if (cliRes?.ok && Array.isArray(cliRes.groups) && cliRes.groups.length > 0) {
+            applyLiveQuotaSnapshot(cliRes.groups, cliRes.fetchedAt || Date.now(), 'cli', { isNormalized: true, notifyUnchanged: true });
+            return true;
+          }
+        } catch {}
+
+        if (state.disposed) return false;
+        try {
+          const providers = findHostProviders();
+          const svc = providers.find(v => typeof v?.retrieveUserQuotaSummary === 'function')
+            || providers.find(v => typeof v?.forkConversation === 'function')
+            || null;
+          const ccs = providers.find(v => typeof v?.core?.cloudCodeService?.retrieveUserQuotaSummary === 'function')?.core?.cloudCodeService
+            || providers.find(v => typeof v?.cloudCodeService?.retrieveUserQuotaSummary === 'function')?.cloudCodeService
+            || null;
+
+          let reply = null;
+          if (typeof svc?.retrieveUserQuotaSummary === 'function') {
+            reply = await svc.retrieveUserQuotaSummary({ forceRefresh: true });
+          } else if (typeof ccs?.retrieveUserQuotaSummary === 'function') {
+            reply = await ccs.retrieveUserQuotaSummary(true);
+          }
+          if (state.disposed) return false;
+          const rawGroups = reply?.response?.groups || reply?.groups || [];
+          const normalized = normalizeQuotaGroups(rawGroups);
+          if (normalized.length > 0) {
+            applyLiveQuotaSnapshot(normalized, Number(reply?.fetchedAt) || Date.now(), 'host', { isNormalized: true, notifyUnchanged: true });
+            return true;
+          }
+        } catch {}
+
+        if (!state.disposed) {
+          syncLiveQuotaFromStore({ silent: true });
+        }
+        return false;
+      } finally {
+        state.liveQuota.loading = false;
+        liveQuotaRefreshPromise = null;
+        if (!state.disposed) {
+          notifyLiveQuotaSubscribers({ rerender: true });
+        }
+      }
+    })();
+
+    return liveQuotaRefreshPromise;
   }
 
   function navigateToConversation(convId) {
@@ -1831,19 +1910,18 @@
     const now = Date.now();
     const poolUsage = state.dashboardData?.quotaPools || {};
 
-    const handleRefreshClick = () => {
-      syncLiveQuotaFromStore({ silent: false, notifyUnchanged: true });
-    };
-
     const postSync = getPostSyncLocalUsage(q.fetchedAt);
     const deltaNote = postSync.count > 0
       ? ` · 同步后本机 +${postSync.count} 次 (${fmtMoney(postSync.usd)})`
       : '';
-    const statusMeta = q.notice
-      ? `· ${q.notice}`
+    const sourcePrefix = q.source === 'cli'
+      ? '· CLI 同步于 '
+      : (q.source === 'cache' ? '· 缓存快照 ' : '· 宿主同步于 ');
+    const statusMeta = q.loading
+      ? '· 正在更新额度...'
       : (q.fetchedAt
-        ? `${q.source === 'cache' ? '· 缓存快照 ' : '· 宿主同步于 '}${fmtTime(q.fetchedAt)}${deltaNote}`
-        : '· 等待宿主同步');
+        ? `${sourcePrefix}${fmtTime(q.fetchedAt)}${deltaNote}`
+        : '· 点击额度胶囊或打开此页同步');
 
     const toolbar = el('div', { className: 'aglg-section-bar' },
       el('div', { className: 'aglg-section-bar-left' },
@@ -1854,14 +1932,7 @@
         el('span', { className: 'aglg-quota-legend' },
           el('span', { className: 'aglg-quota-legend-bar', 'aria-hidden': 'true' }),
           el('span', null, '本周匀速基准')
-        ),
-        el('button', {
-          type: 'button',
-          className: 'aglg-btn aglg-quota-refresh-btn',
-          title: '从宿主缓存同步额度（零额外请求）',
-          'aria-label': '同步额度',
-          onClick: handleRefreshClick
-        }, buildRefreshSvg(false), el('span', null, '同步'))
+        )
       )
     );
 
@@ -1870,12 +1941,7 @@
         toolbar,
         el('section', { className: 'aglg-card' },
           el('div', { className: 'aglg-card-head', style: { marginBottom: 0 } },
-            el('span', { className: 'aglg-muted', style: { fontSize: '13px' } }, '等待宿主同步官方额度（打开 Antigravity 原生设置或用量页后会自动同步）'),
-            el('button', {
-              type: 'button',
-              className: 'aglg-btn',
-              onClick: handleRefreshClick
-            }, '重新检查')
+            el('span', { className: 'aglg-muted', style: { fontSize: '13px' } }, q.loading ? '正在获取官方额度...' : '打开此页或点击底栏用量胶囊将自动获取官方额度')
           )
         )
       );
@@ -3165,6 +3231,7 @@
               syncSlidingPill(tabsEl, { animateSwell: changed });
               if (tab.id === 'monitor') {
                 syncLiveQuotaFromStore({ silent: true });
+                void requestLiveQuotaRefresh();
               }
               if (tab.id === 'settings') {
                 if (!state.agyCli.checked) void fetchAgyCliStatus(false);
