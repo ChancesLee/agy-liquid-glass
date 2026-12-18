@@ -33,6 +33,7 @@ import {
   checkoutGitBranch,
   createGitBranch,
   getAgyCliStatus,
+  getAgyCliUsage,
   getGitBranchStatus,
   getSmartCommitStatus,
   installAgyCli,
@@ -576,6 +577,9 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'cli.login') {
     return openAgyCliLogin();
+  }
+  if (method === 'cli.usage') {
+    return getAgyCliUsage();
   }
   if (method === 'updater.status') {
     return updaterMonitor.getStatus();
