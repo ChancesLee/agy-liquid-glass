@@ -133,8 +133,26 @@
       state.transitionSettleRaf = 0;
     }
     state.transitionKind = '';
+    state.convTransitionFromNewSend = false;
+    state.pendingNewConvSendUntil = 0;
     delete document.documentElement.dataset.aglgTransitioning;
   });
+
+  function isPendingNewConvSend(now = performance.now()) {
+    return now < (state.pendingNewConvSendUntil || 0);
+  }
+
+  function armPendingNewConvSend(ttlMs = 2600) {
+    const until = performance.now() + ttlMs;
+    if (until > (state.pendingNewConvSendUntil || 0)) {
+      state.pendingNewConvSendUntil = until;
+    }
+  }
+
+  function isNewConversationRoute(pathname = location.pathname) {
+    const path = String(pathname || '');
+    return path === '/' || path === '';
+  }
 
   function isUiTransitioning(now = performance.now()) {
     return now < Math.max(state.sidePanelBusyUntil || 0, state.uiTransitionUntil || 0);
@@ -154,6 +172,8 @@
       state.transitionSettleRaf = 0;
     }
     const kind = state.transitionKind;
+    const wasNewSend = Boolean(state.convTransitionFromNewSend);
+    state.convTransitionFromNewSend = false;
     state.transitionKind = '';
     state.uiTransitionUntil = 0;
     state.sidePanelBusyUntil = 0;
@@ -169,8 +189,12 @@
         smoothStream.needsRouteSnapshot = false;
       }
       if (typeof snapshotExistingMarkdownRoots === 'function') snapshotExistingMarkdownRoots();
-      if (typeof markExistingUserBubblesAnimated === 'function') markExistingUserBubblesAnimated();
-      if (typeof playConversationSwitchTransition === 'function') playConversationSwitchTransition();
+      if (!isPendingNewConvSend(settledNow) && typeof markExistingUserBubblesAnimated === 'function') {
+        markExistingUserBubblesAnimated();
+      }
+      if (!wasNewSend && typeof playConversationSwitchTransition === 'function') {
+        playConversationSwitchTransition();
+      }
     }
     globalThis.__aglgI18n?.kickDeferred?.();
     if (typeof updateOrbScheduler === 'function') updateOrbScheduler();
@@ -281,7 +305,9 @@
     if (convChanged) {
       state.convSettledAt = performance.now();
       state.lastTrackedConvUrl = curPath;
-      if (typeof markExistingUserBubblesAnimated === 'function') markExistingUserBubblesAnimated();
+      if (!isPendingNewConvSend() && typeof markExistingUserBubblesAnimated === 'function') {
+        markExistingUserBubblesAnimated();
+      }
       void refreshActiveGitBranch(true);
     }
     const mainBody = hostAdapter.getMainContentBody();
@@ -336,8 +362,19 @@
     if (e.button === 0) {
       const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
       if (isPluginUiActive() && targetEl && !targetEl.closest?.('[data-aglg-root]')) {
-        if (targetEl.closest?.('div.bg-sidebar :is([data-testid="conversation-row-history"], .agy-sidebar-row, [data-testid="new-conversation-button"], a[href*="/c/"])')) {
+        if (targetEl.closest?.('div.bg-sidebar :is([data-testid="conversation-row-history"], .agy-sidebar-row, a[href*="/c/"])')) {
+          state.pendingNewConvSendUntil = 0;
+          state.convTransitionFromNewSend = false;
+          state.lastSidebarConvNavAt = performance.now();
           markUiTransition(620, { kind: 'conv', minMs: 110, quietMs: 85, maxMs: 620 });
+        } else if (targetEl.closest?.('div.bg-sidebar [data-testid="new-conversation-button"]')) {
+          state.pendingNewConvSendUntil = 0;
+          state.convTransitionFromNewSend = false;
+          markUiTransition(620, { kind: 'conv', minMs: 110, quietMs: 85, maxMs: 620 });
+        } else if (targetEl.closest?.('.surface-composer-card :is([data-testid="send-button"], .agy-send-button)')) {
+          if (isNewConversationRoute() || !document.querySelector('[data-testid="user-message-bubble"]')) {
+            armPendingNewConvSend();
+          }
         } else if (targetEl.closest?.('[data-testid="aux-pane-split"] [data-tab-id], [data-testid="user-message-document-chip"], a[href^="file:"], [data-file-path], [data-path]')) {
           markSidePanelTransition(420);
         }
@@ -450,6 +487,17 @@
       else if (state.activePopover) closePopover();
       else if (state.activeFallbackDrawer) closeFallbackDrawer();
       else if (state.dashboardOpen) closeDashboard();
+    } else if (
+      e.key === 'Enter'
+      && !e.shiftKey
+      && !e.isComposing
+      && e.keyCode !== 229
+      && isPluginUiActive()
+      && e.target?.closest?.('.surface-composer-card')
+    ) {
+      if (isNewConversationRoute() || !document.querySelector('[data-testid="user-message-bubble"]')) {
+        armPendingNewConvSend();
+      }
     } else if ((e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('button[data-testid="project-header"]')) {
       setTimeout(() => {
         if (!state.disposed) {
@@ -496,7 +544,7 @@
     });
   }
 
-  function triggerConversationRouteSwitch(nextPathname = '') {
+  function triggerConversationRouteSwitch(nextPathname = '', { fromNewConvSend = false } = {}) {
     if (state.disposed) return;
     if (orbsSyncRaf) {
       cancelAnimationFrame(orbsSyncRaf);
@@ -510,6 +558,7 @@
       syncSmoothStreamConvRoute(nextPathname);
     }
     if (isPluginUiActive()) {
+      state.convTransitionFromNewSend = Boolean(fromNewConvSend);
       markUiTransition(620, { kind: 'conv', minMs: 110, quietMs: 85, maxMs: 620 });
     }
   }
@@ -524,7 +573,20 @@
           && destUrl.pathname !== location.pathname
           && (hostAdapter.isConversationRoute(destUrl.pathname) || hostAdapter.isConversationRoute(location.pathname))
         ) {
-          triggerConversationRouteSwitch(destUrl.pathname);
+          const now = performance.now();
+          let fromNewConvSend = false;
+          if (e.navigationType === 'traverse') {
+            state.pendingNewConvSendUntil = 0;
+            state.lastSidebarConvNavAt = now;
+          } else {
+            fromNewConvSend = isPendingNewConvSend(now) || (
+              isNewConversationRoute(location.pathname)
+              && /^\/c\/.+/.test(destUrl.pathname)
+              && (now - (state.lastSidebarConvNavAt || 0)) > 800
+            );
+            if (fromNewConvSend) armPendingNewConvSend();
+          }
+          triggerConversationRouteSwitch(destUrl.pathname, { fromNewConvSend });
         }
       } catch {}
     };
@@ -535,6 +597,8 @@
   const onPopStateRoute = () => {
     if (state.disposed || !isPluginUiActive()) return;
     if (hostAdapter.isConversationRoute(location.pathname)) {
+      state.pendingNewConvSendUntil = 0;
+      state.lastSidebarConvNavAt = performance.now();
       triggerConversationRouteSwitch(location.pathname);
     }
   };
@@ -543,14 +607,25 @@
 
   const observer = new MutationObserver(records => {
     if (state.disposed) return;
+    const prevSmoothPath = typeof smoothStream !== 'undefined' ? smoothStream.lastPathname : '';
     const routeSwitched = syncSmoothStreamConvRoute();
     if (routeSwitched && isPluginUiActive()) {
-      triggerConversationRouteSwitch(location.pathname);
+      const switchNow = performance.now();
+      const fromNewConvSend = isPendingNewConvSend(switchNow) || (
+        isNewConversationRoute(prevSmoothPath)
+        && /^\/c\/.+/.test(location.pathname)
+        && (switchNow - (state.lastSidebarConvNavAt || 0)) > 800
+      );
+      if (fromNewConvSend) armPendingNewConvSend();
+      triggerConversationRouteSwitch(location.pathname, { fromNewConvSend });
       syncPaneSurfaceAttrs();
       mountForkBannerTray();
       if (
         typeof markExistingUserBubblesAnimated === 'function'
-        && (document.querySelectorAll('[data-testid="user-message-bubble"]').length > 1 || document.querySelector('[data-testid="agent-response"]'))
+        && (
+          document.querySelectorAll('[data-testid="user-message-bubble"]').length > 1
+          || (!fromNewConvSend && document.querySelector('[data-testid="agent-response"]'))
+        )
       ) {
         markExistingUserBubblesAnimated();
       }
@@ -600,6 +675,7 @@
 
     if (fastSkipBulk) {
       let sawAddedChild = false;
+      const collectFirstSendBubbles = needBubbleCheck && isPendingNewConvSend(nowPerf);
       for (const rec of records) {
         if (rec.type !== 'childList') continue;
         if (rec.target?.nodeType === 1 && rec.target.closest?.('[data-aglg-root]')) continue;
@@ -626,6 +702,22 @@
           } else if (!needDialogSync && (node.matches?.('.agy-dialog, [role="dialog"]') || (node.childElementCount > 0 && node.querySelector?.('.agy-dialog, [role="dialog"]')))) {
             needDialogSync = true;
           }
+          if (collectFirstSendBubbles) {
+            if (node.matches?.('[data-testid="user-message-bubble"]')) {
+              addedUserBubbles.push(node);
+            } else if (node.querySelectorAll) {
+              const innerBubbles = node.querySelectorAll('[data-testid="user-message-bubble"]');
+              if (innerBubbles.length) {
+                for (const bubble of innerBubbles) addedUserBubbles.push(bubble);
+              }
+            }
+          }
+        }
+      }
+      if (sawAddedChild && collectFirstSendBubbles && addedUserBubbles.length === 0) {
+        const curBubbles = document.querySelectorAll('[data-testid="user-message-bubble"]');
+        if (curBubbles.length === 1 && curBubbles[0].dataset.aglgBubbleAnimated !== '1') {
+          addedUserBubbles.push(curBubbles[0]);
         }
       }
       if (sawAddedChild && isPluginUiActive()) {
@@ -757,26 +849,35 @@
     }
 
     if (addedUserBubbles.length > 0) {
-      if (addedUserBubbles.length > 2) {
-        for (const bubble of addedUserBubbles) {
+      const uniqueAddedBubbles = Array.from(new Set(addedUserBubbles));
+      if (uniqueAddedBubbles.length > 2) {
+        state.pendingNewConvSendUntil = 0;
+        for (const bubble of uniqueAddedBubbles) {
           bubble.dataset.aglgBubbleAnimated = '1';
         }
       } else {
         const allBubbles = [...document.querySelectorAll('[data-testid="user-message-bubble"]')];
-        const minTailIdx = Math.max(0, allBubbles.length - addedUserBubbles.length);
+        if (allBubbles.length > 1) {
+          state.pendingNewConvSendUntil = 0;
+        }
+        const minTailIdx = Math.max(0, allBubbles.length - uniqueAddedBubbles.length);
+        const pendingFirstSend = isPendingNewConvSend(nowPerf);
+        const recentSidebarConvNav = (nowPerf - (state.lastSidebarConvNavAt || 0)) < 1200;
         const isFirstMessageInNewConv = allBubbles.length === 1
-          && addedUserBubbles.length === 1
-          && !document.querySelector('[data-testid="agent-response"]');
+          && uniqueAddedBubbles.length === 1
+          && !recentSidebarConvNav
+          && (pendingFirstSend || !document.querySelector('[data-testid="agent-response"]'));
         const canAnimate = isFirstMessageInNewConv || (
           !inConvSwitchWindow
           && !isUiTransitioning(nowPerf)
           && (nowPerf - state.convSettledAt) > 180
           && location.pathname === state.lastTrackedConvUrl
         );
-        for (const candidate of addedUserBubbles) {
+        for (const candidate of uniqueAddedBubbles) {
           if (candidate.dataset.aglgBubbleAnimated === '1') continue;
           const idx = allBubbles.indexOf(candidate);
           if (canAnimate && idx >= minTailIdx && typeof animateNativeUserBubble === 'function') {
+            if (isFirstMessageInNewConv) state.pendingNewConvSendUntil = 0;
             animateNativeUserBubble(candidate);
           } else {
             candidate.dataset.aglgBubbleAnimated = '1';
