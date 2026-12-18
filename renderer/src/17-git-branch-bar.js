@@ -66,6 +66,16 @@
     );
   }
 
+  function buildBranchPushSvg() {
+    return svgEl(
+      'svg',
+      { viewBox: '0 0 16 16', width: '14', height: '14', className: 'aglg-branch-push-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svgEl('path', { d: 'M8 10.7V3.3' }),
+      svgEl('path', { d: 'M5.2 6.1L8 3.3l2.8 2.8' }),
+      svgEl('path', { d: 'M3 12.8h10' })
+    );
+  }
+
   function buildBranchCommittingSvg(size = 13, extraClass = '') {
     const cls = extraClass ? `aglg-branch-committing-svg ${extraClass}` : 'aglg-branch-committing-svg';
     return svgEl(
@@ -200,11 +210,16 @@
           }
           if (res.job.state === 'done') {
             stopGitCommitPoll(pollKey);
-            const cnt = res.job.commits?.length || 0;
-            showToast(res.job.pushed ? `已按功能提交 ${cnt} 笔并推送到远端` : `已按功能提交 ${cnt} 笔`);
+            if (res.job.kind === 'push') {
+              const pushedCnt = Number(res.job.pushedCount) || 0;
+              showToast(pushedCnt > 0 ? `已推送 ${pushedCnt} 笔提交到远端` : '已推送到远端');
+            } else {
+              const cnt = res.job.commits?.length || 0;
+              showToast(res.job.pushed ? `已按功能提交 ${cnt} 笔并推送到远端` : `已按功能提交 ${cnt} 笔`);
+            }
           } else if (res.job.state === 'error') {
             stopGitCommitPoll(pollKey);
-            showToast(res.job.error || '后台提交未完成', true);
+            showToast(res.job.error || (res.job.failedPhase === 'pushing' ? '推送远端失败' : '后台提交未完成'), true);
           }
         }
         if (res?.status || res?.job) {
@@ -493,21 +508,36 @@
       labelEl.textContent = labelText;
     }
     const dirty = Number(status.dirtyCount) > 0;
+    const ahead = Number(status.aheadCount) || 0;
     const activeJob = getGitCommitJob(convId, status);
     const isCommitting = activeJob?.state === 'running';
-    if (dotEl) dotEl.hidden = !dirty || isCommitting;
+    const hasPushError = activeJob?.state === 'error' && activeJob?.failedPhase === 'pushing';
+    if (dotEl) {
+      dotEl.hidden = !(dirty || ahead > 0 || hasPushError) || isCommitting;
+      if (hasPushError) dotEl.dataset.state = 'error';
+      else delete dotEl.dataset.state;
+    }
     if (committingEl) committingEl.hidden = !isCommitting;
     if (btn) {
       if (isCommitting) btn.dataset.committing = '1';
       else delete btn.dataset.committing;
       const doneCnt = Array.isArray(activeJob?.commits) ? activeJob.commits.length : 0;
-      const tip = isCommitting
-        ? (doneCnt > 0
-            ? `${status.repoName || 'Git'} · 正在提交并推送（已提交 ${doneCnt} 笔）...`
-            : `${status.repoName || 'Git'} · 正在按功能提交并推送...`)
-        : (dirty
-            ? `${status.repoName || 'Git'} · 当前分支 ${labelText} · ${status.dirtyCount} 项未提交修改`
-            : `${status.repoName || 'Git'} · 当前分支 ${labelText}`);
+      let tip = `${status.repoName || 'Git'} · 当前分支 ${labelText}`;
+      if (isCommitting) {
+        if (activeJob?.phase === 'pushing') {
+          tip = `${status.repoName || 'Git'} · 正在推送到远端...`;
+        } else if (doneCnt > 0) {
+          tip = `${status.repoName || 'Git'} · 正在提交并推送（已提交 ${doneCnt} 笔）...`;
+        } else {
+          tip = `${status.repoName || 'Git'} · 正在按功能提交并推送...`;
+        }
+      } else if (hasPushError) {
+        tip = `${status.repoName || 'Git'} · 推送失败，点击重试推送`;
+      } else if (dirty) {
+        tip = `${status.repoName || 'Git'} · 当前分支 ${labelText} · ${status.dirtyCount} 项未提交修改`;
+      } else if (ahead > 0) {
+        tip = `${status.repoName || 'Git'} · 当前分支 ${labelText} · ${ahead} 笔本地提交待推送`;
+      }
       if (btn.title !== tip) btn.title = tip;
       btn.setAttribute('aria-label', `切换 Git 分支，当前：${labelText}`);
     }
@@ -654,6 +684,7 @@
     let busy = false;
     let errMsg = '';
     let errCode = '';
+    let errFromJob = false;
 
     const repoNameEl = el('span', { className: 'aglg-branch-repo-name' }, 'Git 仓库');
     const repoDirtyEl = el('span', { className: 'aglg-branch-repo-dirty', hidden: true }, '');
@@ -705,8 +736,12 @@
       const status = state.gitBranchCache.get(convId);
       repoNameEl.textContent = status?.repoName || 'Git 仓库';
       const dirty = Number(status?.dirtyCount) || 0;
+      const ahead = Number(status?.aheadCount) || 0;
       if (status?.isGitRepo && dirty > 0) {
         repoDirtyEl.textContent = `${dirty} 项未提交`;
+        repoDirtyEl.hidden = false;
+      } else if (status?.isGitRepo && ahead > 0) {
+        repoDirtyEl.textContent = `${ahead} 笔待推送`;
         repoDirtyEl.hidden = false;
       } else {
         repoDirtyEl.textContent = '';
@@ -757,103 +792,157 @@
         if (!creating) {
           const footerNodes = [];
           let job = getGitCommitJob(convId, status);
-          if (job?.state === 'done' && dirty > 0) {
+          if (job?.state === 'done' && (dirty > 0 || ahead > 0)) {
+            deleteGitCommitJob(convId, status);
+            job = null;
+          } else if (job?.state === 'error' && job.failedPhase === 'pushing' && !status.partial && status.hasUpstream && ahead === 0 && dirty === 0) {
             deleteGitCommitJob(convId, status);
             job = null;
           }
-          if (job?.state === 'error' && !errMsg) {
-            errMsg = job.error || '后台提交未完成';
-            errCode = job.code || '';
-            renderBranchError(errMsg, errCode);
+
+          if (errFromJob && job?.state !== 'error') {
+            errMsg = '';
+            errCode = '';
+            errFromJob = false;
           }
+          if (job?.state === 'error' && (!errMsg || errFromJob)) {
+            errMsg = job.error || (job.failedPhase === 'pushing' ? '推送远端失败' : '后台提交未完成');
+            errCode = job.code || '';
+            errFromJob = true;
+          }
+          renderBranchError(errMsg, errCode);
 
-          if (dirty > 0 || job?.state === 'running' || job?.state === 'done') {
-            const modelMeta = resolveGitCommitModelMeta(state.gitCommitModel);
-            const isRunning = job?.state === 'running';
-            const isDone = job?.state === 'done';
+          const isRunning = job?.state === 'running';
+          const isDone = job?.state === 'done';
+          const isPushErr = job?.state === 'error' && job?.failedPhase === 'pushing';
+          const canPushOnly = dirty === 0 && !status.detached && (ahead > 0 || isPushErr);
 
-            if (isRunning) {
-              const commits = Array.isArray(job.commits) ? job.commits : [];
-              const latestCommit = commits[0];
-              const totalPlanned = Number(job.totalPlanned) || 0;
-              const phase = job.phase || 'analyzing';
-              const shortModel = resolveGitCommitModelMeta(job.model).short;
-              let runTitle = '正在提交中...';
-              let runSub = `使用 ${shortModel} 静默分组中`;
-              if (phase === 'analyzing') {
-                runTitle = '正在分析变更...';
-                runSub = `使用 ${shortModel} 静默分组中`;
-              } else if (phase === 'committing') {
-                runTitle = totalPlanned > 0
-                  ? `正在提交 (${commits.length}/${totalPlanned})`
-                  : (commits.length > 0 ? `正在提交 (${commits.length} 笔)` : '正在提交中...');
-                runSub = latestCommit?.subject || `按功能拆分执行中`;
-              } else if (phase === 'pushing') {
-                runTitle = '正在推送到远端...';
-                runSub = commits.length > 0 ? `已完成 ${commits.length} 笔提交` : '正在同步远端仓库';
+          if (isRunning) {
+            const commits = Array.isArray(job.commits) ? job.commits : [];
+            const latestCommit = commits[0];
+            const totalPlanned = Number(job.totalPlanned) || 0;
+            const phase = job.phase || 'analyzing';
+            const shortModel = resolveGitCommitModelMeta(job.model).short;
+            let runTitle = '正在提交中...';
+            let runSub = `使用 ${shortModel} 静默分组中`;
+            if (phase === 'analyzing') {
+              runTitle = '正在分析变更...';
+              runSub = `使用 ${shortModel} 静默分组中`;
+            } else if (phase === 'committing') {
+              runTitle = totalPlanned > 0
+                ? `正在提交 (${commits.length}/${totalPlanned})`
+                : (commits.length > 0 ? `正在提交 (${commits.length} 笔)` : '正在提交中...');
+              runSub = latestCommit?.subject || `按功能拆分执行中`;
+            } else if (phase === 'pushing') {
+              runTitle = '正在推送到远端...';
+              if (commits.length > 0) {
+                runSub = `已完成 ${commits.length} 笔提交`;
+              } else if (ahead > 0) {
+                runSub = `正在推送 ${ahead} 笔本地提交`;
+              } else {
+                runSub = '正在同步远端仓库';
               }
-              footerNodes.push(
-                el('div', { className: 'aglg-branch-commit-row', 'data-state': 'running' },
-                  buildBranchIconSlot(buildBranchCommittingSvg(14, 'aglg-branch-commit-icon')),
-                  el('span', { className: 'aglg-branch-create-copy' },
-                    el('span', { className: 'aglg-branch-create-title' }, runTitle),
-                    el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, runSub)
-                  )
-                )
-              );
-            } else if (isDone) {
-              const cnt = job.commits?.length || 0;
-              const doneTitle = job.pushed ? `已提交 ${cnt} 笔并推送` : `已提交 ${cnt} 笔`;
-              const doneSub = `${job.initialDirtyCount || 0} 项变更已完成`;
-              footerNodes.push(
-                el('div', { className: 'aglg-branch-commit-row', 'data-state': 'done' },
-                  buildBranchIconSlot(buildBranchCheckSvg()),
-                  el('span', { className: 'aglg-branch-create-copy' },
-                    el('span', { className: 'aglg-branch-create-title' }, doneTitle),
-                    el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, doneSub)
-                  )
-                )
-              );
-            } else {
-              const modelBtn = el('button', {
-                type: 'button',
-                className: 'aglg-branch-model-trigger no-focus-ring',
-                'aria-haspopup': 'listbox',
-                'aria-expanded': 'false',
-                disabled: busy,
-                title: `当前模型：${modelMeta.label}`,
-                onClick: ev => {
-                  ev.stopPropagation();
-                  if (busy) return;
-                  openBranchModelMenu(modelBtn, () => {
-                    renderContent(false);
-                    if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
-                  });
-                }
-              }, el('span', { className: 'aglg-branch-model-label' }, modelMeta.short), buildBranchModelChevronSvg());
-
-              const submitCommitBtn = el('button', {
-                type: 'button',
-                className: 'aglg-branch-commit-btn no-focus-ring',
-                disabled: busy,
-                onClick: ev => {
-                  ev.stopPropagation();
-                  if (busy) return;
-                  void startSmartCommitAction();
-                }
-              }, '立即提交');
-
-              footerNodes.push(
-                el('div', { className: 'aglg-branch-commit-row', 'data-state': 'idle' },
-                  buildBranchIconSlot(buildBranchCommitSvg()),
-                  el('span', { className: 'aglg-branch-create-copy' },
-                    el('span', { className: 'aglg-branch-create-title' }, '按功能提交'),
-                    modelBtn
-                  ),
-                  submitCommitBtn
-                )
-              );
             }
+            footerNodes.push(
+              el('div', { className: 'aglg-branch-commit-row', 'data-state': 'running' },
+                buildBranchIconSlot(buildBranchCommittingSvg(14, 'aglg-branch-commit-icon')),
+                el('span', { className: 'aglg-branch-create-copy' },
+                  el('span', { className: 'aglg-branch-create-title' }, runTitle),
+                  el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, runSub)
+                )
+              )
+            );
+          } else if (isDone) {
+            let doneTitle = '';
+            let doneSub = '';
+            if (job.kind === 'push') {
+              const pushedCnt = Number(job.pushedCount) || 0;
+              doneTitle = '已推送到远端';
+              doneSub = pushedCnt > 0 ? `已同步 ${pushedCnt} 笔本地提交` : '当前分支已与远端同步';
+            } else {
+              const cnt = job.commits?.length || 0;
+              doneTitle = job.pushed ? `已提交 ${cnt} 笔并推送` : `已提交 ${cnt} 笔`;
+              doneSub = `${job.initialDirtyCount || 0} 项变更已完成`;
+            }
+            footerNodes.push(
+              el('div', { className: 'aglg-branch-commit-row', 'data-state': 'done' },
+                buildBranchIconSlot(buildBranchCheckSvg()),
+                el('span', { className: 'aglg-branch-create-copy' },
+                  el('span', { className: 'aglg-branch-create-title' }, doneTitle),
+                  el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, doneSub)
+                )
+              )
+            );
+          } else if (dirty > 0) {
+            const modelMeta = resolveGitCommitModelMeta(state.gitCommitModel);
+            const modelBtn = el('button', {
+              type: 'button',
+              className: 'aglg-branch-model-trigger no-focus-ring',
+              'aria-haspopup': 'listbox',
+              'aria-expanded': 'false',
+              disabled: busy,
+              title: `当前模型：${modelMeta.label}`,
+              onClick: ev => {
+                ev.stopPropagation();
+                if (busy) return;
+                openBranchModelMenu(modelBtn, () => {
+                  renderContent(false);
+                  if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+                });
+              }
+            }, el('span', { className: 'aglg-branch-model-label' }, modelMeta.short), buildBranchModelChevronSvg());
+
+            const submitCommitBtn = el('button', {
+              type: 'button',
+              className: 'aglg-branch-commit-btn no-focus-ring',
+              disabled: busy,
+              onClick: ev => {
+                ev.stopPropagation();
+                if (busy) return;
+                void startSmartCommitAction();
+              }
+            }, job?.state === 'error' ? '重试提交' : '立即提交');
+
+            footerNodes.push(
+              el('div', { className: 'aglg-branch-commit-row', 'data-state': 'idle' },
+                buildBranchIconSlot(buildBranchCommitSvg()),
+                el('span', { className: 'aglg-branch-create-copy' },
+                  el('span', { className: 'aglg-branch-create-title' }, '按功能提交'),
+                  modelBtn
+                ),
+                submitCommitBtn
+              )
+            );
+          } else if (canPushOnly) {
+            const committedCnt = Array.isArray(job?.commits) ? job.commits.length : 0;
+            const pushTitle = isPushErr ? '推送未完成' : '推送到远端';
+            let pushSub = '同步当前分支到远端';
+            if (ahead > 0) {
+              pushSub = `${ahead} 笔本地提交待推送`;
+            } else if (committedCnt > 0) {
+              pushSub = `已完成 ${committedCnt} 笔本地提交`;
+            }
+            const pushBtn = el('button', {
+              type: 'button',
+              className: 'aglg-branch-commit-btn no-focus-ring',
+              disabled: busy,
+              onClick: ev => {
+                ev.stopPropagation();
+                if (busy) return;
+                void startGitPushAction();
+              }
+            }, isPushErr ? '重试推送' : '立即推送');
+
+            footerNodes.push(
+              el('div', { className: 'aglg-branch-commit-row', 'data-state': isPushErr ? 'error' : 'push' },
+                buildBranchIconSlot(buildBranchPushSvg()),
+                el('span', { className: 'aglg-branch-create-copy' },
+                  el('span', { className: 'aglg-branch-create-title' }, pushTitle),
+                  el('span', { className: 'aglg-branch-create-desc aglg-branch-commit-sub' }, pushSub)
+                ),
+                pushBtn
+              )
+            );
           }
 
           const actionBtn = el('button', {
@@ -866,6 +955,8 @@
               closeDropdown(true);
               creating = true;
               errMsg = '';
+              errCode = '';
+              errFromJob = false;
               renderContent(true);
               positionBranchPopover(popEl, triggerBtn);
             }
@@ -957,13 +1048,16 @@
       busy = true;
       errMsg = '';
       errCode = '';
+      errFromJob = false;
       const selectedModel = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
       const curStatus = state.gitBranchCache.get(convId);
       setGitCommitJob(convId, {
         jobId: '',
+        kind: 'smart-commit',
         repoRoot: curStatus?.repoRoot || '',
         model: selectedModel,
         phase: 'analyzing',
+        failedPhase: '',
         state: 'running',
         commits: [],
         startedAt: Date.now()
@@ -999,6 +1093,63 @@
         errMsg = /Unknown RPC method:\s*git\.smartCommit/i.test(rawErr)
           ? '后台服务尚未加载新接口，请在插件管理中关闭再重新开启 Vantage 插件后重试'
           : (rawErr || '启动智能提交失败');
+      }
+      syncAllBranchBars();
+      busy = false;
+      renderContent(false);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+    }
+
+    async function startGitPushAction() {
+      if (busy) return;
+      closeDropdown(true);
+      busy = true;
+      errMsg = '';
+      errCode = '';
+      errFromJob = false;
+      const curStatus = state.gitBranchCache.get(convId);
+      const prevJob = getGitCommitJob(convId, curStatus);
+      const prevCommits = Array.isArray(prevJob?.commits) ? prevJob.commits.slice() : [];
+      setGitCommitJob(convId, {
+        jobId: '',
+        kind: 'push',
+        repoRoot: curStatus?.repoRoot || '',
+        branch: curStatus?.currentBranch || '',
+        phase: 'pushing',
+        failedPhase: '',
+        state: 'running',
+        commits: prevCommits,
+        aheadCount: Number(curStatus?.aheadCount) || 0,
+        startedAt: Date.now()
+      }, curStatus);
+      syncAllBranchBars();
+      renderContent(false);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+
+      try {
+        const res = await callHost('git.push', { conversationId: convId }, 20000);
+        if (res?.ok && res.job) {
+          if (res.status) {
+            cacheGitBranchStatus(convId, res.status);
+          }
+          setGitCommitJob(convId, res.job, res.status);
+          syncAllBranchBars();
+          startGitCommitPoll(convId, res.job.jobId, res.job.repoRoot || res.status?.repoRoot || curStatus?.repoRoot || '');
+          busy = false;
+          renderContent(false);
+          if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+          return;
+        }
+        deleteGitCommitJob(convId, curStatus);
+        errCode = res?.code || '';
+        errMsg = res?.error || '启动推送失败';
+      } catch (err) {
+        deleteGitCommitJob(convId, curStatus);
+        errCode = '';
+        const rawErr = String(err?.message || '');
+        errMsg = /Unknown RPC method:\s*git\.push/i.test(rawErr)
+          ? '后台服务尚未加载新接口，请在插件管理中关闭再重新开启 Vantage 插件后重试'
+          : (rawErr || '启动推送失败');
       }
       syncAllBranchBars();
       busy = false;
@@ -1066,12 +1217,28 @@
     if (state.disposed || !res || typeof res !== 'object') return;
     cacheGitBranchStatus(cid, res);
     const repoRoot = String(res.repoRoot || '').trim();
-    if (res.isGitRepo && res.activeCommitJob?.state === 'running' && res.activeCommitJob.jobId) {
-      setGitCommitJob(cid, res.activeCommitJob, res);
-      startGitCommitPoll(cid, res.activeCommitJob.jobId, res.activeCommitJob.repoRoot || repoRoot);
-    } else if (res.isGitRepo && Number(res.dirtyCount) > 0) {
+    const jobSnapshot = res.activeCommitJob;
+    if (res.isGitRepo && jobSnapshot?.state === 'running' && jobSnapshot.jobId) {
+      setGitCommitJob(cid, jobSnapshot, res);
+      startGitCommitPoll(cid, jobSnapshot.jobId, jobSnapshot.repoRoot || repoRoot);
+    } else if (res.isGitRepo && jobSnapshot?.state === 'error' && jobSnapshot.failedPhase === 'pushing') {
+      setGitCommitJob(cid, jobSnapshot, res);
+    } else if (res.isGitRepo) {
       const existing = getGitCommitJob(cid, res);
-      if (existing?.state === 'done' && (Date.now() - (existing.finishedAt || 0) > 2000)) {
+      if (
+        existing?.state === 'error'
+        && existing.failedPhase === 'pushing'
+        && !res.partial
+        && res.hasUpstream
+        && Number(res.aheadCount) === 0
+        && Number(res.dirtyCount) === 0
+      ) {
+        deleteGitCommitJob(cid, res);
+      } else if (
+        existing?.state === 'done'
+        && (Number(res.dirtyCount) > 0 || Number(res.aheadCount) > 0)
+        && (Date.now() - (existing.finishedAt || 0) > 2000)
+      ) {
         deleteGitCommitJob(cid, res);
       }
     }

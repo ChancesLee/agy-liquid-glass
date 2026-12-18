@@ -845,6 +845,10 @@ html[data-aglg-color-mode] :is([data-testid="agent-input-box"]:has([data-testid=
   flex-shrink: 0;
 }
 
+.aglg-branch-dirty-dot[data-state="error"] {
+  background: var(--studio-danger-ink);
+}
+
 .aglg-branch-dirty-dot[hidden] {
   display: none !important;
 }
@@ -966,6 +970,8 @@ html[data-aglg-color-mode] :is([data-testid="agent-input-box"]:has([data-testid=
   color: var(--studio-danger-ink);
   font-size: 11.5px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .aglg-branch-error[hidden] {
@@ -1093,7 +1099,8 @@ html[data-aglg-color-mode="white"] .aglg-branch-item.is-current:is(:hover, :focu
   color: var(--studio-ink);
 }
 
-.aglg-branch-commit-icon {
+.aglg-branch-commit-icon,
+.aglg-branch-push-icon {
   color: var(--studio-ink-body);
   opacity: 0.92;
 }
@@ -1101,6 +1108,11 @@ html[data-aglg-color-mode="white"] .aglg-branch-item.is-current:is(:hover, :focu
 .aglg-branch-commit-row[data-state="running"] .aglg-branch-icon-slot,
 .aglg-branch-commit-row[data-state="running"] .aglg-branch-commit-icon {
   color: var(--studio-badge-amber);
+  opacity: 1;
+}
+
+.aglg-branch-commit-row[data-state="error"] :is(.aglg-branch-icon-slot, .aglg-branch-push-icon) {
+  color: var(--studio-danger-ink);
   opacity: 1;
 }
 
