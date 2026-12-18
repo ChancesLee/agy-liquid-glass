@@ -31,6 +31,7 @@ html:not([data-aglg-glass="on"])[data-aglg-layout="on"] :where(body[data-agy-the
   --studio-focus-ring: rgb(29 28 26 / 45%);
   --studio-token-decision: #256f49;
   --studio-badge-amber: #a35d12;
+  --studio-update-accent: #2563eb;
   --studio-danger-ink: #b9332a;
   --studio-glass-brightness: 1.02;
   --studio-glass-light: linear-gradient(180deg, rgb(255 255 255 / 48%), transparent 60%);
@@ -79,6 +80,7 @@ html:not([data-aglg-glass="on"])[data-aglg-layout="on"]:not([data-aglg-color-mod
   --studio-focus-ring: rgb(238 241 246 / 65%);
   --studio-token-decision: #34d399;
   --studio-badge-amber: #eab308;
+  --studio-update-accent: #93c5fd;
   --studio-danger-ink: #ebb9b3;
   --studio-glass-brightness: 0.98;
   --studio-glass-light: linear-gradient(180deg, rgb(255 255 255 / 5.5%), transparent 44%);
@@ -123,6 +125,7 @@ html:not([data-aglg-glass="on"])[data-aglg-layout="on"][data-aglg-dark-tone="ony
   --studio-focus-ring: rgb(243 232 215 / 65%);
   --studio-token-decision: #e7b56b;
   --studio-badge-amber: #f2c885;
+  --studio-update-accent: #f2c885;
   --studio-danger-ink: #ebb9b3;
   --studio-glass-brightness: 0.98;
   --studio-glass-light: linear-gradient(180deg, rgb(255 246 232 / 6%), transparent 44%);

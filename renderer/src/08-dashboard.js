@@ -832,19 +832,42 @@
     const badge = navBtn?.querySelector?.('[data-aglg-nav-update="1"]');
     if (!badge) return;
 
-    const show = Boolean(up.hasUpdate && up.latestVersion && !up.restarting);
+    const busy = Boolean(up.updating || up.restarting);
+    const show = Boolean(busy || (up.hasUpdate && up.latestVersion));
     badge.hidden = !show;
-    if (show) {
-      const firstNote = Array.isArray(up.notes) && up.notes.length ? String(up.notes[0] || '').trim() : '';
-      const tip = firstNote
-        ? `发现新版本 v${up.latestVersion}：${firstNote}（点击前往设置更新）`
-        : `发现新版本 v${up.latestVersion}，点击前往设置更新`;
-      badge.title = tip;
-      badge.setAttribute('aria-label', `发现新版本 v${up.latestVersion}，前往设置更新`);
-    } else {
+    if (!show) {
+      delete badge.dataset.state;
+      badge.removeAttribute('aria-busy');
       badge.removeAttribute('title');
       badge.removeAttribute('aria-label');
+      return;
     }
+
+    if (busy) {
+      badge.dataset.state = 'updating';
+      badge.setAttribute('aria-busy', 'true');
+      const ver = up.latestVersion || up.currentVersion || '';
+      const tip = up.restarting
+        ? (ver ? `已更新至 v${ver}，正在重启 Antigravity...` : '已更新，正在重启 Antigravity...')
+        : (ver ? `正在更新至 v${ver}...` : '正在更新...');
+      badge.title = tip;
+      badge.setAttribute('aria-label', tip);
+      return;
+    }
+
+    badge.dataset.state = up.isSymlink ? 'symlink' : 'idle';
+    badge.removeAttribute('aria-busy');
+    const hoverLabel = badge.querySelector('.aglg-nav-update-text-hover');
+    if (hoverLabel) {
+      hoverLabel.textContent = up.isSymlink ? '查看更新' : '更新并重启';
+    }
+    const firstNote = Array.isArray(up.notes) && up.notes.length ? String(up.notes[0] || '').trim() : '';
+    const actionHint = up.isSymlink ? '本地开发模式，点击查看更新' : '点击更新并重启';
+    const tip = firstNote
+      ? `发现新版本 v${up.latestVersion}：${firstNote}（${actionHint}）`
+      : `发现新版本 v${up.latestVersion}，${actionHint}`;
+    badge.title = tip;
+    badge.setAttribute('aria-label', `发现新版本 v${up.latestVersion}，${actionHint}`);
   }
 
   function persistPluginUpdateCache(up = state.pluginUpdate) {
@@ -931,6 +954,7 @@
     if (state.disposed || up.updating || up.restarting || !up.hasUpdate || up.isSymlink) return;
     up.updating = true;
     up.error = '';
+    syncSidebarUpdateBadge();
     syncAgyCliSettingsUi();
     try {
       const res = await callHost('pluginUpdate.apply', {}, 120000);
@@ -3418,12 +3442,23 @@
       const updateBadge = el('span', {
         className: 'aglg-nav-update-badge',
         'data-aglg-nav-update': '1',
+        'data-state': 'idle',
         hidden: true,
         onClick: ev => {
           ev.stopPropagation();
-          openSettingsTab({ focusUpdate: true });
+          const up = state.pluginUpdate;
+          if (up.updating || up.restarting) return;
+          if (up.isSymlink) {
+            openSettingsTab({ focusUpdate: true });
+            return;
+          }
+          void handleApplyPluginUpdate();
         }
-      }, '新版本');
+      },
+        el('span', { className: 'aglg-nav-update-text-idle' }, '新版本'),
+        el('span', { className: 'aglg-nav-update-text-hover' }, '更新并重启'),
+        el('span', { className: 'aglg-nav-update-spinner', 'aria-hidden': 'true' }, buildRefreshSvg(true))
+      );
 
       const btn = el('button', {
         type: 'button',

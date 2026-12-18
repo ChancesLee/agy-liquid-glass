@@ -161,6 +161,7 @@ body.theme-light {
   --studio-danger-border: rgb(255 209 203 / 42%);
   --studio-token-decision: #8dd4b3;
   --studio-badge-amber: #f5d29c;
+  --studio-update-accent: #f5d29c;
 
   /* Depth studio stage: purified Warm Stone limestone */
   --studio-stage-bg:
@@ -303,6 +304,7 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) bod
   --studio-danger-border: rgb(241 182 173 / 36%);
   --studio-token-decision: #34d399;
   --studio-badge-amber: #eab308;
+  --studio-update-accent: #93c5fd;
 
   /* Obsidian Graphite Radial Light Stage */
   --studio-stage-bg:
@@ -441,6 +443,7 @@ html[data-aglg-color-mode="dark"][data-aglg-dark-tone="onyx"] body[data-agy-them
   --studio-danger-border: rgb(241 182 173 / 36%);
   --studio-token-decision: #e7b56b;
   --studio-badge-amber: #f2c885;
+  --studio-update-accent: #f2c885;
 
   /* Warm Onyx Purified Champagne Stage */
   --studio-stage-bg:
@@ -597,6 +600,7 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
   --studio-danger-border: rgb(225 29 72 / 28%);
   --studio-token-decision: #0D9488;
   --studio-badge-amber: #B45309;
+  --studio-update-accent: #2563eb;
 
   /* Apple Tahoe Neutral Cool-Silver Stage */
   --studio-stage-bg: radial-gradient(circle at 18% 12%, #EFF1F5 0%, #E4E7ED 52%, #DADFE7 100%);
