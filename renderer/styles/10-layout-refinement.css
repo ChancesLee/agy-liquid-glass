@@ -185,7 +185,7 @@ html[data-aglg-layout="on"] [data-testid="project-header-container"][data-aglg-p
   visibility: hidden !important;
 }
 
-html[data-aglg-layout="on"] [data-testid="project-header-container"]:not([data-aglg-project-running]):not(:hover):not(:focus-within) button[data-testid="project-header"]:has([data-testid="sidecar-workspace-overlay"]) {
+html[data-aglg-layout="on"] [data-testid="project-header-container"]:not([data-aglg-project-running]):not([data-aglg-project-unread]):not(:hover):not(:focus-within) button[data-testid="project-header"]:has([data-testid="sidecar-workspace-overlay"]) {
   padding-right: 28px !important;
 }
 
