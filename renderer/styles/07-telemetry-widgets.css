@@ -4,7 +4,7 @@
 .aglg-composer-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   flex-shrink: 0;
   position: relative;
 }
@@ -12,13 +12,22 @@
 .surface-composer-card .agy-composer-footer:has(.aglg-composer-group) {
   flex-wrap: wrap !important;
   row-gap: 6px !important;
-  column-gap: 6px !important;
+  column-gap: 4px !important;
   align-items: center !important;
 }
 
 .surface-composer-card .agy-composer-footer:has(.aglg-composer-group) > div:first-child {
   min-width: 0 !important;
-  flex: 1 1 auto !important;
+  flex: 1 1 0% !important;
+  max-width: 100% !important;
+}
+
+.surface-composer-card .agy-composer-footer:has(.aglg-composer-group) > div:first-child > button {
+  flex-shrink: 0 !important;
+}
+
+.surface-composer-card .agy-composer-footer:has(.aglg-composer-group) > div:first-child :has(.aglg-composer-group) {
+  min-width: 0 !important;
   max-width: 100% !important;
 }
 
@@ -28,11 +37,16 @@
 }
 
 .surface-composer-card .agy-composer-footer :has(> .aglg-composer-group) {
-  flex-wrap: wrap !important;
+  flex-wrap: nowrap !important;
   row-gap: 5px !important;
-  column-gap: 5px !important;
+  column-gap: 4px !important;
   min-width: 0 !important;
   max-width: 100% !important;
+}
+
+.surface-composer-card .agy-composer-footer :has(> .aglg-composer-group) > :not(.aglg-composer-group) {
+  min-width: 0 !important;
+  flex: 0 1 auto !important;
 }
 
 .surface-composer-card .agy-composer-footer [data-testid="model-selector-trigger"] {
@@ -46,6 +60,10 @@
     flex: 1 1 100% !important;
   }
 
+  .surface-composer-card .agy-composer-footer :has(> .aglg-composer-group) {
+    flex-wrap: wrap !important;
+  }
+
   .surface-composer-card .agy-composer-footer .aglg-composer-group {
     flex-wrap: wrap !important;
     max-width: 100% !important;
@@ -56,12 +74,12 @@
 @container input-footer (max-width: 440px) {
   .surface-composer-card .agy-composer-footer .aglg-pill {
     height: 24px !important;
-    padding: 0 8px !important;
+    padding: 0 5px !important;
     gap: 4px !important;
     font-size: 11px !important;
   }
 
-  .surface-composer-card .agy-composer-footer :is(.aglg-ring-svg, .aglg-speed-icon) {
+  .surface-composer-card .agy-composer-footer :is(.aglg-ring-svg, .aglg-speed-icon, .aglg-quota-icon) {
     width: 13px !important;
     height: 13px !important;
   }
@@ -70,9 +88,9 @@
 .aglg-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: var(--aglg-r-ctrl, 8px);
   border: 0;
   background: transparent;
