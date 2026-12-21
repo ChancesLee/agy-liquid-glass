@@ -739,6 +739,14 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-dropdo
   animation-name: aglg-glass-menu-in-up;
 }
 
+.aglg-dropdown-menu[data-aglg-placement="left"] {
+  transform-origin: right bottom;
+}
+
+.aglg-dropdown-menu[data-aglg-placement="right"] {
+  transform-origin: left bottom;
+}
+
 .aglg-dropdown-menu[data-aglg-closing="1"] {
   animation: aglg-glass-menu-out 120ms var(--motion-ease-exit) forwards;
   pointer-events: none;
