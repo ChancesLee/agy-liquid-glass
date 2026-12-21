@@ -385,8 +385,7 @@
         hasUpdate: Boolean(raw.hasUpdate),
         isSymlink: Boolean(raw.isSymlink),
         notes: Array.isArray(raw.notes) ? raw.notes.filter(n => typeof n === 'string' && n.trim()).slice(0, 12) : [],
-        notesSource: typeof raw.notesSource === 'string' ? raw.notesSource : 'none',
-        lastNotifiedKey: typeof raw.lastNotifiedKey === 'string' ? raw.lastNotifiedKey.trim() : ''
+        notesSource: typeof raw.notesSource === 'string' ? raw.notesSource : 'none'
       };
     } catch {
       return null;
@@ -411,8 +410,7 @@
         hasUpdate: Boolean(payload.hasUpdate),
         isSymlink: Boolean(payload.isSymlink),
         notes: Array.isArray(payload.notes) ? payload.notes.filter(n => typeof n === 'string' && n.trim()).slice(0, 12) : [],
-        notesSource: typeof payload.notesSource === 'string' ? payload.notesSource : 'none',
-        lastNotifiedKey: typeof payload.lastNotifiedKey === 'string' ? payload.lastNotifiedKey.trim() : ''
+        notesSource: typeof payload.notesSource === 'string' ? payload.notesSource : 'none'
       };
       localStorage.setItem(PLUGIN_UPDATE_DAILY_STORAGE_KEY, JSON.stringify(record));
     } catch {}
@@ -520,7 +518,6 @@
       notesExpanded: false,
       checkedAt: storedPluginUpdate?.checkedAt || 0,
       lastCheckedDate: storedPluginUpdate?.date || '',
-      lastNotifiedKey: storedPluginUpdate?.lastNotifiedKey || '',
       error: ''
     },
     searchFilter: '',

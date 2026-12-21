@@ -838,24 +838,6 @@
     return ver ? `v${ver}` : '';
   }
 
-  function getPluginUpdateNotifyKey(up = state.pluginUpdate) {
-    const ver = String(up?.latestVersion || '').trim();
-    const sha = String(up?.latestCommit || '').trim().slice(0, 7);
-    if (!ver && !sha) return '';
-    return sha ? `${ver}@${sha}` : ver;
-  }
-
-  function maybeNotifyPluginUpdateToast(up = state.pluginUpdate) {
-    if (!up?.hasUpdate || state.disposed || up.updating || up.restarting) return;
-    const key = getPluginUpdateNotifyKey(up);
-    if (!key || up.lastNotifiedKey === key) return;
-    up.lastNotifiedKey = key;
-    persistPluginUpdateCache(up);
-    const target = formatPluginUpdateTarget(up) || '新版本';
-    const action = up.isSymlink ? '本地开发模式可 git pull 更新' : '可在左侧栏或设置中一键更新';
-    showToast(`发现 Vantage 新版本 ${target}，${action}`);
-  }
-
   function syncSidebarUpdateBadge() {
     const up = state.pluginUpdate;
     const navBtn = (state.navBtnEl && state.navBtnEl.isConnected)
@@ -917,8 +899,7 @@
       hasUpdate: up.hasUpdate,
       isSymlink: up.isSymlink,
       notes: up.notes,
-      notesSource: up.notesSource,
-      lastNotifiedKey: up.lastNotifiedKey
+      notesSource: up.notesSource
     });
   }
 
@@ -943,8 +924,6 @@
           up.hasUpdate = false;
           up.updateKind = 'none';
           persistPluginUpdateCache(up);
-        } else if (up.hasUpdate) {
-          maybeNotifyPluginUpdateToast(up);
         }
       }
     } catch {}
@@ -978,9 +957,7 @@
       up.lastCheckedDate = getLocalCalendarDateKey();
       up.error = '';
       persistPluginUpdateCache(up);
-      if (silent && up.hasUpdate) {
-        maybeNotifyPluginUpdateToast(up);
-      } else if (!silent && !up.hasUpdate && up.latestVersion) {
+      if (!silent && !up.hasUpdate && up.latestVersion) {
         showToast(`当前已是最新版本 v${up.latestVersion}`);
       }
       ok = true;
