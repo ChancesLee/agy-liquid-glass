@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAssetLoader, WIDGET_SPLIT_MARKER } from '../../lib/assets.mjs';
+import { createAssetLoader, createMergeEditorLoader, WIDGET_SPLIT_MARKER } from '../../lib/assets.mjs';
 import {
   CdpClient,
   isAntigravityHubTarget,
@@ -23,6 +23,7 @@ import { createDraftsStore } from '../../lib/drafts.mjs';
 import { getConversationTelemetry, getDashboardTelemetry } from '../../lib/telemetry.mjs';
 import {
   copyLocalFileToClipboard,
+  openLocalFileExternal,
   prepareFileDownload,
   previewLocalFile,
   readFileTextForCopy,
@@ -41,12 +42,23 @@ import {
   startGitPush,
   startSmartCommitAndPush
 } from '../../lib/git.mjs';
+import {
+  abortGitConflict,
+  completeGitConflict,
+  getGitConflictFile,
+  getGitConflictOverview,
+  mergeGitBranch,
+  resolveGitConflictFile,
+  skipGitRebaseStep,
+  unresolveGitConflictFile
+} from '../../lib/git-merge.mjs';
 import { applyPluginUpdate, checkForPluginUpdate, getLocalPluginInfo } from '../../lib/plugin-updater.mjs';
 import { createUpdaterMonitor } from '../../lib/updater-progress.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, '..', '..');
 const getAssets = createAssetLoader(PLUGIN_ROOT);
+const getMergeEditorBundle = createMergeEditorLoader(PLUGIN_ROOT);
 
 migrateLegacyDataDir();
 const dataDir = defaultDataDir();
@@ -520,7 +532,7 @@ function buildSwarmBundle(assets, s) {
   return i18nExpr ? `${cssExpr}\n${i18nExpr}` : cssExpr;
 }
 
-async function handleRpcMethod(method, params = {}) {
+async function handleRpcMethod(method, params = {}, client = null) {
   if (method === 'health.ping') {
     return { ok: true, ts: Date.now() };
   }
@@ -544,6 +556,9 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'file.reveal') {
     return revealLocalFile(params.uri);
+  }
+  if (method === 'file.openExternal') {
+    return openLocalFileExternal(params.uri);
   }
   if (method === 'file.copy') {
     return copyLocalFileToClipboard(params.uri, params.mode || 'file');
@@ -583,6 +598,73 @@ async function handleRpcMethod(method, params = {}) {
   }
   if (method === 'git.push') {
     return startGitPush(appDataDir, params.conversationId || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.loadMergeEditor') {
+    if (!client) throw new Error('CDP client unavailable');
+    const bundle = getMergeEditorBundle();
+    if (!bundle.code) throw new Error('未找到冲突编辑器静态包 renderer/vendor/merge-editor.js');
+    const evalRes = await client.send('Runtime.evaluate', { expression: bundle.code }, 25000);
+    if (evalRes?.exceptionDetails) {
+      const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || '加载冲突编辑器失败';
+      throw new Error(desc);
+    }
+    return { ok: true, stamp: bundle.stamp };
+  }
+  if (method === 'git.merge') {
+    return mergeGitBranch(appDataDir, params.conversationId || '', params.branch || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.conflictOverview') {
+    return getGitConflictOverview(appDataDir, params.conversationId || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.conflictFile') {
+    return getGitConflictFile(appDataDir, params.conversationId || '', params.path || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.resolveFile') {
+    return resolveGitConflictFile(appDataDir, params.conversationId || '', {
+      path: params.path || '',
+      action: params.action || 'write',
+      content: params.content ?? '',
+      eol: params.eol || '\n',
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.unresolveFile') {
+    return unresolveGitConflictFile(appDataDir, params.conversationId || '', {
+      path: params.path || '',
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.completeConflict') {
+    return completeGitConflict(appDataDir, params.conversationId || '', {
+      message: params.message || '',
+      pushAfter: Boolean(params.pushAfter),
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.skipRebaseStep') {
+    return skipGitRebaseStep(appDataDir, params.conversationId || '', {
+      pushAfter: Boolean(params.pushAfter),
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
+  }
+  if (method === 'git.abortConflict') {
+    return abortGitConflict(appDataDir, params.conversationId || '', {
       workspaceDir: params.workspaceDir || '',
       repoRoot: params.repoRoot || ''
     });
@@ -787,7 +869,7 @@ async function attachHubTarget(target) {
     }
     const { id, method, params: rpcParams } = payload;
     try {
-      const result = await handleRpcMethod(method, rpcParams || {});
+      const result = await handleRpcMethod(method, rpcParams || {}, client);
       await client.send('Runtime.evaluate', {
         expression: `globalThis.__aglgResolve?.(${JSON.stringify(id)}, ${JSON.stringify(result)}, null);`
       });
