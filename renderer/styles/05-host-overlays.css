@@ -36,6 +36,19 @@ body[data-agy-theme] .agy-dialog.settings-modal-container:not([class*="rounded-n
   animation: aglg-popover-in 170ms var(--motion-spring) backwards;
 }
 
+html[data-aglg-color-mode="white"] :is(
+  :is([data-side], [data-align], .agy-overlay, [data-radix-popper-content-wrapper]) > [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+  [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay):is([data-side], [data-align], .agy-overlay, .surface-glass),
+  [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay):not([data-modal-shell] *):not(.fixed.inset-0 > *)
+),
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] :is(
+  :is([data-side], [data-align], .agy-overlay, [data-radix-popper-content-wrapper]) > [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+  [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay):is([data-side], [data-align], .agy-overlay, .surface-glass),
+  [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay):not([data-modal-shell] *):not(.fixed.inset-0 > *)
+) {
+  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge) !important;
+}
+
 :is(
   :is([data-side], [data-align], .agy-overlay, [data-radix-popper-content-wrapper]) > [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
   [role="dialog"]:not(.agy-dialog):not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay):is([data-side], [data-align], .agy-overlay, .surface-glass),
@@ -380,6 +393,10 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is
   background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%) !important;
 }
 
+html[data-aglg-dark-tone="onyx"] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
+  background: radial-gradient(circle at 50% 48%, rgb(16 13 10 / 40%) 0%, rgb(9 7 6 / 74%) 100%) !important;
+}
+
 html[data-aglg-color-mode="white"] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {
   background: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%) !important;
 }
@@ -394,6 +411,10 @@ body[data-agy-theme] [data-testid="modal-backdrop"] {
 html[data-aglg-color-mode="dark"] [data-testid="modal-backdrop"],
 html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) [data-testid="modal-backdrop"] {
   background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%) !important;
+}
+
+html[data-aglg-dark-tone="onyx"] [data-testid="modal-backdrop"] {
+  background: radial-gradient(circle at 50% 48%, rgb(16 13 10 / 40%) 0%, rgb(9 7 6 / 74%) 100%) !important;
 }
 
 html[data-aglg-color-mode="white"] [data-testid="modal-backdrop"],
@@ -425,6 +446,10 @@ body[data-agy-theme] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > 
 html[data-aglg-color-mode="dark"] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before,
 html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
   background: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%);
+}
+
+html[data-aglg-dark-tone="onyx"] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
+  background: radial-gradient(circle at 50% 48%, rgb(16 13 10 / 40%) 0%, rgb(9 7 6 / 74%) 100%);
 }
 
 html[data-aglg-color-mode="white"] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before,
@@ -464,6 +489,10 @@ body[data-agy-theme] .agy-dialog .bg-sidebar {
 html[data-aglg-color-mode="dark"] .agy-dialog .bg-sidebar,
 html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .agy-dialog .bg-sidebar {
   background: rgb(12 12 11 / 28%) !important;
+}
+
+html[data-aglg-dark-tone="onyx"] .agy-dialog .bg-sidebar {
+  background: rgb(18 15 12 / 34%) !important;
 }
 
 html[data-aglg-color-mode="white"] .agy-dialog .bg-sidebar {
@@ -1006,11 +1035,30 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-main-c
 
 /* 4. Global Overlays, Command Palette, Tooltips, Menus & Dialogs (All Rounded, Zero Sharp Corners) */
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is(
-  .surface-glass:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
-  .agy-overlay:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"])),
+  .surface-glass:where(:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"]))),
+  .agy-overlay:where(:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(:has(> [role="menu"])):not(:has(> [role="listbox"]))),
   .agy-fastpick.surface-glass,
   .quick-input-widget.surface-glass,
-  .agy-takeover-card
+  .agy-takeover-card,
+  .agy-tip-card,
+  .agy-callout:not([role="alert"]),
+  .agy-pill.surface-opaque,
+  [data-testid="side-question-panel"].surface-opaque,
+  [data-testid="workspace-mismatch-banner"].surface-opaque,
+  [data-testid="workspace-trust-restricted-banner"].surface-opaque,
+  [data-testid="voice-mic-warning"].surface-opaque,
+  [data-testid="voice-mic-switched"].surface-opaque,
+  [data-testid="voice-error-tip"].surface-opaque,
+  [data-testid="queued-message-drag-overlay"].surface-opaque,
+  [data-testid="plugin-sidebar-drag-overlay"].surface-opaque,
+  .surface-opaque.absolute:where(:not(.inset-0):not(.inset-y-0):not(.top-0.bottom-0):not(.h-full)),
+  .typeahead-popover.mentions-menu,
+  .scrollbar-markers-popover,
+  [data-bottom-sheet-popup],
+  .aux-drawer-popup,
+  [data-hover-card-popup],
+  [data-popover-popup],
+  [data-select-popup]
 ) {
   border-radius: 10px !important;
   background: var(--popover) !important;
@@ -1030,6 +1078,10 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [role="toolt
   -webkit-backdrop-filter: none !important;
   border: 1px solid var(--studio-line) !important;
   box-shadow: 0 6px 16px rgb(0 0 0 / 20%) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-selection-pill {
+  border-radius: 999px !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .settings-modal-backdrop:not(:has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))) {

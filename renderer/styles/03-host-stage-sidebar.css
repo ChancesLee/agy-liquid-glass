@@ -321,6 +321,10 @@ html[data-aglg-color-mode="dark"] [data-testid="status-unread-dot"] > div:first-
   background: rgb(248 245 238 / 34%) !important;
 }
 
+html[data-aglg-dark-tone="onyx"] [data-testid="status-unread-dot"] > div:first-child {
+  background: rgb(242 200 133 / 36%) !important;
+}
+
 html[data-aglg-color-mode="white"] [data-testid="status-unread-dot"] > div:first-child {
   background: rgb(37 99 235 / 26%) !important;
 }
@@ -351,6 +355,17 @@ html[data-aglg-color-mode="dark"] [data-testid="status-unread-dot"] > div:last-c
   box-shadow:
     0 0 6px rgb(255 251 244 / 88%),
     0 0 14px rgb(232 240 255 / 44%);
+}
+
+html[data-aglg-dark-tone="onyx"] [data-testid="status-unread-dot"]::after {
+  border-color: rgb(242 200 133 / 48%);
+}
+
+html[data-aglg-dark-tone="onyx"] [data-testid="status-unread-dot"] > div:last-child {
+  background: #f6e7cb !important;
+  box-shadow:
+    0 0 6px rgb(246 226 184 / 88%),
+    0 0 14px rgb(231 181 107 / 46%);
 }
 
 html[data-aglg-color-mode="white"] [data-testid="status-unread-dot"]::after {

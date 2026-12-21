@@ -1510,6 +1510,7 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is([data-te
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) .aglg-draft-tray,
 html[data-aglg-ui-style="flat"][data-aglg-glass="on"]:not([data-aglg-color-mode="white"]) .aglg-draft-tray,
 html[data-aglg-ui-style="flat"][data-aglg-glass="on"][data-aglg-color-mode="dark"]:not([data-aglg-color-mode="white"]) .aglg-draft-tray,
+html[data-aglg-ui-style="flat"][data-aglg-glass="on"][data-aglg-dark-tone="onyx"]:not([data-aglg-color-mode="white"]) .aglg-draft-tray,
 html[data-aglg-ui-style="flat"][data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-draft-tray {
   right: calc(100% - 1px) !important;
   border-radius: 10px 0 0 10px !important;

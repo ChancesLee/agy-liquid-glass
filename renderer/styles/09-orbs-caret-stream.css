@@ -358,6 +358,14 @@ html[data-aglg-color-mode="dark"] .aglg-smooth-caret {
     0 0 24px rgb(210 226 255 / 26%);
 }
 
+html[data-aglg-dark-tone="onyx"] .aglg-smooth-caret {
+  background: #f6e7cb;
+  box-shadow:
+    0 0 6px rgb(246 226 184 / 92%),
+    0 0 14px rgb(231 181 107 / 54%),
+    0 0 24px rgb(231 181 107 / 24%);
+}
+
 .aglg-smooth-caret::before {
   content: '';
   position: absolute;

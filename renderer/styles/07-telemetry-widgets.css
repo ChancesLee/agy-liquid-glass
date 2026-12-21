@@ -1371,6 +1371,11 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is
   background: rgb(10 10 9 / 78%);
 }
 
+html[data-aglg-dark-tone="onyx"] .aglg-gallery-overlay {
+  color: #f6f1e9;
+  background: rgb(14 11 9 / 82%);
+}
+
 html[data-aglg-color-mode="white"] .aglg-gallery-overlay {
   color: #0f172a;
   background: rgb(232 237 245 / 76%);
@@ -2090,6 +2095,29 @@ html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-co
   color: var(--studio-ink);
 }
 
+/* 3B. Liquid Glass Warm Onyx */
+html[data-aglg-glass="on"][data-aglg-dark-tone="onyx"] .aglg-draft-tray {
+  background:
+    linear-gradient(180deg, rgb(255 246 232 / 6%), transparent 46%),
+    rgb(31 27 23 / 78%);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 44%),
+    inset 0 1px 0 rgb(255 246 232 / 20%),
+    inset 0.5px 0 0 rgb(255 244 228 / 12%),
+    inset 0 -0.5px 0 rgb(255 244 228 / 12%),
+    -2px 8px 22px rgb(0 0 0 / 34%);
+  color: var(--studio-ink-body);
+}
+
+html[data-aglg-glass="on"][data-aglg-dark-tone="onyx"] .aglg-draft-btn + .aglg-draft-btn {
+  border-color: rgb(255 244 228 / 12%);
+}
+
+html[data-aglg-glass="on"][data-aglg-dark-tone="onyx"] .aglg-draft-btn:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: rgb(255 246 232 / 11%);
+  color: var(--studio-ink);
+}
+
 /* 4. Liquid Glass White Frosted */
 html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-draft-tray {
   background: linear-gradient(180deg, rgb(255 255 255 / 66%), rgb(248 250 252 / 80%));
@@ -2136,10 +2164,11 @@ html[data-aglg-glass="on"][data-aglg-color-mode="white"][data-aglg-glass-style="
 .aglg-draft-tray[data-aglg-placement="footer"],
 html[data-aglg-glass="on"] .aglg-draft-tray[data-aglg-placement="footer"],
 html[data-aglg-glass="on"][data-aglg-color-mode="dark"] .aglg-draft-tray[data-aglg-placement="footer"],
+html[data-aglg-glass="on"][data-aglg-dark-tone="onyx"] .aglg-draft-tray[data-aglg-placement="footer"],
 html[data-aglg-glass="on"]:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) :is(.dark, body.theme-dark) .aglg-draft-tray[data-aglg-placement="footer"],
 html[data-aglg-glass="on"][data-aglg-color-mode="white"] .aglg-draft-tray[data-aglg-placement="footer"],
 html[data-aglg-glass="on"][data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-draft-tray[data-aglg-placement="footer"],
-html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], .dark) .aglg-draft-tray[data-aglg-placement="footer"],
+html:not([data-aglg-glass="on"]):is([data-aglg-color-mode="dark"], [data-aglg-dark-tone="onyx"], .dark) .aglg-draft-tray[data-aglg-placement="footer"],
 html:not([data-aglg-glass="on"]) body:is(.dark, .theme-dark) .aglg-draft-tray[data-aglg-placement="footer"] {
   position: relative !important;
   right: auto !important;
