@@ -127,33 +127,92 @@
       fileName: fileName || 'image.png',
       hasFileName: Boolean(fileName),
       srcResolver,
-      resolvedSrc: typeof srcResolver === 'string' ? srcResolver : '',
+      resolvedSrc: typeof srcResolver === 'string' && (!thumbSrc || srcResolver === thumbSrc) ? srcResolver : '',
       resolvingPromise: null
     };
+  }
+
+  function canLoadImageUrl(url, timeoutMs = 6000) {
+    if (!url) return Promise.resolve(false);
+    return new Promise(resolve => {
+      let settled = false;
+      const done = ok => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        resolve(ok);
+      };
+      const img = new Image();
+      const timer = setTimeout(() => done(false), timeoutMs);
+      img.onload = () => done(img.naturalWidth > 0);
+      img.onerror = () => done(false);
+      img.src = url;
+    });
+  }
+
+  function buildRetargetedArtifactUrl(url) {
+    if (typeof url !== 'string' || !url) return '';
+    try {
+      const baseOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1';
+      const parsed = new URL(url, baseOrigin);
+      const isRelative = url.startsWith('/');
+      const isSameOrigin = typeof window !== 'undefined' && window.location?.origin && parsed.origin === window.location.origin;
+      if (!isRelative && !isSameOrigin) return '';
+      const m = parsed.pathname.match(/^\/static\/artifacts\/tempmediaStorage\/([^/]+)$/);
+      if (!m) return '';
+      const convId = typeof window !== 'undefined' ? window.location?.pathname?.match(/\/c\/([^/?#]+)/)?.[1] : '';
+      if (!convId) return '';
+      return `/static/artifacts/${convId}/.user_uploaded/${m[1]}${parsed.search || ''}`;
+    } catch {
+      return '';
+    }
   }
 
   function resolveGalleryItemSrc(item) {
     if (!item) return Promise.resolve('');
     if (item.resolvedSrc) return Promise.resolve(item.resolvedSrc);
     if (item.resolvingPromise) return item.resolvingPromise;
-    if (typeof item.srcResolver === 'function') {
-      item.resolvingPromise = Promise.resolve()
-        .then(() => item.srcResolver())
-        .then(url => {
-          const next = typeof url === 'string' && url.trim() ? url.trim() : item.thumbSrc;
-          item.resolvedSrc = next || item.thumbSrc;
-          return item.resolvedSrc;
-        })
-        .catch(() => {
-          item.resolvedSrc = item.thumbSrc;
-          return item.resolvedSrc;
-        });
-      return item.resolvingPromise;
-    }
-    item.resolvedSrc = typeof item.srcResolver === 'string' && item.srcResolver.trim()
-      ? item.srcResolver.trim()
-      : item.thumbSrc;
-    return Promise.resolve(item.resolvedSrc);
+    item.resolvingPromise = (async () => {
+      const candidates = [];
+      const pushCandidate = url => {
+        const clean = typeof url === 'string' ? url.trim() : '';
+        if (clean && !candidates.includes(clean)) candidates.push(clean);
+      };
+
+      let primary = '';
+      if (typeof item.srcResolver === 'function') {
+        try {
+          primary = await item.srcResolver();
+        } catch {}
+      } else if (typeof item.srcResolver === 'string') {
+        primary = item.srcResolver;
+      }
+
+      pushCandidate(primary);
+      pushCandidate(buildRetargetedArtifactUrl(primary));
+
+      const liveImg = getDirectThumbImg(item.btn);
+      const liveThumb = liveImg ? (liveImg.currentSrc || liveImg.src || '') : '';
+      pushCandidate(liveThumb);
+      pushCandidate(item.thumbSrc);
+
+      for (const candidate of candidates) {
+        if (candidate === item.thumbSrc && /^(?:data:|blob:)/i.test(candidate)) {
+          item.resolvedSrc = candidate;
+          return candidate;
+        }
+        if (await canLoadImageUrl(candidate)) {
+          item.resolvedSrc = candidate;
+          return candidate;
+        }
+      }
+
+      item.resolvedSrc = item.thumbSrc || '';
+      return item.resolvedSrc;
+    })();
+    return item.resolvingPromise;
   }
 
   function closeImageGallery(immediate = false) {
@@ -283,6 +342,15 @@
       className: 'aglg-gallery-img',
       draggable: false,
       alt: items[index]?.alt || '图片预览',
+      onError: () => {
+        const cur = items[index];
+        if (!cur?.thumbSrc) return;
+        const currentAttr = imgEl.getAttribute('src') || '';
+        if (currentAttr !== cur.thumbSrc) {
+          cur.resolvedSrc = cur.thumbSrc;
+          imgEl.src = cur.thumbSrc;
+        }
+      },
       onDblclick: ev => {
         ev.stopPropagation();
         if (scale > 1.05) resetZoom();
