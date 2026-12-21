@@ -1,7 +1,7 @@
 {
   "name": "vantage",
   "displayName": "Vantage",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "面向 Antigravity 2.0 的本地只读遥测、额度监控与玻璃光影工作台。",
   "suggestedPrompts": [
     "查看当前会话的上下文窗口占用与生成速度",
