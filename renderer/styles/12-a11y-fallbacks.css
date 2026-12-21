@@ -70,6 +70,7 @@
   .aglg-gallery-nav,
   .aglg-gallery-strip,
   .aglg-heatmap-tip,
+  .aglg-merge-modal,
   .aglg-att-drag-ghost {
     background: var(--studio-bg-solid) !important;
     backdrop-filter: none !important;
@@ -109,6 +110,7 @@
 
   .aglg-shell::before,
   .aglg-gallery-overlay,
+  .aglg-merge-overlay,
   .settings-modal-backdrop,
   body[data-agy-theme] [data-testid="modal-backdrop"],
   body[data-agy-theme] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
@@ -137,6 +139,7 @@
   .aglg-gallery-nav,
   .aglg-gallery-strip,
   .aglg-heatmap-tip,
+  .aglg-merge-modal,
   .aglg-att-drag-ghost {
     background: Canvas !important;
     color: CanvasText !important;

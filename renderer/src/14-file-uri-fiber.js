@@ -183,7 +183,7 @@
   function resolveToastAnchor() {
     // Fullscreen overlay or modal dialog covering viewport -> dock drawer cleanly at top center
     const blockers = document.querySelectorAll(
-      '.aglg-gallery-overlay, .aglg-shell, .aglg-office-preview, [role="dialog"]:not(.aglg-popover), [role="alertdialog"], .agy-dialog'
+      '.aglg-gallery-overlay, .aglg-merge-overlay, .aglg-shell, .aglg-office-preview, [role="dialog"]:not(.aglg-popover), [role="alertdialog"], .agy-dialog'
     );
     for (const blocker of blockers) {
       if (isElementVisibleBox(blocker, 80, 60)) {

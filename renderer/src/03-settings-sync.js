@@ -202,6 +202,7 @@
     if (typeof closeImageGallery === 'function') closeImageGallery(true);
     if (typeof closeFileMenu === 'function') closeFileMenu(true);
     if (typeof closeFallbackDrawer === 'function') closeFallbackDrawer(true);
+    if (typeof closeGitMergeModal === 'function') closeGitMergeModal(true);
     if (typeof closeDashboard === 'function') closeDashboard(true);
     if (typeof clearToastState === 'function') clearToastState(true);
     else {

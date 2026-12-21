@@ -575,6 +575,7 @@
     convTransitionFromNewSend: false,
     activeFileMenu: null,
     activeFallbackDrawer: null,
+    activeMergeModal: null,
     lastClickedFile: null,
     pendingSearchForUri: null,
     updateStatus: null,

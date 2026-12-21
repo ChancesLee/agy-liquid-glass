@@ -482,6 +482,10 @@
       handleGalleryKeyDown(e);
       return;
     }
+    if (state.activeMergeModal && typeof handleMergeModalKeyDown === 'function') {
+      handleMergeModalKeyDown(e);
+      return;
+    }
     if (e.key === 'Escape') {
       if (state.activeFileMenu) closeFileMenu();
       else if (state.activeDropdown) closeDropdown();
