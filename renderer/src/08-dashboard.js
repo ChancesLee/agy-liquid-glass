@@ -749,6 +749,9 @@
       state.agyCli.path = String(res?.path || '');
       state.agyCli.installing = Boolean(res?.installing);
       state.agyCli.error = String(res?.installError || '');
+      if (typeof applySyncedGitCommitModels === 'function') {
+        applySyncedGitCommitModels(res);
+      }
     } catch (err) {
       const raw = String(err?.message || '');
       state.agyCli.checked = true;
@@ -774,6 +777,9 @@
         state.agyCli.authenticated = Boolean(res.status.authenticated);
         state.agyCli.version = String(res.status.version || '');
         state.agyCli.path = String(res.status.path || '');
+        if (typeof applySyncedGitCommitModels === 'function') {
+          applySyncedGitCommitModels(res.status);
+        }
       }
       if (res?.ok) {
         state.agyCli.error = '';

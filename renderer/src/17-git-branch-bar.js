@@ -40,17 +40,132 @@
     );
   }
 
-  const GIT_COMMIT_MODELS = [
+  const DEFAULT_GIT_COMMIT_MODELS = [
     { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)', short: 'Hydrogen Low' },
     { id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)', short: 'Hydrogen Med' },
     { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)', short: 'Hydrogen High' },
     { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)', short: 'Neon Med' },
     { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', short: 'Neon High' },
-    { id: 'claude-sonnet-5-5-low', label: 'Claude Sonnet 5.5 (Low)', short: 'Sonnet 5.5' }
+    { id: 'claude-sonnet-5-5-low', label: 'Claude Sonnet 5.5 (Low)', short: 'Sonnet 5.5 Low' }
   ];
 
+  let inFlightGitModelsSync = null;
+
+  function deriveGitCommitModelShort(id, label) {
+    const text = String(label || id || '').trim();
+    if (!text) return 'Model';
+    const compactEffort = text
+      .replace(/^Gemini\s+(?:4\s+)?/i, '')
+      .replace(/^Claude\s+/i, '')
+      .replace(/\s*\(Medium\)\s*/i, ' Med')
+      .replace(/\s*\(([^)]+)\)\s*/g, ' $1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (compactEffort && compactEffort.length <= 20) return compactEffort;
+    const rawId = String(id || '').trim();
+    const idShort = rawId
+      .replace(/^gemini-(?:4-)?/i, '')
+      .replace(/^claude-/i, '')
+      .replace(/-medium$/i, ' Med')
+      .replace(/-(xhigh|high|low)$/i, (_, eff) => ` ${eff[0].toUpperCase()}${eff.slice(1).toLowerCase()}`)
+      .replace(/-/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return idShort || compactEffort.slice(0, 18);
+  }
+
+  function getGitCommitModels() {
+    const rawItems = Array.isArray(state.agyCli?.modelItems) ? state.agyCli.modelItems : [];
+    if (rawItems.length === 0) return DEFAULT_GIT_COMMIT_MODELS;
+    const normalized = [];
+    const seen = new Set();
+    for (const item of rawItems) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.id || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const label = String(item.label || id).trim() || id;
+      normalized.push({ id, label, short: deriveGitCommitModelShort(id, label) });
+    }
+    return normalized.length > 0 ? normalized : DEFAULT_GIT_COMMIT_MODELS;
+  }
+
   function resolveGitCommitModelMeta(modelId) {
-    return GIT_COMMIT_MODELS.find(m => m.id === modelId) || GIT_COMMIT_MODELS[0];
+    const models = getGitCommitModels();
+    const cleanId = String(modelId || '').trim();
+    if (cleanId) {
+      const hit = models.find(m => m.id === cleanId);
+      if (hit) return hit;
+      return { id: cleanId, label: cleanId, short: deriveGitCommitModelShort(cleanId, cleanId) };
+    }
+    return models.find(m => m.id === 'gemini-4-hydrogen-low') || models[0] || DEFAULT_GIT_COMMIT_MODELS[0];
+  }
+
+  function applySyncedGitCommitModels(statusRes) {
+    if (!statusRes || typeof statusRes !== 'object') return false;
+    let items = [];
+    if (Array.isArray(statusRes.modelItems) && statusRes.modelItems.length > 0) {
+      items = statusRes.modelItems
+        .filter(item => item && typeof item === 'object' && String(item.id || '').trim())
+        .map(item => {
+          const id = String(item.id).trim();
+          const label = String(item.label || id).trim() || id;
+          return { id, label };
+        });
+    } else if (Array.isArray(statusRes.models) && statusRes.models.length > 0) {
+      items = statusRes.models
+        .map(id => String(id || '').trim())
+        .filter(Boolean)
+        .map(id => ({ id, label: id }));
+    }
+    if (items.length === 0) return false;
+    const now = Date.now();
+    state.agyCli.modelItems = items;
+    state.agyCli.modelsFetchedAt = now;
+    if (typeof writeStoredGitCommitModels === 'function') {
+      writeStoredGitCommitModels(items, now);
+    }
+    return true;
+  }
+
+  function notifyModelMenusAndBranchPopover() {
+    if (state.activeDropdown?.menuEl?.isConnected) {
+      state.activeDropdown.menuEl.__aglgRefreshModelMenu?.();
+    }
+    if (state.activePopover?.kind === 'branch' && state.activePopover.el?.isConnected) {
+      state.activePopover.el.__aglgRefreshBranchPopover?.();
+    }
+  }
+
+  async function syncGitCommitModels({ force = false } = {}) {
+    if (state.disposed) return false;
+    if (inFlightGitModelsSync) return inFlightGitModelsSync;
+    state.agyCli.modelsLoading = true;
+    notifyModelMenusAndBranchPopover();
+    const task = (async () => {
+      try {
+        const res = await callHost('cli.status', { force: Boolean(force) }, 15000);
+        if (state.disposed) return false;
+        state.agyCli.checked = true;
+        state.agyCli.installed = Boolean(res?.installed);
+        state.agyCli.authenticated = Boolean(res?.authenticated);
+        state.agyCli.version = String(res?.version || '');
+        state.agyCli.path = String(res?.path || '');
+        state.agyCli.installing = Boolean(res?.installing);
+        state.agyCli.error = String(res?.installError || '');
+        return applySyncedGitCommitModels(res);
+      } catch {
+        return false;
+      } finally {
+        state.agyCli.modelsLoading = false;
+        inFlightGitModelsSync = null;
+        if (!state.disposed) {
+          notifyModelMenusAndBranchPopover();
+        }
+      }
+    })();
+    inFlightGitModelsSync = task;
+    return task;
   }
 
   function buildBranchIconSlot(svgNode) {
@@ -300,6 +415,41 @@
     gitCommitPollTimers.set(pollKey, rec);
   }
 
+  function positionModelSideMenu(menuEl, triggerBtn) {
+    const popEl = triggerBtn?.closest?.('.aglg-branch-popover') || null;
+    const anchorRect = (popEl || triggerBtn).getBoundingClientRect();
+    const trigRect = triggerBtn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const gap = 8;
+    const menuRect = menuEl.getBoundingClientRect();
+    const menuW = menuRect.width || 244;
+    const menuH = menuRect.height || 260;
+
+    menuEl.style.top = '';
+    menuEl.style.bottom = '';
+    menuEl.style.left = '';
+
+    const leftCandidate = anchorRect.left - gap - menuW;
+    const rightCandidate = anchorRect.right + gap;
+    if (popEl && leftCandidate >= 12) {
+      menuEl.dataset.aglgPlacement = 'left';
+      menuEl.style.left = `${Math.round(leftCandidate)}px`;
+      const bottomOffset = Math.max(12, Math.min(vh - menuH - 12, vh - anchorRect.bottom));
+      menuEl.style.bottom = `${Math.round(bottomOffset)}px`;
+    } else if (popEl && rightCandidate + menuW <= vw - 12) {
+      menuEl.dataset.aglgPlacement = 'right';
+      menuEl.style.left = `${Math.round(rightCandidate)}px`;
+      const bottomOffset = Math.max(12, Math.min(vh - menuH - 12, vh - anchorRect.bottom));
+      menuEl.style.bottom = `${Math.round(bottomOffset)}px`;
+    } else {
+      menuEl.dataset.aglgPlacement = 'top';
+      const fallbackLeft = Math.max(12, Math.min(vw - menuW - 12, trigRect.left));
+      menuEl.style.left = `${Math.round(fallbackLeft)}px`;
+      menuEl.style.bottom = `${Math.max(12, Math.round(vh - trigRect.top + 6))}px`;
+    }
+  }
+
   function openBranchModelMenu(triggerBtn, onSelect) {
     if (state.activeDropdown?.triggerEl === triggerBtn) {
       closeDropdown();
@@ -308,46 +458,90 @@
     closeDropdown(true);
     triggerBtn.setAttribute('aria-expanded', 'true');
 
-    const selectedId = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
+    const titleEl = el('span', { className: 'aglg-branch-model-menu-title' }, '提交模型');
+    const refreshBtn = el('button', {
+      type: 'button',
+      className: 'aglg-branch-model-refresh-btn no-focus-ring',
+      title: '从 agy models 实时同步模型列表',
+      onClick: ev => {
+        ev.stopPropagation();
+        void syncGitCommitModels({ force: true });
+      }
+    }, '刷新');
+    const headEl = el('div', { className: 'aglg-branch-model-menu-head' }, titleEl, refreshBtn);
+    const listEl = el('div', { className: 'aglg-branch-model-menu-list', role: 'listbox', 'aria-label': '选择智能提交模型' });
+
     const menuEl = el('div', {
-      className: 'aglg-dropdown-menu',
-      role: 'listbox',
+      className: 'aglg-dropdown-menu aglg-branch-model-menu',
       'data-aglg-root': 'dropdown',
-      'data-aglg-placement': 'top',
-      'aria-label': '选择智能提交模型'
-    }, ...GIT_COMMIT_MODELS.map(item => {
-      const isSelected = item.id === selectedId;
-      return el('button', {
-        type: 'button',
-        className: 'aglg-dropdown-item',
-        role: 'option',
-        'aria-selected': isSelected ? 'true' : 'false',
-        onClick: ev => {
-          ev.stopPropagation();
-          state.gitCommitModel = item.id;
-          if (typeof writeStoredGitCommitModel === 'function') {
-            writeStoredGitCommitModel(item.id);
+      'data-aglg-placement': 'left',
+      onClick: ev => ev.stopPropagation()
+    }, headEl, listEl);
+
+    const renderModelMenu = (scrollToSelected = false) => {
+      if (!menuEl.isConnected) return;
+      const models = getGitCommitModels();
+      const selectedId = resolveGitCommitModelMeta(state.gitCommitModel).id;
+      const loading = Boolean(state.agyCli?.modelsLoading);
+      const hasLive = Array.isArray(state.agyCli?.modelItems) && state.agyCli.modelItems.length > 0;
+      if (loading) {
+        titleEl.textContent = '同步模型中...';
+      } else if (hasLive) {
+        titleEl.textContent = `提交模型 · ${models.length}`;
+      } else if (state.agyCli?.checked && !state.agyCli.installed) {
+        titleEl.textContent = '默认模型（未检测到 CLI）';
+      } else if (state.agyCli?.checked && !state.agyCli.authenticated) {
+        titleEl.textContent = '默认模型（CLI 未登录）';
+      } else {
+        titleEl.textContent = '提交模型';
+      }
+      refreshBtn.disabled = loading;
+      refreshBtn.textContent = loading ? '同步中' : '刷新';
+
+      let selectedRow = null;
+      const rows = models.map(item => {
+        const isSelected = item.id === selectedId;
+        const row = el('button', {
+          type: 'button',
+          className: 'aglg-dropdown-item',
+          role: 'option',
+          'aria-selected': isSelected ? 'true' : 'false',
+          title: item.id !== item.label ? `${item.label}\n${item.id}` : item.label,
+          onClick: ev => {
+            ev.stopPropagation();
+            state.gitCommitModel = item.id;
+            if (typeof writeStoredGitCommitModel === 'function') {
+              writeStoredGitCommitModel(item.id);
+            }
+            closeDropdown();
+            onSelect?.(item);
           }
-          closeDropdown();
-          onSelect?.(item);
-        }
-      },
-        el('span', { className: 'aglg-dropdown-label' }, item.label),
-        isSelected ? buildBranchCheckSvg() : null
-      );
-    }));
+        },
+          el('span', { className: 'aglg-dropdown-label' }, item.label),
+          isSelected ? buildBranchCheckSvg() : null
+        );
+        if (isSelected) selectedRow = row;
+        return row;
+      });
+      listEl.replaceChildren(...rows);
+      positionModelSideMenu(menuEl, triggerBtn);
+      if (scrollToSelected && selectedRow) {
+        requestAnimationFrame(() => {
+          if (selectedRow.isConnected) selectedRow.scrollIntoView({ block: 'nearest' });
+        });
+      }
+    };
+
+    menuEl.__aglgRefreshModelMenu = () => renderModelMenu(false);
 
     document.body.append(menuEl);
-    const rect = triggerBtn.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    menuEl.style.minWidth = '204px';
-    const menuRect = menuEl.getBoundingClientRect();
-    const left = Math.max(12, Math.min(vw - menuRect.width - 12, rect.left));
-    menuEl.style.left = `${Math.round(left)}px`;
-    menuEl.style.bottom = `${Math.max(12, Math.round(vh - rect.top + 6))}px`;
-
+    renderModelMenu(true);
     state.activeDropdown = { triggerEl: triggerBtn, menuEl };
+
+    const lastSyncedAt = Number(state.agyCli?.modelsFetchedAt) || 0;
+    if (!lastSyncedAt || Date.now() - lastSyncedAt > 30_000) {
+      void syncGitCommitModels({ force: true });
+    }
   }
 
   function openBranchRepoMenu(triggerBtn, repos, selectedRepoRoot, onSelect) {
@@ -1309,7 +1503,7 @@
       errMsg = '';
       errCode = '';
       errFromJob = false;
-      const selectedModel = state.gitCommitModel || GIT_COMMIT_MODELS[0].id;
+      const selectedModel = resolveGitCommitModelMeta(state.gitCommitModel).id;
       const curStatus = state.gitBranchCache.get(convId);
       setGitCommitJob(convId, {
         jobId: '',
@@ -1541,6 +1735,10 @@
     document.body.append(popEl);
     state.activePopover = { kind: 'branch', anchorEl: triggerBtn, convId, el: popEl };
     void refreshActiveGitBranch(true);
+    const lastModelsAt = Number(state.agyCli?.modelsFetchedAt) || 0;
+    if (!lastModelsAt || Date.now() - lastModelsAt > 60_000) {
+      void syncGitCommitModels({ force: false });
+    }
   }
 
   var inFlightGitFastRepoByConv;

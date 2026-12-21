@@ -22,6 +22,7 @@
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const LIVE_QUOTA_SNAPSHOT_STORAGE_KEY = 'aglg.liveQuotaSnapshot';
   const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
+  const GIT_COMMIT_MODELS_CACHE_KEY = 'aglg.gitCommitModelsCache';
   const GIT_SELECTED_REPOS_STORAGE_KEY = 'aglg.gitSelectedRepos';
   const PLUGIN_UPDATE_DAILY_STORAGE_KEY = 'aglg.pluginUpdateDaily';
   const USD_TO_CNY = 7.25;
@@ -416,11 +417,51 @@
     } catch {}
   }
 
+  function readStoredGitCommitModels() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(GIT_COMMIT_MODELS_CACHE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) {
+        return { at: 0, items: [] };
+      }
+      const items = [];
+      const seen = new Set();
+      for (const item of raw.items) {
+        if (!item || typeof item !== 'object') continue;
+        const id = String(item.id || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        items.push({ id, label: String(item.label || id).trim() || id });
+        if (items.length >= 64) break;
+      }
+      const at = Number(raw.at);
+      return { at: Number.isFinite(at) && at > 0 ? at : 0, items };
+    } catch {
+      return { at: 0, items: [] };
+    }
+  }
+
+  function writeStoredGitCommitModels(items, at = Date.now()) {
+    try {
+      const list = [];
+      const seen = new Set();
+      for (const item of Array.isArray(items) ? items : []) {
+        if (!item || typeof item !== 'object') continue;
+        const id = String(item.id || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        list.push({ id, label: String(item.label || id).trim() || id });
+        if (list.length >= 64) break;
+      }
+      localStorage.setItem(GIT_COMMIT_MODELS_CACHE_KEY, JSON.stringify({ at: Number(at) || Date.now(), items: list }));
+    } catch {}
+  }
+
   const storedOrbs = readStoredOrbsSettings();
   const storedGlassOptics = readStoredGlassOptics();
   const storedSmoothStreamingConfig = readStoredSmoothStreamingConfig();
   const storedLiveQuota = readStoredLiveQuotaSnapshot();
   const storedPluginUpdate = readStoredPluginUpdateCache();
+  const storedGitCommitModels = readStoredGitCommitModels();
 
   const state = {
     disposed: false,
@@ -498,6 +539,9 @@
       authenticated: false,
       version: '',
       path: '',
+      modelItems: storedGitCommitModels.items,
+      modelsFetchedAt: storedGitCommitModels.at,
+      modelsLoading: false,
       error: ''
     },
     pluginUpdate: {
