@@ -449,12 +449,13 @@
             const isWeekly = bucket.window === 'weekly';
             const fmtPct = formatQuotaPercent(pctNum);
             const pctText = fmtPct == null ? '-' : `剩余 ${fmtPct}`;
+            const isPendingReset = !bucket.resetTimeMs && typeof bucket.remainingFraction === 'number' && bucket.remainingFraction < 0.999;
             return el('div', { className: 'aglg-quota-pop-row' },
               el('div', { className: 'aglg-quota-pop-left' },
                 el('div', { className: 'aglg-quota-pop-name' }, isWeekly ? '周限额' : '5 小时限额'),
                 bucket.resetTimeMs
-                  ? el('div', { className: 'aglg-quota-pop-reset', title: fmtDateFull(bucket.resetTimeMs) }, fmtResetRelative(bucket.resetTimeMs, now))
-                  : null
+                  ? el('div', { className: 'aglg-quota-pop-reset', title: fmtDateFull(bucket.resetTimeMs) }, fmtResetRelative(bucket.resetTimeMs, now, bucket.remainingFraction))
+                  : (isPendingReset ? el('div', { className: 'aglg-quota-pop-reset' }, '即将重置') : null)
               ),
               el('div', { className: 'aglg-quota-pop-right' },
                 el('span', { className: 'aglg-quota-pop-pct' }, pctText),

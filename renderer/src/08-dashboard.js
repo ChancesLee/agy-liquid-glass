@@ -2014,8 +2014,10 @@
     return { dayIndex, expectedPct, tickPct, deltaPct };
   }
 
-  function fmtResetRelative(resetMs, now = Date.now()) {
-    if (!resetMs) return '满额';
+  function fmtResetRelative(resetMs, now = Date.now(), remainingFraction = null) {
+    if (!resetMs) {
+      return typeof remainingFraction === 'number' && remainingFraction < 0.999 ? '即将重置' : '满额';
+    }
     const diff = resetMs - now;
     if (diff <= 0) return '即将重置';
     const mins = Math.round(diff / 60_000);
@@ -2108,12 +2110,14 @@
                 ? `超前 ${Math.abs(weeklyPace.deltaPct)}%`
                 : '平稳';
             headPill = el('span', { className: 'aglg-quota-pill', 'data-tone': pTone }, pText);
-          } else if (orderedBuckets[0]?.remainingFraction >= 0.999) {
+          } else if (orderedBuckets.length > 0 && orderedBuckets.every(b => typeof b.remainingFraction === 'number' && b.remainingFraction >= 0.999)) {
             headPill = el('span', { className: 'aglg-quota-pill', 'data-tone': 'muted' }, '满额');
+          } else if (weeklyBucket && typeof weeklyBucket.remainingFraction === 'number' && weeklyBucket.remainingFraction < 0.999 && !weeklyBucket.resetTimeMs) {
+            headPill = el('span', { className: 'aglg-quota-pill', 'data-tone': 'muted' }, '即将重置');
           }
 
           const resetSummary = orderedBuckets
-            .map(b => `${b.window === 'weekly' ? '周' : '5h'} ${fmtResetRelative(b.resetTimeMs, now)}`)
+            .map(b => `${b.window === 'weekly' ? '周' : '5h'} ${fmtResetRelative(b.resetTimeMs, now, b.remainingFraction)}`)
             .join(' · ');
 
           return el('section', { className: 'aglg-card aglg-monitor-quota-card' },
@@ -2181,8 +2185,6 @@
     const rows = pricingInfo.rows || [];
     const isCny = state.settings.currency === 'CNY';
     const hasAnyCustom = rows.some(r => r.isCustom);
-    const prevPricingRefreshing = state._prevPricingRefreshing;
-    state._prevPricingRefreshing = Boolean(state.pricingRefreshing);
     const rateNote = isCny ? ` (≈ 1:${USD_TO_CNY} CNY)` : '';
     const syncText = pricingInfo.checkedAt
       ? `同步于 ${fmtTime(Date.parse(pricingInfo.checkedAt))}${rateNote}`
@@ -2405,13 +2407,10 @@
           el('div', { className: 'aglg-setting-desc' }, syncText)
         ),
         el('div', { className: 'aglg-settings-pricing-actions' },
-          createDropletActionButton({
-            label: '拉取官方价格',
-            busyLabel: '拉取中...',
-            busy: Boolean(state.pricingRefreshing),
-            prevBusy: prevPricingRefreshing,
+          el('button', {
+            type: 'button',
+            className: 'aglg-btn',
             disabled: Boolean(state.pricingRefreshing),
-            primary: false,
             onClick: async () => {
               state.pricingRefreshing = true;
               state.pricingError = '';
@@ -2426,7 +2425,10 @@
                 if (state.dashboardOpen && state.activeTab === 'settings') renderDashboardViewportOnly();
               }
             }
-          }),
+          },
+            buildRefreshSvg(Boolean(state.pricingRefreshing)),
+            state.pricingRefreshing ? '拉取中...' : '拉取官方价格'
+          ),
           hasAnyCustom
             ? el('button', {
                 type: 'button',
