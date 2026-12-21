@@ -22,6 +22,7 @@
   const QUOTA_PILL_STORAGE_KEY = 'aglg.showQuotaPill';
   const LIVE_QUOTA_SNAPSHOT_STORAGE_KEY = 'aglg.liveQuotaSnapshot';
   const GIT_COMMIT_MODEL_STORAGE_KEY = 'aglg.gitCommitModel';
+  const GIT_SELECTED_REPOS_STORAGE_KEY = 'aglg.gitSelectedRepos';
   const PLUGIN_UPDATE_DAILY_STORAGE_KEY = 'aglg.pluginUpdateDaily';
   const USD_TO_CNY = 7.25;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -254,6 +255,37 @@
     } catch {}
   }
 
+  function readStoredGitSelectedRepos() {
+    const map = new Map();
+    try {
+      const raw = JSON.parse(localStorage.getItem(GIT_SELECTED_REPOS_STORAGE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return map;
+      for (const [k, v] of Object.entries(raw)) {
+        const cid = String(k || '').trim();
+        const root = String(v || '').trim();
+        if (!cid || !root) continue;
+        if (map.size >= 64) {
+          const oldest = map.keys().next().value;
+          if (oldest !== undefined) map.delete(oldest);
+        }
+        map.set(cid, root);
+      }
+    } catch {}
+    return map;
+  }
+
+  function writeStoredGitSelectedRepos(map) {
+    try {
+      if (!(map instanceof Map)) return;
+      const entries = Array.from(map.entries()).slice(-64);
+      const obj = {};
+      for (const [k, v] of entries) {
+        if (k && v) obj[k] = v;
+      }
+      localStorage.setItem(GIT_SELECTED_REPOS_STORAGE_KEY, JSON.stringify(obj));
+    } catch {}
+  }
+
   function sanitizeStoredQuotaGroups(rawGroups) {
     if (!Array.isArray(rawGroups)) return [];
     const out = [];
@@ -422,6 +454,7 @@
     },
     convCache: new Map(),
     gitBranchCache: new Map(),
+    gitSelectedRepos: readStoredGitSelectedRepos(),
     gitCommitModel: readStoredGitCommitModel(),
     gitCommitJobs: new Map(),
     compactJobs: new Map(),
@@ -481,7 +514,7 @@
     reqScopeFilter: 'all',
     reqStatusFilter: 'all',
     reqDayFilter: '',
-    reqLimit: 80,
+    reqLimit: 50,
     orbPreviewState: storedOrbs.orbsMode === 'auto' ? 'working' : storedOrbs.orbsMode,
     shellEl: null,
     navBtnEl: null,

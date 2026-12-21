@@ -107,6 +107,26 @@
 
   const gitCommitPollTimers = new Map();
 
+  function getSelectedGitRepo(convId) {
+    const cid = String(convId || '').trim();
+    if (!cid || !state.gitSelectedRepos) return '';
+    return String(state.gitSelectedRepos.get(cid) || '').trim();
+  }
+
+  function setSelectedGitRepo(convId, repoRoot) {
+    const cid = String(convId || '').trim();
+    const root = String(repoRoot || '').trim();
+    if (!cid || !root || !state.gitSelectedRepos) return;
+    setBoundedMapEntry(state.gitSelectedRepos, cid, root, 64);
+    if (typeof writeStoredGitSelectedRepos === 'function') {
+      writeStoredGitSelectedRepos(state.gitSelectedRepos);
+    }
+  }
+
+  function getActiveRepoRootForConv(convId, status = null) {
+    return String(status?.repoRoot || state.gitBranchCache.get(convId)?.repoRoot || getSelectedGitRepo(convId) || '').trim();
+  }
+
   function resolveGitCommitJobKey(convId, statusOrJob = null) {
     const root = String(statusOrJob?.repoRoot || state.gitBranchCache.get(convId)?.repoRoot || '').trim();
     return root || String(convId || '').trim();
@@ -141,13 +161,24 @@
     if (!cid || !res || typeof res !== 'object') return;
     const now = Date.now();
     const existingCid = state.gitBranchCache.get(cid);
+    const sameRepoAsExisting = Boolean(
+      existingCid?.repoRoot && res.repoRoot && existingCid.repoRoot === res.repoRoot
+    );
     const preserveOwnBranches = Boolean(res.partial)
+      && sameRepoAsExisting
       && Array.isArray(existingCid?.branches)
       && existingCid.branches.length > 0
       && (!Array.isArray(res.branches) || res.branches.length === 0);
-    const nextEntry = preserveOwnBranches
-      ? { ...res, branches: existingCid.branches, _fetchedAt: now }
-      : { ...res, _fetchedAt: now };
+    const preserveOwnRepos = Boolean(res.partial)
+      && Array.isArray(existingCid?.repos)
+      && existingCid.repos.length > 0
+      && (!Array.isArray(res.repos) || res.repos.length === 0);
+    const nextEntry = {
+      ...res,
+      ...(preserveOwnBranches ? { branches: existingCid.branches } : {}),
+      ...(preserveOwnRepos ? { repos: existingCid.repos, isNestedRepo: existingCid.isNestedRepo } : {}),
+      _fetchedAt: now
+    };
     setBoundedMapEntry(state.gitBranchCache, cid, nextEntry, 64);
 
     const repoRoot = String(res.repoRoot || '').trim();
@@ -158,9 +189,24 @@
           && Array.isArray(otherStatus.branches)
           && otherStatus.branches.length > 0
           && (!Array.isArray(res.branches) || res.branches.length === 0);
-        state.gitBranchCache.set(otherCid, preserveOtherBranches
-          ? { ...res, branches: otherStatus.branches, _fetchedAt: now }
-          : { ...res, _fetchedAt: now });
+        const hasOtherRepos = Array.isArray(otherStatus.repos) && otherStatus.repos.length > 0;
+        const nextOtherRepos = hasOtherRepos
+          ? otherStatus.repos.map(item => (
+              item && item.repoRoot === repoRoot
+                ? { ...item, currentBranch: res.currentBranch, detached: Boolean(res.detached) }
+                : item
+            ))
+          : res.repos;
+        const nextOtherNested = otherStatus.isNestedRepo !== undefined
+          ? otherStatus.isNestedRepo
+          : res.isNestedRepo;
+        state.gitBranchCache.set(otherCid, {
+          ...res,
+          ...(preserveOtherBranches ? { branches: otherStatus.branches } : {}),
+          ...(nextOtherRepos !== undefined ? { repos: nextOtherRepos } : {}),
+          ...(nextOtherNested !== undefined ? { isNestedRepo: nextOtherNested } : {}),
+          _fetchedAt: now
+        });
       }
     }
   }
@@ -195,9 +241,18 @@
         return;
       }
       try {
-        const res = await callHost('git.smartCommitStatus', { conversationId: convId, jobId }, 8000);
+        const res = await callHost(
+          'git.smartCommitStatus',
+          { conversationId: convId, jobId, ...(repoRoot ? { repoRoot } : {}) },
+          8000
+        );
         if (state.disposed || gitCommitPollTimers.get(pollKey) !== rec) return;
-        if (res?.status) {
+        const statusRoot = String(res?.status?.repoRoot || res?.job?.repoRoot || repoRoot || '').trim();
+        const curSelected = getSelectedGitRepo(convId);
+        const cachedRoot = String(state.gitBranchCache.get(convId)?.repoRoot || '').trim();
+        const canApplyStatus = (!curSelected || !statusRoot || curSelected === statusRoot)
+          && (!cachedRoot || !statusRoot || cachedRoot === statusRoot);
+        if (res?.status && canApplyStatus) {
           cacheGitBranchStatus(convId, res.status);
         }
         const jobRepoRoot = String(res?.job?.repoRoot || res?.status?.repoRoot || repoRoot || '').trim();
@@ -286,6 +341,65 @@
     const left = Math.max(12, Math.min(vw - menuRect.width - 12, rect.left));
     menuEl.style.left = `${Math.round(left)}px`;
     menuEl.style.bottom = `${Math.max(12, Math.round(vh - rect.top + 6))}px`;
+
+    state.activeDropdown = { triggerEl: triggerBtn, menuEl };
+  }
+
+  function openBranchRepoMenu(triggerBtn, repos, selectedRepoRoot, onSelect) {
+    if (state.activeDropdown?.triggerEl === triggerBtn) {
+      closeDropdown();
+      return;
+    }
+    closeDropdown(true);
+    triggerBtn.setAttribute('aria-expanded', 'true');
+
+    const menuEl = el('div', {
+      className: 'aglg-dropdown-menu',
+      role: 'listbox',
+      'data-aglg-root': 'dropdown',
+      'aria-label': '切换子仓库'
+    }, ...repos.map(item => {
+      const isSelected = Boolean(selectedRepoRoot && item.repoRoot === selectedRepoRoot);
+      const branchText = item.detached
+        ? `游离 HEAD (${item.currentBranch || 'HEAD'})`
+        : (item.currentBranch || 'HEAD');
+      return el('button', {
+        type: 'button',
+        className: 'aglg-dropdown-item aglg-branch-repo-menu-item',
+        role: 'option',
+        'aria-selected': isSelected ? 'true' : 'false',
+        onClick: ev => {
+          ev.stopPropagation();
+          closeDropdown();
+          onSelect?.(item);
+        }
+      },
+        el('span', { className: 'aglg-branch-repo-option' },
+          el('span', { className: 'aglg-branch-repo-option-name' }, item.repoName || item.repoRoot),
+          el('span', { className: 'aglg-branch-repo-option-branch' }, branchText)
+        ),
+        isSelected ? buildBranchCheckSvg() : null
+      );
+    }));
+
+    document.body.append(menuEl);
+    const rect = triggerBtn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    menuEl.style.minWidth = `${Math.max(204, Math.min(280, Math.round(rect.width + 24)))}px`;
+    menuEl.style.maxWidth = `${Math.max(204, Math.min(320, vw - 24))}px`;
+    const menuRect = menuEl.getBoundingClientRect();
+    const left = Math.max(12, Math.min(vw - menuRect.width - 12, rect.left));
+    menuEl.style.left = `${Math.round(left)}px`;
+    const spaceAbove = rect.top - 12;
+    const placeTop = spaceAbove >= Math.min(menuRect.height, 260) + 8 || spaceAbove > vh - rect.bottom - 12;
+    if (placeTop) {
+      menuEl.dataset.aglgPlacement = 'top';
+      menuEl.style.bottom = `${Math.max(12, Math.round(vh - rect.top + 6))}px`;
+    } else {
+      menuEl.dataset.aglgPlacement = 'bottom';
+      menuEl.style.top = `${Math.max(12, Math.round(rect.bottom + 6))}px`;
+    }
 
     state.activeDropdown = { triggerEl: triggerBtn, menuEl };
   }
@@ -498,9 +612,16 @@
       return true;
     }
     const btn = bar.querySelector('.aglg-branch-trigger');
+    const repoTagEl = bar.querySelector('.aglg-branch-repo-tag');
     const labelEl = bar.querySelector('.aglg-branch-label');
     const dotEl = bar.querySelector('.aglg-branch-dirty-dot');
     const committingEl = bar.querySelector('.aglg-branch-committing-badge');
+    const multiRepos = Array.isArray(status.repos) && status.repos.length > 1;
+    if (repoTagEl) {
+      const repoTagText = multiRepos ? (status.repoName || '') : '';
+      if (repoTagEl.textContent !== repoTagText) repoTagEl.textContent = repoTagText;
+      repoTagEl.hidden = !repoTagText;
+    }
     const labelText = status.detached
       ? `游离 HEAD (${status.currentBranch})`
       : (status.currentBranch || 'HEAD');
@@ -614,6 +735,7 @@
           }
         },
           buildGitBranchSvg(),
+          el('span', { className: 'aglg-branch-repo-tag', hidden: true }, ''),
           el('span', { className: 'aglg-branch-label' }, ''),
           el('span', { className: 'aglg-branch-dirty-dot', hidden: true }),
           el('span', { className: 'aglg-branch-committing-badge', hidden: true, title: '正在按功能提交并推送...' }, buildBranchCommittingSvg(13)),
@@ -634,6 +756,12 @@
         if (bar.dataset.convId !== convId) bar.dataset.convId = convId;
         bar.dataset.aglgMount = inputBox ? 'box' : 'composer';
         const existingBtn = bar.querySelector('.aglg-branch-trigger');
+        if (existingBtn && !existingBtn.querySelector('.aglg-branch-repo-tag')) {
+          const repoTag = el('span', { className: 'aglg-branch-repo-tag', hidden: true }, '');
+          const labelNode = existingBtn.querySelector('.aglg-branch-label');
+          if (labelNode) labelNode.before(repoTag);
+          else existingBtn.prepend(repoTag);
+        }
         if (existingBtn && !existingBtn.querySelector('.aglg-branch-committing-badge')) {
           const committingBadge = el('span', {
             className: 'aglg-branch-committing-badge',
@@ -687,9 +815,55 @@
     let errFromJob = false;
 
     const repoNameEl = el('span', { className: 'aglg-branch-repo-name' }, 'Git 仓库');
+    const repoStaticEl = el('span', { className: 'aglg-branch-repo-left' }, buildBranchIconSlot(buildBranchFolderSvg()), repoNameEl);
+    const repoSwitchNameEl = el('span', { className: 'aglg-branch-repo-name' }, 'Git 仓库');
+    const repoSwitcherBtn = el('button', {
+      type: 'button',
+      className: 'aglg-branch-repo-switcher no-focus-ring',
+      'aria-haspopup': 'listbox',
+      'aria-expanded': 'false',
+      title: '切换工作区子仓库',
+      hidden: true,
+      onClick: ev => {
+        ev.stopPropagation();
+        if (busy) return;
+        const curStatus = state.gitBranchCache.get(convId);
+        const repos = Array.isArray(curStatus?.repos) ? curStatus.repos : [];
+        if (repos.length <= 1) return;
+        openBranchRepoMenu(repoSwitcherBtn, repos, curStatus?.repoRoot || getSelectedGitRepo(convId), item => {
+          if (!item?.repoRoot || item.repoRoot === curStatus?.repoRoot) return;
+          setSelectedGitRepo(convId, item.repoRoot);
+          creating = false;
+          draftName = '';
+          errMsg = '';
+          errCode = '';
+          errFromJob = false;
+          cacheGitBranchStatus(convId, {
+            isGitRepo: true,
+            repoRoot: item.repoRoot,
+            repoName: item.repoName || '',
+            currentBranch: item.currentBranch || 'HEAD',
+            detached: Boolean(item.detached),
+            dirtyCount: 0,
+            hasUpstream: false,
+            aheadCount: 0,
+            behindCount: 0,
+            branches: [],
+            isNestedRepo: true,
+            repos,
+            partial: true
+          });
+          syncAllBranchBars();
+          renderContent(false);
+          if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+          void refreshActiveGitBranch(true);
+        });
+      }
+    }, buildBranchIconSlot(buildBranchFolderSvg()), repoSwitchNameEl, buildBranchModelChevronSvg());
     const repoDirtyEl = el('span', { className: 'aglg-branch-repo-dirty', hidden: true }, '');
     const repoRowEl = el('div', { className: 'aglg-branch-repo-row' },
-      el('span', { className: 'aglg-branch-repo-left' }, buildBranchIconSlot(buildBranchFolderSvg()), repoNameEl),
+      repoStaticEl,
+      repoSwitcherBtn,
       repoDirtyEl
     );
 
@@ -734,7 +908,14 @@
     function renderContent(focusInline = false, allowDetached = false) {
       if (!allowDetached && !popEl.isConnected) return;
       const status = state.gitBranchCache.get(convId);
-      repoNameEl.textContent = status?.repoName || 'Git 仓库';
+      const repos = Array.isArray(status?.repos) ? status.repos : [];
+      const canSwitchRepo = Boolean(status?.isGitRepo && repos.length > 1);
+      const displayRepoName = status?.repoName || 'Git 仓库';
+      repoStaticEl.hidden = canSwitchRepo;
+      repoNameEl.textContent = displayRepoName;
+      repoSwitcherBtn.hidden = !canSwitchRepo;
+      repoSwitchNameEl.textContent = displayRepoName;
+      repoSwitcherBtn.disabled = busy;
       const dirty = Number(status?.dirtyCount) || 0;
       const ahead = Number(status?.aheadCount) || 0;
       if (status?.isGitRepo && dirty > 0) {
@@ -1067,9 +1248,11 @@
       if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
 
       try {
+        const activeRepoRoot = getActiveRepoRootForConv(convId, curStatus);
         const res = await callHost('git.smartCommit', {
           conversationId: convId,
-          model: selectedModel
+          model: selectedModel,
+          ...(activeRepoRoot ? { repoRoot: activeRepoRoot } : {})
         }, 20000);
         if (res?.ok && res.job) {
           if (res.status) {
@@ -1127,7 +1310,11 @@
       if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
 
       try {
-        const res = await callHost('git.push', { conversationId: convId }, 20000);
+        const activeRepoRoot = getActiveRepoRootForConv(convId, curStatus);
+        const res = await callHost('git.push', {
+          conversationId: convId,
+          ...(activeRepoRoot ? { repoRoot: activeRepoRoot } : {})
+        }, 20000);
         if (res?.ok && res.job) {
           if (res.status) {
             cacheGitBranchStatus(convId, res.status);
@@ -1164,7 +1351,12 @@
       renderContent(false);
       try {
         const method = kind === 'create' ? 'git.createBranch' : 'git.checkout';
-        const res = await callHost(method, { conversationId: convId, branch: targetName }, 10000);
+        const activeRepoRoot = getActiveRepoRootForConv(convId);
+        const res = await callHost(method, {
+          conversationId: convId,
+          branch: targetName,
+          ...(activeRepoRoot ? { repoRoot: activeRepoRoot } : {})
+        }, 10000);
         if (res?.ok && res.status) {
           cacheGitBranchStatus(convId, res.status);
           syncAllBranchBars();
@@ -1197,8 +1389,8 @@
     void refreshActiveGitBranch(true);
   }
 
-  var inFlightGitFastConvIds;
-  var inFlightGitFullConvIds;
+  var inFlightGitFastRepoByConv;
+  var inFlightGitFullRepoByConv;
   var gitFetchSeqByConv;
   var gitFullSeqByConv;
   var gitRetryTimer;
@@ -1265,8 +1457,8 @@
     }
     if (!convIds.size) return;
 
-    if (!inFlightGitFastConvIds) inFlightGitFastConvIds = new Set();
-    if (!inFlightGitFullConvIds) inFlightGitFullConvIds = new Set();
+    if (!inFlightGitFastRepoByConv) inFlightGitFastRepoByConv = new Map();
+    if (!inFlightGitFullRepoByConv) inFlightGitFullRepoByConv = new Map();
     if (!gitFetchSeqByConv) gitFetchSeqByConv = new Map();
     if (!gitFullSeqByConv) gitFullSeqByConv = new Map();
 
@@ -1274,19 +1466,29 @@
     const tasks = [];
 
     for (const cid of convIds) {
-      if (inFlightGitFullConvIds.has(cid)) continue;
+      const desiredRepoRoot = getSelectedGitRepo(cid);
+      const inFlightFull = inFlightGitFullRepoByConv.get(cid);
+      if (inFlightFull && inFlightFull.repoRoot === desiredRepoRoot) continue;
 
       const seq = (gitFetchSeqByConv.get(cid) || 0) + 1;
       gitFetchSeqByConv.set(cid, seq);
       const cached = state.gitBranchCache.get(cid);
-      const needFast = !cached || (cached.isGitRepo === false && cached.reason === 'no-workspace');
+      const needFast = !cached
+        || (cached.isGitRepo === false && cached.reason === 'no-workspace')
+        || Boolean(desiredRepoRoot && cached.repoRoot !== desiredRepoRoot);
+      const reqBase = {
+        conversationId: cid,
+        ...(desiredRepoRoot ? { repoRoot: desiredRepoRoot } : {})
+      };
 
-      if (needFast && !inFlightGitFastConvIds.has(cid)) {
-        inFlightGitFastConvIds.add(cid);
+      const inFlightFast = inFlightGitFastRepoByConv.get(cid);
+      if (needFast && (!inFlightFast || inFlightFast.repoRoot !== desiredRepoRoot)) {
+        inFlightGitFastRepoByConv.set(cid, { repoRoot: desiredRepoRoot, seq });
         tasks.push(
-          callHost('git.status', { conversationId: cid, fast: true }, 4000)
+          callHost('git.status', { ...reqBase, fast: true }, 4000)
             .then(fastRes => {
               if (state.disposed || state.gitRpcUnsupported) return;
+              if (desiredRepoRoot && getSelectedGitRepo(cid) !== desiredRepoRoot) return;
               if ((gitFullSeqByConv.get(cid) || 0) >= seq) return;
               if (fastRes && typeof fastRes === 'object' && fastRes.isGitRepo) {
                 applyGitStatusSnapshot(cid, fastRes);
@@ -1299,16 +1501,19 @@
               }
             })
             .finally(() => {
-              inFlightGitFastConvIds.delete(cid);
+              if (inFlightGitFastRepoByConv.get(cid)?.seq === seq) {
+                inFlightGitFastRepoByConv.delete(cid);
+              }
             })
         );
       }
 
-      inFlightGitFullConvIds.add(cid);
+      inFlightGitFullRepoByConv.set(cid, { repoRoot: desiredRepoRoot, seq });
       tasks.push(
-        callHost('git.status', { conversationId: cid, fast: false }, 12000)
+        callHost('git.status', { ...reqBase, fast: false }, 12000)
           .then(fullRes => {
             if (state.disposed || state.gitRpcUnsupported) return;
+            if (desiredRepoRoot && getSelectedGitRepo(cid) !== desiredRepoRoot) return;
             if ((gitFullSeqByConv.get(cid) || 0) > seq) return;
             gitFullSeqByConv.set(cid, seq);
             applyGitStatusSnapshot(cid, fullRes);
@@ -1325,7 +1530,9 @@
             }
           })
           .finally(() => {
-            inFlightGitFullConvIds.delete(cid);
+            if (inFlightGitFullRepoByConv.get(cid)?.seq === seq) {
+              inFlightGitFullRepoByConv.delete(cid);
+            }
           })
       );
     }

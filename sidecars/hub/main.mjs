@@ -551,23 +551,41 @@ async function handleRpcMethod(method, params = {}) {
   if (method === 'git.status') {
     return getGitBranchStatus(appDataDir, params.conversationId || '', {
       workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || '',
       fast: Boolean(params.fast)
     });
   }
   if (method === 'git.checkout') {
-    return checkoutGitBranch(appDataDir, params.conversationId || '', params.branch || '');
+    return checkoutGitBranch(appDataDir, params.conversationId || '', params.branch || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
   }
   if (method === 'git.createBranch') {
-    return createGitBranch(appDataDir, params.conversationId || '', params.branch || '');
+    return createGitBranch(appDataDir, params.conversationId || '', params.branch || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
   }
   if (method === 'git.smartCommit') {
-    return startSmartCommitAndPush(appDataDir, params.conversationId || '', { model: params.model || '' });
+    return startSmartCommitAndPush(appDataDir, params.conversationId || '', {
+      model: params.model || '',
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
   }
   if (method === 'git.smartCommitStatus') {
-    return getSmartCommitStatus(appDataDir, params.conversationId || '', { jobId: params.jobId || '' });
+    return getSmartCommitStatus(appDataDir, params.conversationId || '', {
+      jobId: params.jobId || '',
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
   }
   if (method === 'git.push') {
-    return startGitPush(appDataDir, params.conversationId || '');
+    return startGitPush(appDataDir, params.conversationId || '', {
+      workspaceDir: params.workspaceDir || '',
+      repoRoot: params.repoRoot || ''
+    });
   }
   if (method === 'cli.status') {
     return getAgyCliStatus({ force: Boolean(params.force) });
