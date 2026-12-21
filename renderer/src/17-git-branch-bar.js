@@ -274,7 +274,12 @@
             }
           } else if (res.job.state === 'error') {
             stopGitCommitPoll(pollKey);
-            showToast(res.job.error || (res.job.failedPhase === 'pushing' ? '推送远端失败' : '后台提交未完成'), true);
+            if (res.job.code === 'PUSH_CONFLICT' && typeof openGitMergeModal === 'function') {
+              showToast('远端存在冲突，已打开冲突解决面板', true);
+              void openGitMergeModal({ convId, repoRoot: jobRepoRoot });
+            } else {
+              showToast(res.job.error || (res.job.failedPhase === 'pushing' ? '推送远端失败' : '后台提交未完成'), true);
+            }
           }
         }
         if (res?.status || res?.job) {
@@ -630,12 +635,13 @@
     }
     const dirty = Number(status.dirtyCount) > 0;
     const ahead = Number(status.aheadCount) || 0;
+    const conflict = status.conflict?.inProgress ? status.conflict : null;
     const activeJob = getGitCommitJob(convId, status);
     const isCommitting = activeJob?.state === 'running';
     const hasPushError = activeJob?.state === 'error' && activeJob?.failedPhase === 'pushing';
     if (dotEl) {
-      dotEl.hidden = !(dirty || ahead > 0 || hasPushError) || isCommitting;
-      if (hasPushError) dotEl.dataset.state = 'error';
+      dotEl.hidden = !(conflict || dirty || ahead > 0 || hasPushError) || isCommitting;
+      if (conflict || hasPushError) dotEl.dataset.state = 'error';
       else delete dotEl.dataset.state;
     }
     if (committingEl) committingEl.hidden = !isCommitting;
@@ -644,7 +650,13 @@
       else delete btn.dataset.committing;
       const doneCnt = Array.isArray(activeJob?.commits) ? activeJob.commits.length : 0;
       let tip = `${status.repoName || 'Git'} · 当前分支 ${labelText}`;
-      if (isCommitting) {
+      if (conflict) {
+        const modeTxt = conflict.mode === 'rebase'
+          ? (conflict.totalSteps > 0 ? `变基冲突 ${conflict.step || 1}/${conflict.totalSteps}` : '变基冲突')
+          : '合并冲突';
+        const cntTxt = conflict.unmergedCount > 0 ? `（${conflict.unmergedCount} 个文件待解决）` : '';
+        tip = `${status.repoName || 'Git'} · ${modeTxt}${cntTxt}，点击打开解决面板`;
+      } else if (isCommitting) {
         if (activeJob?.phase === 'pushing') {
           tip = `${status.repoName || 'Git'} · 正在推送到远端...`;
         } else if (doneCnt > 0) {
@@ -867,9 +879,10 @@
       repoDirtyEl
     );
 
+    const conflictBannerEl = el('div', { className: 'aglg-branch-conflict-banner', hidden: true });
     const errorEl = el('div', { className: 'aglg-branch-error', hidden: true });
     const listEl = el('div', { className: 'aglg-branch-list', role: 'group', 'aria-label': '本地分支列表' });
-    const sectionEl = el('div', { className: 'aglg-branch-section' }, repoRowEl, errorEl, listEl);
+    const sectionEl = el('div', { className: 'aglg-branch-section' }, repoRowEl, conflictBannerEl, errorEl, listEl);
 
     const footerEl = el('div', { className: 'aglg-branch-footer', hidden: true });
 
@@ -929,6 +942,51 @@
         repoDirtyEl.hidden = true;
       }
 
+      const conflict = status?.conflict?.inProgress ? status.conflict : null;
+      if (conflict) {
+        const isRebase = conflict.mode === 'rebase';
+        const modeLabel = isRebase
+          ? (conflict.totalSteps > 0 ? `变基冲突 ${conflict.step || 1}/${conflict.totalSteps}` : '变基冲突')
+          : (conflict.mode === 'cherry-pick' ? '挑选冲突' : '合并冲突');
+        const subLabel = conflict.unmergedCount > 0
+          ? `${conflict.unmergedCount} 个文件待解决`
+          : '全部文件已解决，可完成操作';
+        conflictBannerEl.replaceChildren(
+          el('div', { className: 'aglg-branch-conflict-info' },
+            el('span', { className: 'aglg-branch-conflict-title' }, modeLabel),
+            el('span', { className: 'aglg-branch-conflict-sub' }, subLabel)
+          ),
+          el('div', { className: 'aglg-branch-conflict-actions' },
+            el('button', {
+              type: 'button',
+              className: 'aglg-branch-conflict-btn is-primary no-focus-ring',
+              disabled: busy,
+              onClick: ev => {
+                ev.stopPropagation();
+                const activeRepoRoot = getActiveRepoRootForConv(convId, status);
+                closePopover(true);
+                if (typeof openGitMergeModal === 'function') {
+                  void openGitMergeModal({ convId, repoRoot: activeRepoRoot });
+                }
+              }
+            }, '解决冲突'),
+            el('button', {
+              type: 'button',
+              className: 'aglg-branch-conflict-btn no-focus-ring',
+              disabled: busy,
+              onClick: ev => {
+                ev.stopPropagation();
+                void runAbortConflictAction();
+              }
+            }, '放弃')
+          )
+        );
+        conflictBannerEl.hidden = false;
+      } else {
+        conflictBannerEl.replaceChildren();
+        conflictBannerEl.hidden = true;
+      }
+
       renderBranchError(errMsg, errCode);
 
       const branches = Array.isArray(status?.branches) ? status.branches : [];
@@ -942,11 +1000,24 @@
       } else {
         for (const item of branches) {
           const isCur = Boolean(item.current);
+          const mergeBtn = !isCur && !conflict
+            ? el('button', {
+                type: 'button',
+                className: 'aglg-branch-item-merge-btn no-focus-ring',
+                title: `将 ${item.name} 合并到当前分支`,
+                disabled: busy,
+                onClick: ev => {
+                  ev.stopPropagation();
+                  if (busy) return;
+                  void runMergeBranchAction(item.name);
+                }
+              }, '合并')
+            : null;
           const rowBtn = el('button', {
             type: 'button',
             className: `aglg-branch-item no-focus-ring${isCur ? ' is-current' : ''}`,
             ...(isCur ? { 'aria-current': 'true' } : {}),
-            disabled: busy,
+            disabled: busy || Boolean(conflict && !isCur),
             onClick: ev => {
               ev.stopPropagation();
               if (busy) return;
@@ -963,7 +1034,13 @@
             ),
             isCur ? buildBranchCheckSvg() : null
           );
-          listNodes.push(rowBtn);
+          if (mergeBtn) {
+            listNodes.push(
+              el('div', { className: 'aglg-branch-item-row' }, rowBtn, mergeBtn)
+            );
+          } else {
+            listNodes.push(rowBtn);
+          }
         }
       }
       listEl.replaceChildren(...listNodes);
@@ -998,7 +1075,9 @@
           const isPushErr = job?.state === 'error' && job?.failedPhase === 'pushing';
           const canPushOnly = dirty === 0 && !status.detached && (ahead > 0 || isPushErr);
 
-          if (isRunning) {
+          if (conflict) {
+            // Suppress commit/push controls while merge/rebase conflict is active
+          } else if (isRunning) {
             const commits = Array.isArray(job.commits) ? job.commits : [];
             const latestCommit = commits[0];
             const totalPlanned = Number(job.totalPlanned) || 0;
@@ -1129,7 +1208,7 @@
           const actionBtn = el('button', {
             type: 'button',
             className: 'aglg-branch-create-action no-focus-ring',
-            disabled: busy,
+            disabled: busy || Boolean(conflict),
             onClick: ev => {
               ev.stopPropagation();
               if (busy) return;
@@ -1339,6 +1418,81 @@
           : (rawErr || '启动推送失败');
       }
       syncAllBranchBars();
+      busy = false;
+      renderContent(false);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+    }
+
+    async function runMergeBranchAction(sourceBranch) {
+      if (busy) return;
+      busy = true;
+      errMsg = '';
+      errCode = '';
+      errFromJob = false;
+      renderContent(false);
+      try {
+        const activeRepoRoot = getActiveRepoRootForConv(convId);
+        const res = await callHost('git.merge', {
+          conversationId: convId,
+          branch: sourceBranch,
+          ...(activeRepoRoot ? { repoRoot: activeRepoRoot } : {})
+        }, 30000);
+        if (res?.status) {
+          cacheGitBranchStatus(convId, res.status);
+          syncAllBranchBars();
+        }
+        if (res?.ok && res.conflicted) {
+          closePopover(true);
+          showToast(`合并 ${sourceBranch} 存在冲突，已打开解决面板`, true);
+          if (typeof openGitMergeModal === 'function') {
+            void openGitMergeModal({ convId, repoRoot: res.status?.repoRoot || activeRepoRoot });
+          }
+          return;
+        }
+        if (res?.ok && res.merged) {
+          closePopover(true);
+          showToast(`已将 ${sourceBranch} 合并到 ${res.status?.currentBranch || '当前分支'}`);
+          return;
+        }
+        errMsg = res?.error || '合并分支失败';
+        errCode = res?.code || '';
+      } catch (err) {
+        const rawErr = String(err?.message || '');
+        errMsg = /Unknown RPC method:\s*git\.merge/i.test(rawErr)
+          ? '后台服务尚未加载新接口，请在插件管理中关闭再重新开启 Vantage 插件后重试'
+          : (rawErr || '合并分支失败');
+      }
+      busy = false;
+      renderContent(false);
+      if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+    }
+
+    async function runAbortConflictAction() {
+      if (busy) return;
+      busy = true;
+      errMsg = '';
+      errCode = '';
+      errFromJob = false;
+      renderContent(false);
+      try {
+        const activeRepoRoot = getActiveRepoRootForConv(convId);
+        const res = await callHost('git.abortConflict', {
+          conversationId: convId,
+          ...(activeRepoRoot ? { repoRoot: activeRepoRoot } : {})
+        }, 15000);
+        if (res?.ok && res.status) {
+          cacheGitBranchStatus(convId, res.status);
+          syncAllBranchBars();
+          showToast('已放弃冲突操作并恢复原状');
+          busy = false;
+          renderContent(false);
+          if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
+          return;
+        }
+        errMsg = res?.error || '放弃操作失败';
+      } catch (err) {
+        errMsg = err?.message || '放弃操作失败';
+      }
       busy = false;
       renderContent(false);
       if (popEl.isConnected) positionBranchPopover(popEl, triggerBtn);
