@@ -71,8 +71,24 @@
     return alt && !/^User uploaded media/i.test(alt) ? alt : '';
   }
 
-  function getDirectThumbImg(btn) {
-    if (!btn || btn.tagName !== 'BUTTON') return null;
+  function isNonThumbControlButton(btn) {
+    if (!btn || btn.tagName !== 'BUTTON') return true;
+    if (btn.closest?.('[data-aglg-root], .agy-composer-footer')) return true;
+    if (btn.dataset?.testid === 'model-selector-trigger') return true;
+    if (btn.hasAttribute?.('aria-haspopup')) return true;
+    if (btn.classList?.contains('inline-pill')) return true;
+    if (btn.matches?.('[data-testid*="trigger" i], [data-testid*="selector" i], [data-testid*="menu" i]')) return true;
+    return Boolean((btn.textContent || '').trim());
+  }
+
+  function getDirectThumbImg(btn, { requireComposerAttachment = false } = {}) {
+    if (isNonThumbControlButton(btn)) return null;
+    if (
+      requireComposerAttachment &&
+      !(btn.matches?.('[data-testid="input-attachment-open"]') && btn.closest?.('[data-testid="input-attachment"]'))
+    ) {
+      return null;
+    }
     for (const child of btn.children) {
       if (child.tagName === 'IMG' && child.dataset?.testid !== 'user-message-video-preview') {
         return child;
@@ -714,14 +730,24 @@
     if (!targetEl || targetEl.closest?.('[data-aglg-root]')) return false;
 
     const btn = targetEl.closest?.('button');
-    if (!btn || !getDirectThumbImg(btn)) return false;
+    if (!btn || isNonThumbControlButton(btn)) return false;
 
-    const container = btn.closest?.('[data-testid="user-input-step"]') || btn.closest?.('.surface-composer-card');
-    if (!container) return false;
+    const composerCard = btn.closest?.('.surface-composer-card');
+    const userStep = !composerCard ? btn.closest?.('[data-testid="user-input-step"]') : null;
+    if (!composerCard && !userStep) return false;
+
+    const container = composerCard || userStep;
+    const isComposer = Boolean(composerCard);
+    if (!getDirectThumbImg(btn, { requireComposerAttachment: isComposer })) return false;
 
     const thumbButtons = [];
-    for (const candidate of container.querySelectorAll('button')) {
-      if (getDirectThumbImg(candidate)) thumbButtons.push(candidate);
+    const selector = isComposer
+      ? '[data-testid="input-attachment"] [data-testid="input-attachment-open"]'
+      : 'button';
+    for (const candidate of container.querySelectorAll(selector)) {
+      if (getDirectThumbImg(candidate, { requireComposerAttachment: isComposer })) {
+        thumbButtons.push(candidate);
+      }
     }
     if (thumbButtons.length < 2) return false;
 
