@@ -814,14 +814,46 @@
     }
   }
 
+  const PLUGIN_UPDATE_STARTUP_COOLDOWN_MS = 30 * 60 * 1000;
+  const PLUGIN_UPDATE_PERIODIC_INTERVAL_MS = 4 * 60 * 60 * 1000;
+  const PLUGIN_UPDATE_RETRY_DELAYS_MS = [15_000, 60_000, 180_000];
   let dailyPluginUpdateTimer = null;
-  let dailyPluginUpdateAttempted = false;
+  let autoPluginUpdateScheduled = false;
+  let autoPluginUpdateDone = false;
+  let autoPluginUpdateRetries = 0;
 
   function clearDailyPluginUpdateTimer() {
     if (dailyPluginUpdateTimer !== null) {
       clearTimeout(dailyPluginUpdateTimer);
       dailyPluginUpdateTimer = null;
     }
+  }
+
+  function formatPluginUpdateTarget(up = state.pluginUpdate) {
+    const ver = String(up?.latestVersion || up?.currentVersion || '').trim();
+    const sha = String(up?.latestCommit || '').trim();
+    if (up?.updateKind === 'commit' && sha) {
+      return ver ? `v${ver} (${sha.slice(0, 7)})` : sha.slice(0, 7);
+    }
+    return ver ? `v${ver}` : '';
+  }
+
+  function getPluginUpdateNotifyKey(up = state.pluginUpdate) {
+    const ver = String(up?.latestVersion || '').trim();
+    const sha = String(up?.latestCommit || '').trim().slice(0, 7);
+    if (!ver && !sha) return '';
+    return sha ? `${ver}@${sha}` : ver;
+  }
+
+  function maybeNotifyPluginUpdateToast(up = state.pluginUpdate) {
+    if (!up?.hasUpdate || state.disposed || up.updating || up.restarting) return;
+    const key = getPluginUpdateNotifyKey(up);
+    if (!key || up.lastNotifiedKey === key) return;
+    up.lastNotifiedKey = key;
+    persistPluginUpdateCache(up);
+    const target = formatPluginUpdateTarget(up) || '新版本';
+    const action = up.isSymlink ? '本地开发模式可 git pull 更新' : '可在左侧栏或设置中一键更新';
+    showToast(`发现 Vantage 新版本 ${target}，${action}`);
   }
 
   function syncSidebarUpdateBadge() {
@@ -833,7 +865,7 @@
     if (!badge) return;
 
     const busy = Boolean(up.updating || up.restarting);
-    const show = Boolean(busy || (up.hasUpdate && up.latestVersion));
+    const show = Boolean(busy || (up.hasUpdate && (up.latestVersion || up.latestCommit)));
     badge.hidden = !show;
     if (!show) {
       delete badge.dataset.state;
@@ -843,13 +875,14 @@
       return;
     }
 
+    const targetLabel = formatPluginUpdateTarget(up);
     if (busy) {
       badge.dataset.state = 'updating';
       badge.setAttribute('aria-busy', 'true');
-      const ver = up.latestVersion || up.currentVersion || '';
+      const ver = targetLabel || (up.currentVersion ? `v${up.currentVersion}` : '');
       const tip = up.restarting
-        ? (ver ? `已更新至 v${ver}，正在重启 Antigravity...` : '已更新，正在重启 Antigravity...')
-        : (ver ? `正在更新至 v${ver}...` : '正在更新...');
+        ? (ver ? `已更新至 ${ver}，正在重启 Antigravity...` : '已更新，正在重启 Antigravity...')
+        : (ver ? `正在更新至 ${ver}...` : '正在更新...');
       badge.title = tip;
       badge.setAttribute('aria-label', tip);
       return;
@@ -863,11 +896,12 @@
     }
     const firstNote = Array.isArray(up.notes) && up.notes.length ? String(up.notes[0] || '').trim() : '';
     const actionHint = up.isSymlink ? '本地开发模式，点击查看更新' : '点击更新并重启';
+    const labelText = targetLabel || '新版本';
     const tip = firstNote
-      ? `发现新版本 v${up.latestVersion}：${firstNote}（${actionHint}）`
-      : `发现新版本 v${up.latestVersion}，${actionHint}`;
+      ? `发现新版本 ${labelText}：${firstNote}（${actionHint}）`
+      : `发现新版本 ${labelText}，${actionHint}`;
     badge.title = tip;
-    badge.setAttribute('aria-label', `发现新版本 v${up.latestVersion}，${actionHint}`);
+    badge.setAttribute('aria-label', `发现新版本 ${labelText}，${actionHint}`);
   }
 
   function persistPluginUpdateCache(up = state.pluginUpdate) {
@@ -877,10 +911,14 @@
       checkedAt: up.checkedAt || Date.now(),
       currentVersion: up.currentVersion,
       latestVersion: up.latestVersion,
+      currentCommit: up.currentCommit,
+      latestCommit: up.latestCommit,
+      updateKind: up.updateKind,
       hasUpdate: up.hasUpdate,
       isSymlink: up.isSymlink,
       notes: up.notes,
-      notesSource: up.notesSource
+      notesSource: up.notesSource,
+      lastNotifiedKey: up.lastNotifiedKey
     });
   }
 
@@ -892,16 +930,21 @@
         const up = state.pluginUpdate;
         up.infoLoaded = true;
         up.currentVersion = String(res.currentVersion || '');
+        up.currentCommit = String(res.currentCommit || up.currentCommit || '').trim().toLowerCase();
         up.isSymlink = Boolean(res.isSymlink);
-        if (
-          up.hasUpdate
-          && up.currentVersion
+        const sameOrOlderVer = Boolean(
+          up.currentVersion
           && up.latestVersion
           && typeof comparePluginSemver === 'function'
           && comparePluginSemver(up.latestVersion, up.currentVersion) <= 0
-        ) {
+        );
+        const commitAlreadyApplied = !up.latestCommit || (Boolean(up.currentCommit) && up.currentCommit === up.latestCommit);
+        if (up.hasUpdate && sameOrOlderVer && commitAlreadyApplied) {
           up.hasUpdate = false;
+          up.updateKind = 'none';
           persistPluginUpdateCache(up);
+        } else if (up.hasUpdate) {
+          maybeNotifyPluginUpdateToast(up);
         }
       }
     } catch {}
@@ -911,18 +954,22 @@
 
   async function handleCheckPluginUpdate({ silent = false } = {}) {
     const up = state.pluginUpdate;
-    if (state.disposed || up.checking || up.updating || up.restarting) return;
+    if (state.disposed || up.checking || up.updating || up.restarting) return false;
     up.checking = true;
     if (!silent) up.error = '';
     syncAgyCliSettingsUi();
+    let ok = false;
     try {
       const res = await callHost('pluginUpdate.check', {}, 20000);
-      if (state.disposed) return;
+      if (state.disposed) return false;
       up.infoLoaded = true;
       up.checked = true;
       up.currentVersion = String(res?.currentVersion || up.currentVersion || '');
       up.latestVersion = String(res?.latestVersion || '');
+      up.currentCommit = String(res?.currentCommit || up.currentCommit || '').trim().toLowerCase();
+      up.latestCommit = String(res?.latestCommit || '').trim().toLowerCase();
       up.hasUpdate = Boolean(res?.hasUpdate);
+      up.updateKind = String(res?.updateKind || (up.hasUpdate ? 'version' : 'none'));
       up.isSymlink = Boolean(res?.isSymlink);
       up.notes = Array.isArray(res?.notes) ? res.notes : [];
       up.notesSource = String(res?.notesSource || 'none');
@@ -931,9 +978,12 @@
       up.lastCheckedDate = getLocalCalendarDateKey();
       up.error = '';
       persistPluginUpdateCache(up);
-      if (!silent && !up.hasUpdate && up.latestVersion) {
+      if (silent && up.hasUpdate) {
+        maybeNotifyPluginUpdateToast(up);
+      } else if (!silent && !up.hasUpdate && up.latestVersion) {
         showToast(`当前已是最新版本 v${up.latestVersion}`);
       }
+      ok = true;
     } catch (err) {
       if (!silent) {
         const raw = String(err?.message || '');
@@ -947,6 +997,7 @@
       syncSidebarUpdateBadge();
       syncAgyCliSettingsUi();
     }
+    return ok;
   }
 
   async function handleApplyPluginUpdate() {
@@ -960,8 +1011,12 @@
       const res = await callHost('pluginUpdate.apply', {}, 120000);
       if (res?.ok) {
         const nextVer = String(res.updatedVersion || up.latestVersion || '');
+        const nextCommit = String(res.updatedCommit || up.latestCommit || up.currentCommit || '').trim().toLowerCase();
         up.currentVersion = nextVer || up.currentVersion;
         up.latestVersion = nextVer || up.latestVersion;
+        up.currentCommit = nextCommit;
+        up.latestCommit = nextCommit;
+        up.updateKind = 'none';
         up.hasUpdate = false;
         up.restarting = Boolean(res.relaunched);
         up.error = '';
@@ -988,12 +1043,33 @@
     }
   }
 
+  async function runAutoPluginUpdateCheck() {
+    if (state.disposed || !isPluginUiActive()) return;
+    const ok = await handleCheckPluginUpdate({ silent: true });
+    if (state.disposed) return;
+    if (ok) {
+      autoPluginUpdateDone = true;
+      autoPluginUpdateRetries = 0;
+      return;
+    }
+    if (autoPluginUpdateRetries < PLUGIN_UPDATE_RETRY_DELAYS_MS.length) {
+      const delayMs = PLUGIN_UPDATE_RETRY_DELAYS_MS[autoPluginUpdateRetries++];
+      clearDailyPluginUpdateTimer();
+      dailyPluginUpdateTimer = setTimeout(() => {
+        dailyPluginUpdateTimer = null;
+        void runAutoPluginUpdateCheck();
+      }, delayMs);
+      return;
+    }
+    autoPluginUpdateDone = true;
+  }
+
   function scheduleDailyPluginUpdateCheck() {
-    if (dailyPluginUpdateAttempted || state.disposed || !isPluginUiActive()) return;
-    dailyPluginUpdateAttempted = true;
-    const today = typeof getLocalCalendarDateKey === 'function' ? getLocalCalendarDateKey() : '';
+    if (autoPluginUpdateScheduled || state.disposed || !isPluginUiActive()) return;
+    autoPluginUpdateScheduled = true;
     const stored = typeof readStoredPluginUpdateCache === 'function' ? readStoredPluginUpdateCache() : null;
-    if (today && stored?.date === today) {
+    if (stored?.checkedAt > 0 && Date.now() - stored.checkedAt < PLUGIN_UPDATE_STARTUP_COOLDOWN_MS) {
+      autoPluginUpdateDone = true;
       if (stored.hasUpdate) {
         void fetchPluginUpdateInfo();
       } else {
@@ -1004,10 +1080,16 @@
     clearDailyPluginUpdateTimer();
     dailyPluginUpdateTimer = setTimeout(() => {
       dailyPluginUpdateTimer = null;
-      if (!state.disposed && isPluginUiActive()) {
-        void handleCheckPluginUpdate({ silent: true });
-      }
+      void runAutoPluginUpdateCheck();
     }, 3500);
+  }
+
+  function maybeTriggerPeriodicPluginUpdateCheck() {
+    if (state.disposed || document.hidden || !isPluginUiActive() || !autoPluginUpdateDone) return;
+    const up = state.pluginUpdate;
+    if (up.checking || up.updating || up.restarting) return;
+    if (Date.now() - (up.checkedAt || 0) < PLUGIN_UPDATE_PERIODIC_INTERVAL_MS) return;
+    void handleCheckPluginUpdate({ silent: true });
   }
 
   function openSettingsTab({ focusUpdate = false } = {}) {
@@ -3020,11 +3102,12 @@
         updateVerEl.hidden = true;
       }
 
+      const targetLabel = formatPluginUpdateTarget(up);
       let tone = 'muted';
       let descText = '';
       if (up.restarting) {
         tone = 'ok';
-        descText = `已更新至 v${up.latestVersion || up.currentVersion}，正在重启 Antigravity...`;
+        descText = `已更新至 ${targetLabel || (up.currentVersion ? `v${up.currentVersion}` : '')}，正在重启 Antigravity...`;
       } else if (up.updating) {
         tone = 'warn';
         descText = '正在拉取最新代码并替换插件文件，请稍候...';
@@ -3033,8 +3116,8 @@
       } else if (up.checked && up.hasUpdate) {
         tone = 'warn';
         descText = up.isSymlink
-          ? `发现新版本 v${up.latestVersion} · 开发软链接模式，请使用 git pull`
-          : `发现新版本 v${up.latestVersion}`;
+          ? `发现新版本 ${targetLabel} · 开发软链接模式，请使用 git pull`
+          : `发现新版本 ${targetLabel}`;
       } else if (up.checked && !up.hasUpdate) {
         tone = 'ok';
         descText = `已是最新版本${up.isSymlink ? ' · 本地开发模式' : ''}`;
@@ -3083,13 +3166,13 @@
       }
       updateActionsEl.replaceChildren(...actionNodes);
 
-      if (up.hasUpdate && up.latestVersion) {
+      if (up.hasUpdate && (up.latestVersion || up.latestCommit)) {
         const tagLabel = up.notesSource === 'changelog' ? '更新日志' : up.notesSource === 'commits' ? '近期提交' : '';
         const notesList = Array.isArray(up.notes) ? up.notes : [];
         const visibleNotes = up.notesExpanded ? notesList : notesList.slice(0, 5);
         const noteNodes = [
           el('div', { className: 'aglg-update-notes-head' },
-            el('span', null, `v${up.latestVersion} 更新内容`),
+            el('span', null, `${targetLabel || '新版本'} 更新内容`),
             tagLabel ? el('span', { className: 'aglg-update-notes-tag' }, tagLabel) : null
           )
         ];
@@ -3460,6 +3543,5 @@
       targetParent.insertBefore(wrap, anchor?.nextSibling || null);
     }
     syncSidebarUpdateBadge();
-    scheduleDailyPluginUpdateCheck();
   }
 

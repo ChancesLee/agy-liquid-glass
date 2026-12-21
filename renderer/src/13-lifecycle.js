@@ -296,6 +296,7 @@
     mountGitBranchBar();
     if (typeof mountDraftTrays === 'function') mountDraftTrays();
     mountSidebarEntry();
+    if (typeof scheduleDailyPluginUpdateCheck === 'function') scheduleDailyPluginUpdateCheck();
     mountSmoothScroller();
 
     const activeGroup = document.querySelector('[data-aglg-root="composer"]');
@@ -1152,6 +1153,9 @@
     }
     if (!state.receivedRunningProjectsPush || now - state.lastRunningProjectsFetchMs >= 30_000) {
       void refreshRunningProjects();
+    }
+    if (typeof maybeTriggerPeriodicPluginUpdateCheck === 'function') {
+      maybeTriggerPeriodicPluginUpdateCheck();
     }
     if (typeof updateOrbScheduler === 'function' && !document.hidden) {
       updateOrbScheduler();

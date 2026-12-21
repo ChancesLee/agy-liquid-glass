@@ -370,17 +370,23 @@
       const raw = JSON.parse(localStorage.getItem(PLUGIN_UPDATE_DAILY_STORAGE_KEY) || 'null');
       if (!raw || typeof raw !== 'object') return null;
       const date = typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : '';
-      if (!date) return null;
-      const checkedAt = Number(raw.checkedAt);
+      const rawCheckedAt = Number(raw.checkedAt);
+      const checkedAt = Number.isFinite(rawCheckedAt) && rawCheckedAt > 0 ? rawCheckedAt : 0;
+      if (!date && !checkedAt) return null;
+      const updateKind = raw.updateKind === 'version' || raw.updateKind === 'commit' ? raw.updateKind : 'none';
       return {
         date,
-        checkedAt: Number.isFinite(checkedAt) && checkedAt > 0 ? checkedAt : 0,
+        checkedAt,
         currentVersion: String(raw.currentVersion || '').trim().replace(/^v/i, ''),
         latestVersion: String(raw.latestVersion || '').trim().replace(/^v/i, ''),
+        currentCommit: String(raw.currentCommit || '').trim().toLowerCase(),
+        latestCommit: String(raw.latestCommit || '').trim().toLowerCase(),
+        updateKind,
         hasUpdate: Boolean(raw.hasUpdate),
         isSymlink: Boolean(raw.isSymlink),
         notes: Array.isArray(raw.notes) ? raw.notes.filter(n => typeof n === 'string' && n.trim()).slice(0, 12) : [],
-        notesSource: typeof raw.notesSource === 'string' ? raw.notesSource : 'none'
+        notesSource: typeof raw.notesSource === 'string' ? raw.notesSource : 'none',
+        lastNotifiedKey: typeof raw.lastNotifiedKey === 'string' ? raw.lastNotifiedKey.trim() : ''
       };
     } catch {
       return null;
@@ -393,15 +399,20 @@
       const date = typeof payload.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.date)
         ? payload.date
         : getLocalCalendarDateKey();
+      const updateKind = payload.updateKind === 'version' || payload.updateKind === 'commit' ? payload.updateKind : 'none';
       const record = {
         date,
         checkedAt: Number(payload.checkedAt) || Date.now(),
         currentVersion: String(payload.currentVersion || '').trim().replace(/^v/i, ''),
         latestVersion: String(payload.latestVersion || '').trim().replace(/^v/i, ''),
+        currentCommit: String(payload.currentCommit || '').trim().toLowerCase(),
+        latestCommit: String(payload.latestCommit || '').trim().toLowerCase(),
+        updateKind,
         hasUpdate: Boolean(payload.hasUpdate),
         isSymlink: Boolean(payload.isSymlink),
         notes: Array.isArray(payload.notes) ? payload.notes.filter(n => typeof n === 'string' && n.trim()).slice(0, 12) : [],
-        notesSource: typeof payload.notesSource === 'string' ? payload.notesSource : 'none'
+        notesSource: typeof payload.notesSource === 'string' ? payload.notesSource : 'none',
+        lastNotifiedKey: typeof payload.lastNotifiedKey === 'string' ? payload.lastNotifiedKey.trim() : ''
       };
       localStorage.setItem(PLUGIN_UPDATE_DAILY_STORAGE_KEY, JSON.stringify(record));
     } catch {}
@@ -412,7 +423,6 @@
   const storedSmoothStreamingConfig = readStoredSmoothStreamingConfig();
   const storedLiveQuota = readStoredLiveQuotaSnapshot();
   const storedPluginUpdate = readStoredPluginUpdateCache();
-  const todayPluginUpdateDate = getLocalCalendarDateKey();
 
   const state = {
     disposed: false,
@@ -497,9 +507,12 @@
       checking: false,
       updating: false,
       restarting: false,
-      checked: Boolean(storedPluginUpdate && storedPluginUpdate.date === todayPluginUpdateDate),
+      checked: Boolean(storedPluginUpdate && storedPluginUpdate.checkedAt > 0),
       currentVersion: storedPluginUpdate?.currentVersion || '',
       latestVersion: storedPluginUpdate?.latestVersion || '',
+      currentCommit: storedPluginUpdate?.currentCommit || '',
+      latestCommit: storedPluginUpdate?.latestCommit || '',
+      updateKind: storedPluginUpdate?.updateKind || 'none',
       hasUpdate: Boolean(storedPluginUpdate?.hasUpdate),
       isSymlink: Boolean(storedPluginUpdate?.isSymlink),
       notes: Array.isArray(storedPluginUpdate?.notes) ? storedPluginUpdate.notes : [],
@@ -507,6 +520,7 @@
       notesExpanded: false,
       checkedAt: storedPluginUpdate?.checkedAt || 0,
       lastCheckedDate: storedPluginUpdate?.date || '',
+      lastNotifiedKey: storedPluginUpdate?.lastNotifiedKey || '',
       error: ''
     },
     searchFilter: '',
