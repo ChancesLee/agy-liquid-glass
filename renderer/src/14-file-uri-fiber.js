@@ -229,78 +229,87 @@
 
   function positionToastHost(hostEl, anchor) {
     if (!hostEl || !hostEl.isConnected) return;
-    if (!anchor || anchor.mode !== 'composer' || !anchor.anchorEl?.isConnected) {
+    const applyTopPlacement = () => {
       hostEl.dataset.aglgPlacement = 'top';
       hostEl.dataset.aglgHasQueue = '0';
       hostEl.style.removeProperty('--aglg-toast-x');
       hostEl.style.removeProperty('--aglg-toast-y');
-      hostEl.style.removeProperty('maxWidth');
+      hostEl.style.removeProperty('max-width');
+      hostEl.style.removeProperty('transition');
+    };
+
+    if (!anchor || anchor.mode !== 'composer' || !anchor.anchorEl?.isConnected) {
+      applyTopPlacement();
       return;
     }
 
     const rect = anchor.anchorEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0 || rect.top < 42 || rect.bottom > window.innerHeight + 40) {
-      hostEl.dataset.aglgPlacement = 'top';
-      hostEl.dataset.aglgHasQueue = '0';
-      hostEl.style.removeProperty('--aglg-toast-x');
-      hostEl.style.removeProperty('--aglg-toast-y');
-      hostEl.style.removeProperty('maxWidth');
+      applyTopPlacement();
       return;
     }
 
-    let leftBound = rect.left + 14;
-    let rightBound = rect.right - 14;
+    const idealCenter = rect.left + rect.width / 2;
+    const availWidth = Math.floor(Math.min(rect.width - 28, window.innerWidth - 32));
+    if (availWidth < 120) {
+      applyTopPlacement();
+      return;
+    }
+    const maxPillWidth = Math.min(460, availWidth);
 
-    // Avoid colliding with the top-right attached Git branch tab when no queue merges it
+    const wasComposer =
+      hostEl.dataset.aglgPlacement === 'composer' &&
+      Boolean(hostEl.style.getPropertyValue('--aglg-toast-x'));
+    if (!wasComposer) {
+      hostEl.style.transition = 'none';
+    }
+
+    hostEl.dataset.aglgPlacement = 'composer';
+    // Include .aglg-toast-host horizontal padding (20px * 2) under border-box
+    hostEl.style.maxWidth = `${maxPillWidth + 40}px`;
+
+    const toastEl = hostEl.querySelector('.aglg-toast');
+    const pillWidth = toastEl ? Math.min(maxPillWidth, Math.ceil(toastEl.offsetWidth)) : maxPillWidth;
+    const toastLeft = idealCenter - pillWidth / 2;
+    const toastRight = idealCenter + pillWidth / 2;
+
+    let anchorTop = rect.top;
+
+    // Lift vertically above overlapping top-edge attached controls instead of pushing horizontally left
     if (anchor.hostBox && !anchor.hasQueue) {
       const branchBar = anchor.hostBox.querySelector('[data-aglg-root="branch-bar"]');
       const branchTrigger = branchBar && !branchBar.hidden && branchBar.dataset.aglgMerged !== '1'
         ? branchBar.querySelector('.aglg-branch-trigger')
         : null;
-      if (isElementVisibleBox(branchTrigger, 12, 12)) {
-        const br = branchTrigger.getBoundingClientRect();
-        if (Math.abs(br.bottom - rect.top) < 18 && br.left > rect.left + rect.width * 0.4) {
-          rightBound = Math.min(rightBound, br.left - 10);
-        }
-      }
-
-      // Avoid colliding with top-left attached controls (narrow-screen draft tray / new-chat toolbar)
-      const leftCandidates = [
+      const topControls = [
+        branchTrigger,
         anchor.card?.querySelector('.aglg-draft-tray[data-aglg-placement="top-left"]'),
         anchor.hostBox.querySelector('[data-testid="input-box-bottom-toolbar"]')
       ];
-      for (const lc of leftCandidates) {
-        if (!isElementVisibleBox(lc, 12, 12)) continue;
-        const lr = lc.getBoundingClientRect();
-        if (lr.bottom >= rect.top - 14 && lr.top <= rect.top + 8 && lr.right < rect.left + rect.width * 0.65) {
-          leftBound = Math.max(leftBound, lr.right + 10);
+      for (const ctrl of topControls) {
+        if (!isElementVisibleBox(ctrl, 12, 12)) continue;
+        const cr = ctrl.getBoundingClientRect();
+        if (cr.bottom >= rect.top - 18 && cr.top <= rect.top + 8 && cr.top < rect.top) {
+          if (toastRight + 10 > cr.left && toastLeft - 10 < cr.right) {
+            anchorTop = Math.min(anchorTop, cr.top);
+          }
         }
       }
     }
 
-    const idealCenter = rect.left + rect.width / 2;
-    const symHalf = Math.min(idealCenter - leftBound, rightBound - idealCenter);
-    let centerX = idealCenter;
-    let maxWidth = 460;
-    if (symHalf >= 110) {
-      maxWidth = Math.min(460, Math.floor(symHalf * 2));
-    } else if (rightBound > leftBound + 60) {
-      centerX = (leftBound + rightBound) / 2;
-      maxWidth = Math.max(120, Math.min(460, Math.floor(rightBound - leftBound)));
-    } else {
-      hostEl.dataset.aglgPlacement = 'top';
-      hostEl.dataset.aglgHasQueue = '0';
-      hostEl.style.removeProperty('--aglg-toast-x');
-      hostEl.style.removeProperty('--aglg-toast-y');
-      hostEl.style.removeProperty('maxWidth');
+    if (anchorTop < 42) {
+      applyTopPlacement();
       return;
     }
 
-    hostEl.dataset.aglgPlacement = 'composer';
     hostEl.dataset.aglgHasQueue = anchor.hasQueue ? '1' : '0';
-    hostEl.style.setProperty('--aglg-toast-x', `${Math.round(centerX)}px`);
-    hostEl.style.setProperty('--aglg-toast-y', `${Math.max(0, Math.round(window.innerHeight - rect.top))}px`);
-    hostEl.style.maxWidth = `${maxWidth}px`;
+    hostEl.style.setProperty('--aglg-toast-x', `${Math.round(idealCenter)}px`);
+    hostEl.style.setProperty('--aglg-toast-y', `${Math.max(0, Math.round(window.innerHeight - anchorTop))}px`);
+
+    if (!wasComposer) {
+      void hostEl.offsetWidth;
+      hostEl.style.removeProperty('transition');
+    }
   }
 
   function attachToastAnchorTracking(hostEl, initialAnchor) {
@@ -328,6 +337,15 @@
       ro.observe(initialAnchor.hostBox);
       if (initialAnchor.anchorEl && initialAnchor.anchorEl !== initialAnchor.hostBox) {
         ro.observe(initialAnchor.anchorEl);
+      }
+      const branchBar = initialAnchor.hostBox.querySelector('[data-aglg-root="branch-bar"]');
+      const branchTrigger = branchBar?.querySelector('.aglg-branch-trigger');
+      if (
+        branchTrigger &&
+        branchTrigger !== initialAnchor.hostBox &&
+        branchTrigger !== initialAnchor.anchorEl
+      ) {
+        ro.observe(branchTrigger);
       }
     }
 
@@ -387,10 +405,6 @@
 
       for (const oldToast of hostEl.querySelectorAll('.aglg-toast')) oldToast.remove();
 
-      const anchor = resolveToastAnchor();
-      positionToastHost(hostEl, anchor);
-      attachToastAnchorTracking(hostEl, anchor);
-
       const glyphEl = isError
         ? svgEl('path', {
           className: 'aglg-toast-glyph',
@@ -449,6 +463,11 @@
 
       hostEl.append(toast);
       state.toastEl = toast;
+
+      // Measure the live pill width before first paint so positioning lifts cleanly when overlapping
+      const anchor = resolveToastAnchor();
+      positionToastHost(hostEl, anchor);
+      attachToastAnchorTracking(hostEl, anchor);
 
       let startedAt = performance.now();
       let remainingMs = durationMs;
