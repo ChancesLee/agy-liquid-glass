@@ -705,7 +705,7 @@
       state.reqScopeFilter = filters.scope ?? 'all';
       state.reqStatusFilter = filters.status ?? 'all';
       state.reqDayFilter = filters.day ?? '';
-      state.reqLimit = 80;
+      state.reqLimit = 50;
     }
     state.activeTab = targetTab;
     const panel = state.shellEl?.querySelector('.aglg-panel');
@@ -1733,7 +1733,7 @@
       'aria-pressed': state.reqStatusFilter === opt.id ? 'true' : 'false',
       onClick: () => {
         state.reqStatusFilter = opt.id;
-        state.reqLimit = 80;
+        state.reqLimit = 50;
         statusSelect.__aglgSetValue?.(opt.id);
         refreshListOnly();
       }
@@ -1809,7 +1809,7 @@
               state.reqScopeFilter = 'all';
               state.reqStatusFilter = 'all';
               state.reqDayFilter = '';
-              state.reqLimit = 80;
+              state.reqLimit = 50;
               renderDashboardViewportOnly();
             }
           }, '清除筛选')
@@ -1910,8 +1910,8 @@
           ? el('button', {
               type: 'button',
               className: 'aglg-btn',
-              onClick: () => { state.reqLimit += 100; refreshListOnly(); }
-            }, '显示更多 (+100)')
+              onClick: () => { state.reqLimit += 50; refreshListOnly(); }
+            }, '显示更多 (+50)')
           : null
       );
 
@@ -1926,7 +1926,7 @@
       value: state.searchFilter,
       onInput: debounce(e => {
         state.searchFilter = e.target.value;
-        state.reqLimit = 80;
+        state.reqLimit = 50;
         refreshListOnly();
       }, 120)
     });
@@ -1945,7 +1945,7 @@
       ],
       onChange: val => {
         state.reqModelFilter = val;
-        state.reqLimit = 80;
+        state.reqLimit = 50;
         refreshListOnly();
       }
     });
@@ -1960,7 +1960,7 @@
       ],
       onChange: val => {
         state.reqScopeFilter = val;
-        state.reqLimit = 80;
+        state.reqLimit = 50;
         refreshListOnly();
       }
     });
@@ -1979,7 +1979,7 @@
       ],
       onChange: val => {
         state.reqStatusFilter = val;
-        state.reqLimit = 80;
+        state.reqLimit = 50;
         refreshListOnly();
       }
     });
