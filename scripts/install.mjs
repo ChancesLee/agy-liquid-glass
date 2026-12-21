@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDebugPort, resolveDevToolsPortFile } from '../lib/cdp.mjs';
 import { configureLaunchers } from '../lib/launcher.mjs';
+import { readGitHeadShaSync, writeInstallMeta } from '../lib/plugin-updater.mjs';
 import { atomicWriteJson, createSettingsStore, defaultDataDir, migrateLegacyDataDir } from '../lib/settings.mjs';
 
 const PLUGIN_ID = 'vantage';
@@ -63,6 +64,7 @@ function copyPluginFiles() {
       filter: copyFilter
     });
   }
+  writeInstallMeta(TARGET_PLUGIN_DIR, { commit: readGitHeadShaSync(PROJECT_ROOT), ref: 'main' });
   removePathSafely(LEGACY_PLUGIN_DIR);
 }
 
