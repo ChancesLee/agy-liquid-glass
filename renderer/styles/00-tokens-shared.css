@@ -19,4 +19,15 @@
   --aglg-r-card: 14px;
   --aglg-r-ctrl: 8px;
   --aglg-r-micro: 6px;
+  --aglg-r-pill: 999px;
+
+  /* Unified z-index elevation ladder */
+  --aglg-z-sticky: 10;
+  --aglg-z-attached: 30;
+  --aglg-z-shell: 60;
+  --aglg-z-popover: 6990;
+  --aglg-z-viewer: 9990;
+  --aglg-z-modal: 9992;
+  --aglg-z-tooltip: 9995;
+  --aglg-z-toast: 2147483640;
 }

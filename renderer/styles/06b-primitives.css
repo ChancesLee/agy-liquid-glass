@@ -1,0 +1,237 @@
+/* ==========================================================================
+   Vantage Design System Primitives (06b-primitives.css)
+   Lightweight reusable surface, button, badge, input & menu-item classes.
+   No !important so component rules can override spacing or layout cleanly.
+   ========================================================================== */
+
+/* Surface Layers (L1–L4) */
+.aglg-surface-l1 {
+  background: var(--aglg-l1-bg);
+  border: var(--aglg-l1-border);
+  border-radius: var(--aglg-r-card, 14px);
+  box-shadow: var(--aglg-l1-shadow);
+  color: var(--studio-ink-body);
+}
+
+.aglg-surface-l2 {
+  background: var(--aglg-l2-bg);
+  border: var(--aglg-l2-border);
+  border-radius: var(--aglg-r-card, 14px);
+  box-shadow: var(--aglg-l2-shadow);
+  color: var(--studio-ink-body);
+}
+
+.aglg-surface-l3 {
+  background: var(--aglg-l3-bg);
+  backdrop-filter: var(--aglg-l3-blur);
+  -webkit-backdrop-filter: var(--aglg-l3-blur);
+  border: var(--aglg-l3-border);
+  border-radius: var(--aglg-r-card, 14px);
+  box-shadow: var(--aglg-l3-shadow);
+  color: var(--studio-ink);
+}
+
+.aglg-surface-l4 {
+  background: var(--aglg-l4-bg);
+  backdrop-filter: var(--aglg-l4-blur);
+  -webkit-backdrop-filter: var(--aglg-l4-blur);
+  border: var(--aglg-l4-border);
+  border-radius: var(--aglg-r-modal, 22px);
+  box-shadow: var(--aglg-l4-shadow);
+  color: var(--studio-ink);
+}
+
+/* Buttons */
+.aglg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--aglg-r-ctrl, 8px);
+  border: var(--aglg-ctrl-border);
+  background: var(--aglg-ctrl-bg);
+  color: var(--studio-ink-body);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    border-color var(--motion-short) var(--motion-ease),
+    color var(--motion-short) var(--motion-ease),
+    transform var(--motion-press) var(--motion-ease);
+}
+
+.aglg-btn:hover:not(:disabled) {
+  background: var(--aglg-ctrl-hover-bg);
+  color: var(--studio-ink);
+}
+
+.aglg-btn:active:not(:disabled) {
+  transform: scale(var(--motion-scale-press-sm, 0.96));
+}
+
+.aglg-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--studio-focus-ring);
+}
+
+.aglg-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.aglg-btn--sm {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--aglg-r-micro, 6px);
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.aglg-btn--primary {
+  background: var(--studio-accent-bg);
+  color: var(--studio-accent-ink);
+  border-color: transparent;
+}
+
+.aglg-btn--primary:hover:not(:disabled) {
+  background: var(--studio-accent-hover);
+  color: var(--studio-accent-ink);
+}
+
+.aglg-btn--subtle {
+  background: var(--aglg-l1-btn-bg);
+  border: var(--aglg-l1-btn-border);
+  box-shadow: var(--aglg-l1-btn-shadow);
+  color: var(--studio-ink-body);
+}
+
+.aglg-btn--subtle:hover:not(:disabled) {
+  background: var(--aglg-l1-btn-hover-bg);
+  color: var(--studio-ink);
+}
+
+.aglg-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--studio-ink-muted);
+}
+
+.aglg-btn--ghost:hover:not(:disabled) {
+  background: var(--aglg-ctrl-bg);
+  color: var(--studio-ink);
+}
+
+.aglg-btn--danger {
+  background: var(--aglg-status-err-bg);
+  border-color: color-mix(in srgb, var(--aglg-status-err) 30%, transparent);
+  color: var(--aglg-status-err);
+}
+
+.aglg-btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--aglg-status-err) 22%, transparent);
+  color: var(--aglg-status-err);
+}
+
+/* Status Badges */
+.aglg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--aglg-r-pill, 999px);
+  background: var(--aglg-ctrl-bg);
+  border: var(--aglg-ctrl-border);
+  color: var(--studio-ink-body);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.aglg-badge--ok {
+  background: var(--aglg-status-ok-bg);
+  border-color: color-mix(in srgb, var(--aglg-status-ok) 32%, transparent);
+  color: var(--aglg-status-ok);
+}
+
+.aglg-badge--warn {
+  background: var(--aglg-status-warn-bg);
+  border-color: color-mix(in srgb, var(--aglg-status-warn) 32%, transparent);
+  color: var(--aglg-status-warn);
+}
+
+.aglg-badge--err {
+  background: var(--aglg-status-err-bg);
+  border-color: color-mix(in srgb, var(--aglg-status-err) 32%, transparent);
+  color: var(--aglg-status-err);
+}
+
+.aglg-badge--info {
+  background: var(--aglg-status-info-bg);
+  border-color: color-mix(in srgb, var(--aglg-status-info) 32%, transparent);
+  color: var(--aglg-status-info);
+}
+
+/* Input */
+.aglg-input {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--aglg-r-ctrl, 8px);
+  border: var(--aglg-ctrl-border);
+  background: var(--studio-field-bg);
+  color: var(--studio-ink);
+  font: inherit;
+  font-size: 12.5px;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    border-color var(--motion-short) var(--motion-ease),
+    box-shadow var(--motion-short) var(--motion-ease);
+}
+
+.aglg-input::placeholder {
+  color: var(--studio-ink-muted);
+}
+
+.aglg-input:focus {
+  outline: none;
+  background: var(--studio-field-bg-focus);
+  border-color: var(--studio-line-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--studio-focus-ring) 30%, transparent);
+}
+
+/* Menu Item */
+.aglg-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--aglg-r-ctrl, 8px);
+  background: transparent;
+  color: var(--studio-ink-body);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-short) var(--motion-ease),
+    color var(--motion-short) var(--motion-ease);
+}
+
+.aglg-menu-item:hover,
+.aglg-menu-item:focus-visible,
+.aglg-menu-item[aria-selected="true"],
+.aglg-menu-item[data-highlighted="true"] {
+  background: var(--aglg-ctrl-hover-bg);
+  color: var(--studio-ink);
+  outline: none;
+}

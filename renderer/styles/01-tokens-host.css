@@ -168,6 +168,46 @@ body.theme-light {
     radial-gradient(ellipse 50% 36% at 18% 12%, rgb(242 222 192 / 16%) 0%, transparent 72%),
     linear-gradient(150deg, #4b4741 0%, #58534c 52%, #433f3a 100%);
 
+  /* Unified 5-level semantic surface tokens (Warm Stone Glass) */
+  --aglg-l1-bg: var(--studio-canvas-bg);
+  --aglg-l1-header-bg: rgb(255 255 255 / 4%);
+  --aglg-l1-hover-bg: rgb(255 255 255 / 5%);
+  --aglg-l1-border: 0;
+  --aglg-l1-shadow: var(--studio-card-edge);
+  --aglg-l1-btn-bg: rgb(255 255 255 / 7%);
+  --aglg-l1-btn-hover-bg: rgb(255 255 255 / 13%);
+  --aglg-l1-btn-border: 0;
+  --aglg-l1-btn-shadow: inset 0 0 0 0.5px var(--studio-line-faint), inset 0 1px 0 rgb(255 252 245 / 12%);
+
+  --aglg-l2-bg: var(--studio-card-bg);
+  --aglg-l2-border: 0;
+  --aglg-l2-shadow: var(--studio-card-edge), 0 6px 20px rgb(0 0 0 / 10%);
+  --aglg-ctrl-bg: var(--studio-surface-1);
+  --aglg-ctrl-hover-bg: var(--studio-surface-2);
+  --aglg-ctrl-active-bg: var(--studio-surface-3);
+  --aglg-ctrl-border: 0.5px solid var(--studio-line-faint);
+
+  --aglg-l3-bg: var(--studio-glass-light) var(--studio-popover-bg);
+  --aglg-l3-blur: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  --aglg-l3-border: 0;
+  --aglg-l3-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 14px 36px rgb(24 21 18 / 22%), var(--studio-glass-hairline);
+  --aglg-l3-pill-bg: linear-gradient(180deg, rgb(255 252 246 / 14%), rgb(255 252 246 / 4%) 58%, transparent) rgb(94 88 80 / 72%);
+  --aglg-l3-pill-shadow: var(--studio-stage-shadow);
+
+  --aglg-l4-bg: var(--studio-dialog-light, var(--studio-glass-light)) var(--studio-dialog-bg);
+  --aglg-l4-blur: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  --aglg-l4-border: 1px solid var(--studio-line-faint);
+  --aglg-l4-shadow: 0 0 0 0.5px rgb(20 18 16 / 24%), 0 18px 46px rgb(24 21 18 / 26%), var(--studio-glass-hairline);
+  --aglg-l4-backdrop: radial-gradient(circle at 50% 48%, rgb(24 21 18 / 28%) 0%, rgb(16 14 12 / 60%) 100%);
+
+  --aglg-status-ok: var(--studio-token-decision);
+  --aglg-status-warn: var(--studio-badge-amber);
+  --aglg-status-err: var(--studio-danger-ink);
+  --aglg-status-info: var(--studio-update-accent);
+  --aglg-status-ok-bg: color-mix(in srgb, var(--studio-token-decision) 14%, transparent);
+  --aglg-status-warn-bg: color-mix(in srgb, var(--studio-badge-amber) 14%, transparent);
+  --aglg-status-err-bg: color-mix(in srgb, var(--studio-danger-ink) 14%, transparent);
+  --aglg-status-info-bg: color-mix(in srgb, var(--studio-update-accent) 14%, transparent);
 }
 
 html[data-aglg-color-mode="dark"],
@@ -310,6 +350,47 @@ html:not([data-aglg-color-mode="light"]):not([data-aglg-color-mode="white"]) bod
   --studio-stage-bg:
     radial-gradient(ellipse 56% 42% at 50% 0%, rgb(220 232 250 / 5.5%) 0%, transparent 72%),
     linear-gradient(160deg, #0c0d10 0%, #121419 52%, #0b0c0f 100%);
+
+  /* Unified 5-level semantic surface tokens (Obsidian Graphite Dark) */
+  --aglg-l1-bg: var(--studio-canvas-bg);
+  --aglg-l1-header-bg: rgb(255 255 255 / 4%);
+  --aglg-l1-hover-bg: rgb(255 255 255 / 5%);
+  --aglg-l1-border: 0;
+  --aglg-l1-shadow: var(--studio-card-edge);
+  --aglg-l1-btn-bg: rgb(255 255 255 / 7%);
+  --aglg-l1-btn-hover-bg: rgb(255 255 255 / 13%);
+  --aglg-l1-btn-border: 0;
+  --aglg-l1-btn-shadow: inset 0 0 0 0.5px var(--studio-line-faint), inset 0 1px 0 rgb(255 252 245 / 12%);
+
+  --aglg-l2-bg: var(--studio-card-bg);
+  --aglg-l2-border: 0;
+  --aglg-l2-shadow: var(--studio-card-edge), 0 6px 20px rgb(0 0 0 / 10%);
+  --aglg-ctrl-bg: var(--studio-surface-1);
+  --aglg-ctrl-hover-bg: var(--studio-surface-2);
+  --aglg-ctrl-active-bg: var(--studio-surface-3);
+  --aglg-ctrl-border: 0.5px solid var(--studio-line-faint);
+
+  --aglg-l3-bg: var(--studio-glass-light) var(--studio-popover-bg);
+  --aglg-l3-blur: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  --aglg-l3-border: 0;
+  --aglg-l3-shadow: 0 0 0 0.5px rgb(0 0 0 / 42%), 0 16px 38px rgb(0 0 0 / 46%), var(--studio-glass-hairline);
+  --aglg-l3-pill-bg: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent 56%) rgb(22 25 31 / 82%);
+  --aglg-l3-pill-shadow: var(--studio-stage-shadow);
+
+  --aglg-l4-bg: var(--studio-dialog-light, var(--studio-glass-light)) var(--studio-dialog-bg);
+  --aglg-l4-blur: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  --aglg-l4-border: 1px solid var(--studio-line-faint);
+  --aglg-l4-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+  --aglg-l4-backdrop: radial-gradient(circle at 50% 48%, rgb(6 8 11 / 38%) 0%, rgb(4 5 8 / 72%) 100%);
+
+  --aglg-status-ok: var(--studio-token-decision);
+  --aglg-status-warn: var(--studio-badge-amber);
+  --aglg-status-err: var(--studio-danger-ink);
+  --aglg-status-info: var(--studio-update-accent);
+  --aglg-status-ok-bg: color-mix(in srgb, var(--studio-token-decision) 14%, transparent);
+  --aglg-status-warn-bg: color-mix(in srgb, var(--studio-badge-amber) 14%, transparent);
+  --aglg-status-err-bg: color-mix(in srgb, var(--studio-danger-ink) 14%, transparent);
+  --aglg-status-info-bg: color-mix(in srgb, var(--studio-update-accent) 14%, transparent);
 }
 
 /* Warm Onyx (黑金 1B): Deep Walnut Charcoal + Restrained Champagne Gold */
@@ -449,6 +530,47 @@ html[data-aglg-color-mode="dark"][data-aglg-dark-tone="onyx"] body[data-agy-them
   --studio-stage-bg:
     radial-gradient(ellipse 56% 42% at 50% 0%, rgb(245 212 162 / 7%) 0%, transparent 72%),
     linear-gradient(160deg, #100e0c 0%, #171411 52%, #0e0c0a 100%);
+
+  /* Unified 5-level semantic surface tokens (Warm Onyx) */
+  --aglg-l1-bg: var(--studio-canvas-bg);
+  --aglg-l1-header-bg: rgb(255 255 255 / 4%);
+  --aglg-l1-hover-bg: rgb(255 255 255 / 5%);
+  --aglg-l1-border: 0;
+  --aglg-l1-shadow: var(--studio-card-edge);
+  --aglg-l1-btn-bg: rgb(255 255 255 / 7%);
+  --aglg-l1-btn-hover-bg: rgb(255 255 255 / 13%);
+  --aglg-l1-btn-border: 0;
+  --aglg-l1-btn-shadow: inset 0 0 0 0.5px var(--studio-line-faint), inset 0 1px 0 rgb(255 252 245 / 12%);
+
+  --aglg-l2-bg: var(--studio-card-bg);
+  --aglg-l2-border: 0;
+  --aglg-l2-shadow: var(--studio-card-edge), 0 6px 20px rgb(0 0 0 / 10%);
+  --aglg-ctrl-bg: var(--studio-surface-1);
+  --aglg-ctrl-hover-bg: var(--studio-surface-2);
+  --aglg-ctrl-active-bg: var(--studio-surface-3);
+  --aglg-ctrl-border: 0.5px solid var(--studio-line-faint);
+
+  --aglg-l3-bg: var(--studio-glass-light) var(--studio-popover-bg);
+  --aglg-l3-blur: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  --aglg-l3-border: 0;
+  --aglg-l3-shadow: 0 0 0 0.5px rgb(0 0 0 / 42%), 0 16px 38px rgb(0 0 0 / 46%), var(--studio-glass-hairline);
+  --aglg-l3-pill-bg: linear-gradient(180deg, rgb(255 246 232 / 7.5%), transparent 56%) rgb(28 24 20 / 84%);
+  --aglg-l3-pill-shadow: var(--studio-stage-shadow);
+
+  --aglg-l4-bg: var(--studio-dialog-light, var(--studio-glass-light)) var(--studio-dialog-bg);
+  --aglg-l4-blur: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1));
+  --aglg-l4-border: 1px solid var(--studio-line-faint);
+  --aglg-l4-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+  --aglg-l4-backdrop: radial-gradient(circle at 50% 48%, rgb(12 10 8 / 38%) 0%, rgb(6 5 4 / 72%) 100%);
+
+  --aglg-status-ok: var(--studio-token-decision);
+  --aglg-status-warn: var(--studio-badge-amber);
+  --aglg-status-err: var(--studio-danger-ink);
+  --aglg-status-info: var(--studio-update-accent);
+  --aglg-status-ok-bg: color-mix(in srgb, var(--studio-token-decision) 14%, transparent);
+  --aglg-status-warn-bg: color-mix(in srgb, var(--studio-badge-amber) 14%, transparent);
+  --aglg-status-err-bg: color-mix(in srgb, var(--studio-danger-ink) 14%, transparent);
+  --aglg-status-info-bg: color-mix(in srgb, var(--studio-update-accent) 14%, transparent);
 }
 
 html[data-aglg-color-mode="white"],
@@ -604,6 +726,47 @@ html[data-aglg-color-mode="white"] body[data-agy-theme].dark {
 
   /* Apple Tahoe Neutral Cool-Silver Stage */
   --studio-stage-bg: radial-gradient(circle at 18% 12%, #EFF1F5 0%, #E4E7ED 52%, #DADFE7 100%);
+
+  /* Unified 5-level semantic surface tokens (Pure White Frosted) */
+  --aglg-l1-bg: var(--studio-canvas-bg);
+  --aglg-l1-header-bg: rgb(15 23 42 / 3.5%);
+  --aglg-l1-hover-bg: rgb(15 23 42 / 4.5%);
+  --aglg-l1-border: 0;
+  --aglg-l1-shadow: var(--studio-card-edge);
+  --aglg-l1-btn-bg: rgb(255 255 255 / 74%);
+  --aglg-l1-btn-hover-bg: rgb(255 255 255 / 95%);
+  --aglg-l1-btn-border: 0;
+  --aglg-l1-btn-shadow: 0 0 0 0.5px rgb(15 23 42 / 12%), 0 1px 2px rgb(15 23 42 / 5%);
+
+  --aglg-l2-bg: rgb(255 255 255 / 66%);
+  --aglg-l2-border: 0;
+  --aglg-l2-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 7.5%), inset 0 1px 0 rgb(255 255 255 / 92%), 0 4px 16px rgb(15 23 42 / 5%);
+  --aglg-ctrl-bg: var(--studio-surface-1);
+  --aglg-ctrl-hover-bg: var(--studio-surface-2);
+  --aglg-ctrl-active-bg: var(--studio-surface-3);
+  --aglg-ctrl-border: 0.5px solid var(--studio-line-faint);
+
+  --aglg-l3-bg: var(--studio-glass-light) var(--studio-popover-bg);
+  --aglg-l3-blur: blur(calc(17px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  --aglg-l3-border: 0;
+  --aglg-l3-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+  --aglg-l3-pill-bg: linear-gradient(180deg, rgb(255 255 255 / 88%), rgb(248 250 252 / 82%));
+  --aglg-l3-pill-shadow: var(--studio-stage-shadow);
+
+  --aglg-l4-bg: var(--studio-dialog-light) rgb(255 255 255 / 86%);
+  --aglg-l4-blur: blur(calc(18px * var(--aglg-glass-scale, 1))) saturate(190%) brightness(var(--studio-glass-brightness, 1.01));
+  --aglg-l4-border: 1px solid var(--studio-line-faint);
+  --aglg-l4-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+  --aglg-l4-backdrop: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%);
+
+  --aglg-status-ok: var(--studio-token-decision);
+  --aglg-status-warn: var(--studio-badge-amber);
+  --aglg-status-err: var(--studio-danger-ink);
+  --aglg-status-info: var(--studio-update-accent);
+  --aglg-status-ok-bg: color-mix(in srgb, var(--studio-token-decision) 14%, transparent);
+  --aglg-status-warn-bg: color-mix(in srgb, var(--studio-badge-amber) 14%, transparent);
+  --aglg-status-err-bg: color-mix(in srgb, var(--studio-danger-ink) 14%, transparent);
+  --aglg-status-info-bg: color-mix(in srgb, var(--studio-update-accent) 14%, transparent);
 }
 
 /* Scheme A: Real SVG Lensing "Glass" Theme Token Overrides (Apple 晴空高透白晶) */
@@ -652,5 +815,120 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-ag
     radial-gradient(ellipse 52% 42% at 86% 16%, rgb(206 226 248 / 38%) 0%, transparent 74%),
     radial-gradient(ellipse 50% 42% at 86% 86%, rgb(246 228 212 / 36%) 0%, transparent 74%),
     linear-gradient(142deg, #F7F9FB 0%, #EEF2F6 50%, #F6F5F8 100%);
+
+  /* Unified 5-level semantic surface tokens (Pure White Refract) */
+  --aglg-l1-bg: var(--studio-canvas-bg);
+  --aglg-l1-header-bg: rgb(15 23 42 / 3.5%);
+  --aglg-l1-hover-bg: rgb(15 23 42 / 4.5%);
+  --aglg-l1-border: 0;
+  --aglg-l1-shadow: var(--studio-card-edge);
+  --aglg-l1-btn-bg: rgb(255 255 255 / 80%);
+  --aglg-l1-btn-hover-bg: rgb(255 255 255 / 95%);
+  --aglg-l1-btn-border: 0;
+  --aglg-l1-btn-shadow: 0 0 0 0.5px rgb(15 23 42 / 10%), inset 0 1px 0 #ffffff, 0 1px 2px rgb(15 23 42 / 4%);
+
+  --aglg-l2-bg: rgb(255 255 255 / 56%);
+  --aglg-l2-border: 0;
+  --aglg-l2-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 8%), inset 0 1px 0 rgb(255 255 255 / 92%), 0 4px 16px rgb(15 23 42 / 4.5%);
+  --aglg-ctrl-bg: var(--studio-surface-1);
+  --aglg-ctrl-hover-bg: var(--studio-surface-2);
+  --aglg-ctrl-active-bg: var(--studio-surface-3);
+  --aglg-ctrl-border: 0.5px solid var(--studio-line-faint);
+
+  --aglg-l3-bg: var(--studio-glass-light) var(--studio-popover-bg);
+  --aglg-l3-blur: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-popover) saturate(122%) brightness(1.05);
+  --aglg-l3-border: 0;
+  --aglg-l3-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+  --aglg-l3-pill-bg: linear-gradient(180deg, rgb(255 255 255 / 82%), rgb(248 250 252 / 74%));
+  --aglg-l3-pill-shadow: var(--studio-stage-shadow);
+
+  --aglg-l4-bg: var(--studio-dialog-light) rgb(252 253 255 / 82%);
+  --aglg-l4-blur: blur(var(--aglg-refract-blur, 2.5px)) url(#aglg-lens-dialog) saturate(122%) brightness(1.05);
+  --aglg-l4-border: 1px solid var(--studio-line-faint);
+  --aglg-l4-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
+  --aglg-l4-backdrop: radial-gradient(circle at 50% 48%, rgb(15 23 42 / 16%) 0%, rgb(15 23 42 / 44%) 100%);
+
+  --aglg-status-ok: var(--studio-token-decision);
+  --aglg-status-warn: var(--studio-badge-amber);
+  --aglg-status-err: var(--studio-danger-ink);
+  --aglg-status-info: var(--studio-update-accent);
+  --aglg-status-ok-bg: color-mix(in srgb, var(--studio-token-decision) 14%, transparent);
+  --aglg-status-warn-bg: color-mix(in srgb, var(--studio-badge-amber) 14%, transparent);
+  --aglg-status-err-bg: color-mix(in srgb, var(--studio-danger-ink) 14%, transparent);
+  --aglg-status-info-bg: color-mix(in srgb, var(--studio-update-accent) 14%, transparent);
+}
+
+/* Flat UI Mode — Centralized Surface & Elevation Tokens (Theme-Color Preserving, Zero Glass) */
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]),
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(body, body[data-agy-theme], body.theme-light, body.theme-dark, body[data-agy-theme].dark) {
+  --studio-bg-solid: var(--background);
+  --studio-stage-bg: none;
+  --studio-sidebar-glass: var(--sidebar);
+  --studio-sidebar-sticky-bg: var(--sidebar);
+  --studio-main-tint: var(--background);
+  --studio-bg-glass: var(--card);
+  --studio-dialog-bg: var(--background);
+  --studio-popover-bg: var(--popover);
+  --studio-tooltip-bg: var(--card);
+  --studio-stage-glass: var(--secondary);
+  --studio-field-bg: var(--muted);
+  --studio-field-bg-focus: var(--card);
+  --studio-canvas-bg: var(--sidebar);
+  --studio-card-bg: var(--card);
+  --studio-segment-bg: var(--secondary);
+  --studio-glass-light: none;
+  --studio-dialog-light: none;
+  --studio-glass-edge: none;
+  --studio-glass-hairline: none;
+  --studio-card-edge: none;
+  --studio-stage-edge: none;
+  --studio-stage-shadow: none;
+  --studio-segment-shadow: none;
+  --studio-glass-shadow: 0 12px 32px rgb(0 0 0 / 26%);
+  --studio-glass-brightness: 1;
+  --glass: var(--popover) !important;
+  --glass-border: var(--studio-line) !important;
+  --glass-highlight: transparent !important;
+
+  /* Unified 5-level semantic surface tokens (Flat) */
+  --aglg-l1-bg: var(--sidebar);
+  --aglg-l1-header-bg: var(--muted);
+  --aglg-l1-hover-bg: var(--muted);
+  --aglg-l1-border: 1px solid var(--studio-line-faint);
+  --aglg-l1-shadow: none;
+  --aglg-l1-btn-bg: var(--muted);
+  --aglg-l1-btn-hover-bg: var(--secondary);
+  --aglg-l1-btn-border: 1px solid var(--studio-line-faint);
+  --aglg-l1-btn-shadow: none;
+
+  --aglg-l2-bg: var(--card);
+  --aglg-l2-border: 1px solid var(--studio-line-faint);
+  --aglg-l2-shadow: none;
+  --aglg-ctrl-bg: var(--muted);
+  --aglg-ctrl-hover-bg: var(--secondary);
+  --aglg-ctrl-active-bg: var(--accent);
+  --aglg-ctrl-border: 1px solid var(--studio-line-faint);
+
+  --aglg-l3-bg: var(--popover);
+  --aglg-l3-blur: none;
+  --aglg-l3-border: 1px solid var(--studio-line);
+  --aglg-l3-shadow: 0 12px 32px rgb(0 0 0 / 26%);
+  --aglg-l3-pill-bg: var(--popover);
+  --aglg-l3-pill-shadow: 0 6px 18px rgb(0 0 0 / 22%);
+
+  --aglg-l4-bg: var(--background);
+  --aglg-l4-blur: none;
+  --aglg-l4-border: 1px solid var(--studio-line);
+  --aglg-l4-shadow: 0 16px 40px rgb(0 0 0 / 32%);
+  --aglg-l4-backdrop: var(--studio-backdrop-solid);
+
+  --aglg-status-ok: var(--studio-token-decision);
+  --aglg-status-warn: var(--studio-badge-amber);
+  --aglg-status-err: var(--studio-danger-ink);
+  --aglg-status-info: var(--studio-update-accent);
+  --aglg-status-ok-bg: color-mix(in srgb, var(--studio-token-decision) 14%, transparent);
+  --aglg-status-warn-bg: color-mix(in srgb, var(--studio-badge-amber) 14%, transparent);
+  --aglg-status-err-bg: color-mix(in srgb, var(--studio-danger-ink) 14%, transparent);
+  --aglg-status-info-bg: color-mix(in srgb, var(--studio-update-accent) 14%, transparent);
 }
 
