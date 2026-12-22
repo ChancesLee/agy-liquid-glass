@@ -1030,19 +1030,21 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
   [data-testid="artifact-card"],
   .md-block-card:is([data-testid="chat-automation-card"], [data-testid="chat-credential-card"], [data-testid="plugin-suggestion-card-loading"])
 ) {
-  background: var(--card) !important;
+  background: var(--sidebar) !important;
   border: 1px solid var(--studio-line-faint) !important;
   border-radius: var(--aglg-r-card, 14px) !important;
   box-shadow: none !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .rounded-xl.border:has([data-testid="ask-question-entry-readonly"]) > div:first-child.border-b {
-  background: var(--secondary) !important;
+  background: var(--muted) !important;
   border-bottom-color: var(--studio-line-faint) !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] [data-testid="artifact-card"]:hover {
-  background: var(--secondary) !important;
+  background: var(--muted) !important;
+  background-image: none !important;
+  box-shadow: none !important;
 }
 
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-scroll-bottom,
