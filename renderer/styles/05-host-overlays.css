@@ -1024,6 +1024,27 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-ag
   box-shadow: none !important;
 }
 
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] :is(
+  [data-testid="step-plan"],
+  .rounded-xl.border:has([data-testid="ask-question-entry-readonly"]),
+  [data-testid="artifact-card"],
+  .md-block-card:is([data-testid="chat-automation-card"], [data-testid="chat-credential-card"], [data-testid="plugin-suggestion-card-loading"])
+) {
+  background: var(--card) !important;
+  border: 1px solid var(--studio-line-faint) !important;
+  border-radius: var(--aglg-r-card, 14px) !important;
+  box-shadow: none !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .rounded-xl.border:has([data-testid="ask-question-entry-readonly"]) > div:first-child.border-b {
+  background: var(--secondary) !important;
+  border-bottom-color: var(--studio-line-faint) !important;
+}
+
+html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] [data-testid="artifact-card"]:hover {
+  background: var(--secondary) !important;
+}
+
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body[data-agy-theme] .agy-scroll-bottom,
 html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) [data-main-content-body="true"] button.agy-button-custom.rounded-full {
   background: var(--card) !important;
