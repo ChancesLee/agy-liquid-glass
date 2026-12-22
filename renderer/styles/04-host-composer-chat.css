@@ -875,21 +875,63 @@ body[data-agy-theme] .agy-user-bubble-frame {
 }
 
 body[data-agy-theme] .files-changed-header {
-  background: var(--studio-surface-1) !important;
+  background: var(--studio-canvas-bg) !important;
   border: 0 !important;
   box-shadow: var(--studio-card-edge) !important;
+}
+
+body[data-agy-theme] [data-testid="changed-files-card"] .files-changed-header {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+body[data-agy-theme] [data-testid="changed-files-card"] .files-changed-header.rounded-t-xl {
+  background: rgb(255 255 255 / 4%) !important;
+  border-bottom: 1px solid var(--studio-line-faint) !important;
+}
+
+body[data-agy-theme] [data-testid="changed-files-card"] .files-changed-header.cursor-pointer:hover {
+  background: rgb(255 255 255 / 5%) !important;
+}
+
+body[data-agy-theme] [data-testid="changed-files-card"] .border-card-border {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 body[data-agy-theme] .files-changed-header button {
-  background: var(--studio-surface-2) !important;
+  background: rgb(255 255 255 / 7%) !important;
   border: 0 !important;
-  box-shadow: var(--studio-card-edge) !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--studio-line-faint),
+    inset 0 1px 0 rgb(255 252 245 / 12%) !important;
+  color: var(--studio-ink-body) !important;
+}
+
+body[data-agy-theme] .files-changed-header button:hover {
+  background: rgb(255 255 255 / 13%) !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--studio-line),
+    inset 0 1px 0 rgb(255 252 245 / 18%) !important;
   color: var(--studio-ink) !important;
 }
 
-html[data-aglg-color-mode="white"] body[data-agy-theme] .files-changed-header {
+html[data-aglg-color-mode="white"] body[data-agy-theme] .files-changed-header:not([data-testid="changed-files-card-header"]) {
+  background: var(--studio-canvas-bg) !important;
+  box-shadow: var(--studio-card-edge) !important;
+}
+
+html[data-aglg-color-mode="white"] body[data-agy-theme] [data-testid="changed-files-card"] .files-changed-header.rounded-t-xl {
   background: rgb(15 23 42 / 3.5%) !important;
-  box-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 10%) !important;
+  border-bottom: 1px solid var(--studio-line-faint) !important;
+}
+
+html[data-aglg-color-mode="white"] body[data-agy-theme] [data-testid="changed-files-card"] .files-changed-header.cursor-pointer:hover {
+  background: rgb(15 23 42 / 4.5%) !important;
 }
 
 html[data-aglg-color-mode="white"] body[data-agy-theme] .files-changed-header button {
@@ -897,17 +939,17 @@ html[data-aglg-color-mode="white"] body[data-agy-theme] .files-changed-header bu
   box-shadow:
     0 0 0 0.5px rgb(15 23 42 / 12%),
     0 1px 2px rgb(15 23 42 / 5%) !important;
+  color: var(--studio-ink-body) !important;
 }
 
 html[data-aglg-color-mode="white"] body[data-agy-theme] .files-changed-header button:hover {
   background: rgb(255 255 255 / 94%) !important;
+  color: var(--studio-ink) !important;
 }
 
-html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .files-changed-header {
-  background: rgb(255 255 255 / 58%) !important;
-  box-shadow:
-    inset 0 0 0 0.5px rgb(15 23 42 / 8%),
-    inset 0 1px 0 rgb(255 255 255 / 82%) !important;
+html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .files-changed-header:not([data-testid="changed-files-card-header"]) {
+  background: var(--studio-canvas-bg) !important;
+  box-shadow: var(--studio-card-edge) !important;
 }
 
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .files-changed-header button {
@@ -916,15 +958,18 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-ag
     0 0 0 0.5px rgb(15 23 42 / 10%),
     inset 0 1px 0 #FFFFFF,
     0 1px 2px rgb(15 23 42 / 4%) !important;
+  color: var(--studio-ink-body) !important;
 }
 
 html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] body[data-agy-theme] .files-changed-header button:hover {
   background: rgb(255 255 255 / 94%) !important;
+  color: var(--studio-ink) !important;
 }
 
-/* L1 Soft Surface for Chat Stream Native Cards (Steps Plan, Q&A Summary, Artifact & Inline Block Cards) */
+/* L1 Soft Surface for Chat Stream Native Cards (Steps Plan, Q&A Summary, Changed Files, Artifact & Inline Block Cards) */
 body[data-agy-theme] :is(
   [data-testid="step-plan"],
+  [data-testid="changed-files-card"],
   .rounded-xl.border:has([data-testid="ask-question-entry-readonly"]),
   [data-testid="artifact-card"],
   .md-block-card:is([data-testid="chat-automation-card"], [data-testid="chat-credential-card"], [data-testid="plugin-suggestion-card-loading"])
@@ -935,7 +980,10 @@ body[data-agy-theme] :is(
   box-shadow: var(--studio-card-edge) !important;
 }
 
-body[data-agy-theme] .rounded-xl.border:has([data-testid="ask-question-entry-readonly"]) {
+body[data-agy-theme] :is(
+  [data-testid="changed-files-card"],
+  .rounded-xl.border:has([data-testid="ask-question-entry-readonly"])
+) {
   overflow: hidden !important;
 }
 
