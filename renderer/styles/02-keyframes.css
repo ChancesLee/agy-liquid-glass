@@ -279,18 +279,6 @@
   }
 }
 
-@keyframes aglg-droplet-pulse {
-  0% {
-    transform: scale(1);
-  }
-  45% {
-    transform: scale(1.035, 1.06);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
 @keyframes aglg-logo-breathe {
   0%, 100% {
     opacity: 0.84;

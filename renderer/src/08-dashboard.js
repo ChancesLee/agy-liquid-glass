@@ -104,25 +104,6 @@
     document.documentElement.style.setProperty('--aglg-sidebar-width', `${Math.max(0, width)}px`);
   }
 
-  function buildArrowRightSvg() {
-    return svgEl(
-      'svg',
-      {
-        viewBox: '0 0 16 16',
-        width: '12',
-        height: '12',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '1.8',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-        'aria-hidden': 'true'
-      },
-      svgEl('path', { d: 'M3.5 8h9' }),
-      svgEl('path', { d: 'M8.5 4l4 4-4 4' })
-    );
-  }
-
   function triggerSwitchSwell(btn) {
     if (!btn || isReducedMotion()) return;
     btn.dataset.aglgSwelling = '1';
@@ -139,41 +120,20 @@
     prevBusy = undefined,
     disabled = false,
     primary = false,
-    onClick,
-    orbTitle = ''
+    onClick
   }) {
-    const startMerged = prevBusy !== undefined ? Boolean(prevBusy) : Boolean(busy);
-    const shouldAnimateMerge = prevBusy !== undefined && Boolean(prevBusy) !== Boolean(busy) && !isReducedMotion();
-    const labelSpan = el('span', { className: shouldAnimateMerge ? 'aglg-text-swap' : undefined }, busy ? busyLabel : label);
-    const mainBtn = el('button', {
+    const shouldAnimateSwap = prevBusy !== undefined && Boolean(prevBusy) !== Boolean(busy) && !isReducedMotion();
+    const labelSpan = el('span', { className: shouldAnimateSwap ? 'aglg-text-swap' : undefined }, busy ? busyLabel : label);
+    return el('button', {
       type: 'button',
       className: primary ? 'aglg-btn aglg-btn-primary' : 'aglg-btn',
+      'data-aglg-busy': busy ? '1' : '0',
       disabled,
       onClick
     },
       busy ? buildRefreshSvg(true) : null,
       labelSpan
     );
-    const orbBtn = el('button', {
-      type: 'button',
-      className: primary ? 'aglg-action-droplet-orb is-primary' : 'aglg-action-droplet-orb',
-      disabled: disabled || busy,
-      tabIndex: busy ? -1 : 0,
-      'aria-hidden': busy ? 'true' : undefined,
-      'aria-label': orbTitle || label,
-      title: orbTitle || label,
-      onClick
-    }, buildArrowRightSvg());
-    const wrap = el('span', {
-      className: 'aglg-action-droplet-wrap',
-      'data-merged': startMerged ? '1' : '0'
-    }, mainBtn, orbBtn);
-    if (shouldAnimateMerge) {
-      requestAnimationFrame(() => {
-        if (wrap.isConnected) wrap.dataset.merged = busy ? '1' : '0';
-      });
-    }
-    return wrap;
   }
 
   function syncSlidingPill(containerEl, { animateSwell = false } = {}) {
@@ -3019,8 +2979,8 @@
         el('span', null, descText)
       );
 
-      const prevCliWrap = cliActionsEl.querySelector('.aglg-action-droplet-wrap');
-      const prevCliMerged = prevCliWrap ? prevCliWrap.dataset.merged === '1' : undefined;
+      const prevCliBtn = cliActionsEl.querySelector('[data-aglg-busy]');
+      const prevCliMerged = prevCliBtn ? prevCliBtn.dataset.aglgBusy === '1' : undefined;
       const nodes = [];
       if (!cli.installed) {
         nodes.push(
@@ -3112,8 +3072,8 @@
         el('span', null, descText)
       );
 
-      const prevUpWrap = updateActionsEl.querySelector('.aglg-action-droplet-wrap');
-      const prevUpMerged = prevUpWrap ? prevUpWrap.dataset.merged === '1' : undefined;
+      const prevUpBtn = updateActionsEl.querySelector('[data-aglg-busy]');
+      const prevUpMerged = prevUpBtn ? prevUpBtn.dataset.aglgBusy === '1' : undefined;
       const actionNodes = [];
       const busy = up.checking || up.updating || up.restarting;
       if (up.hasUpdate && !up.isSymlink && !up.restarting) {
