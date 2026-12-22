@@ -41,12 +41,12 @@ html[data-aglg-merge-open="1"] body {
 
   position: fixed;
   inset: 0;
-  z-index: 9992;
+  z-index: var(--aglg-z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: var(--studio-backdrop-solid, rgb(28 26 23 / 52%));
+  background: var(--aglg-l4-backdrop);
   backdrop-filter: blur(calc(14px * var(--aglg-glass-scale, 1))) saturate(135%);
   -webkit-backdrop-filter: blur(calc(14px * var(--aglg-glass-scale, 1))) saturate(135%);
   animation: aglg-backdrop-in 160ms var(--motion-ease) both;
@@ -120,29 +120,12 @@ html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]):not(.dark) .
   border-radius: var(--aglg-r-modal, 22px);
   overflow: hidden;
   color: var(--studio-ink);
-  background: var(--studio-dialog-light) var(--studio-dialog-bg);
-  backdrop-filter: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1));
-  -webkit-backdrop-filter: blur(calc(24px * var(--aglg-glass-scale, 1))) saturate(185%) brightness(var(--studio-glass-brightness, 1));
-  box-shadow: var(--studio-glass-shadow), var(--studio-glass-edge);
-  border: 1px solid var(--studio-line-faint);
+  background: var(--aglg-l4-bg);
+  backdrop-filter: var(--aglg-l4-blur);
+  -webkit-backdrop-filter: var(--aglg-l4-blur);
+  box-shadow: var(--aglg-l4-shadow);
+  border: var(--aglg-l4-border);
   font-family: inherit;
-}
-
-html[data-aglg-ui-style="flat"] .aglg-merge-modal,
-html:not([data-aglg-glass="on"]) .aglg-merge-modal {
-  background: var(--studio-bg-solid);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-color: var(--studio-line);
-}
-
-html[data-aglg-color-mode="white"] .aglg-merge-modal {
-  background: rgb(255 255 255 / 92%);
-  color: #0f172a;
-}
-
-html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-modal {
-  background: rgb(252 253 255 / 88%);
 }
 
 /* Header */
@@ -155,7 +138,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
   min-height: 48px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--studio-line-faint);
-  background: var(--studio-surface-1);
+  background: var(--aglg-l1-header-bg);
 }
 
 .aglg-merge-header-left {
@@ -169,18 +152,18 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
 .aglg-merge-mode-badge {
   flex-shrink: 0;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--aglg-r-pill, 999px);
   font-size: 11px;
   font-weight: 600;
-  background: rgb(225 29 72 / 16%);
-  color: var(--studio-danger-ink);
-  border: 1px solid var(--studio-danger-border, rgb(225 29 72 / 30%));
+  background: var(--aglg-status-err-bg);
+  color: var(--aglg-status-err);
+  border: 1px solid color-mix(in srgb, var(--aglg-status-err) 32%, transparent);
 }
 
 .aglg-merge-mode-badge[data-mode="rebase"] {
-  background: rgb(245 158 11 / 16%);
-  color: var(--studio-badge-amber);
-  border-color: rgb(245 158 11 / 32%);
+  background: var(--aglg-status-warn-bg);
+  color: var(--aglg-status-warn);
+  border-color: color-mix(in srgb, var(--aglg-status-warn) 32%, transparent);
 }
 
 .aglg-merge-title {
@@ -200,11 +183,11 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
 }
 
 .aglg-merge-counter[data-state="ready"] {
-  color: var(--studio-token-decision);
+  color: var(--aglg-status-ok);
 }
 
 .aglg-merge-counter[data-state="pending"] {
-  color: var(--studio-badge-amber);
+  color: var(--aglg-status-warn);
 }
 
 .aglg-merge-header-actions {
@@ -228,9 +211,9 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
   height: 28px;
   min-width: 28px;
   padding: 0 9px;
-  border: 1px solid var(--studio-line-faint);
+  border: var(--aglg-ctrl-border);
   border-radius: var(--aglg-r-ctrl, 8px);
-  background: var(--studio-surface-1);
+  background: var(--aglg-ctrl-bg);
   color: var(--studio-ink-body);
   font: inherit;
   font-size: 11.5px;
@@ -241,12 +224,12 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
 }
 
 .aglg-merge-tool-btn:hover:not(:disabled) {
-  background: var(--studio-surface-2);
+  background: var(--aglg-ctrl-hover-bg);
   color: var(--studio-ink);
 }
 
 .aglg-merge-tool-btn.is-active {
-  background: var(--studio-surface-3);
+  background: var(--aglg-ctrl-active-bg);
   border-color: var(--studio-line-strong);
   color: var(--studio-ink);
 }
@@ -266,9 +249,9 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
   padding: 7px 14px;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--studio-danger-ink);
-  background: rgb(225 29 72 / 11%);
-  border-bottom: 1px solid var(--studio-danger-border, rgb(225 29 72 / 26%));
+  color: var(--aglg-status-err);
+  background: var(--aglg-status-err-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--aglg-status-err) 26%, transparent);
 }
 
 .aglg-merge-error-bar[hidden] {
@@ -289,7 +272,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--studio-line-faint);
-  background: var(--studio-surface-1);
+  background: var(--aglg-l1-header-bg);
 }
 
 .aglg-merge-sidebar-head {
@@ -702,7 +685,7 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
   gap: 12px;
   padding: 10px 14px;
   border-top: 1px solid var(--studio-line-faint);
-  background: var(--studio-surface-1);
+  background: var(--aglg-l1-header-bg);
 }
 
 .aglg-merge-footer-left,
@@ -755,9 +738,9 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
 .aglg-merge-footer-btn {
   height: 32px;
   padding: 0 14px;
-  border: 1px solid var(--studio-line);
-  border-radius: 9px;
-  background: var(--studio-surface-2);
+  border: var(--aglg-ctrl-border);
+  border-radius: var(--aglg-r-ctrl, 8px);
+  background: var(--aglg-ctrl-hover-bg);
   color: var(--studio-ink);
   font: inherit;
   font-size: 12.5px;
@@ -777,8 +760,8 @@ html[data-aglg-color-mode="white"][data-aglg-glass-style="refract"] .aglg-merge-
 }
 
 .aglg-merge-footer-btn.is-danger {
-  border-color: var(--studio-danger-border, rgb(225 29 72 / 38%));
-  color: var(--studio-danger-ink);
+  border-color: color-mix(in srgb, var(--aglg-status-err) 38%, transparent);
+  color: var(--aglg-status-err);
 }
 
 .aglg-merge-footer-btn:disabled {

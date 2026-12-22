@@ -9,11 +9,11 @@
   .surface-composer-card::before,
   body[data-agy-theme] [data-testid="queued-messages-card"],
   [data-testid="model-selector-trigger"],
-  [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
-  [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+  [role="dialog"]:not([class*="aglg-"]),
+  [role="alertdialog"]:not([class*="aglg-"]),
   body[data-agy-theme] .agy-dialog,
-  [role="menu"]:not(.aglg-file-menu)::before,
-  [role="listbox"]:not(.aglg-dropdown-menu)::before,
+  [role="menu"]:not([class*="aglg-"])::before,
+  [role="listbox"]:not([class*="aglg-"])::before,
   body[data-agy-theme] [role="tooltip"],
   body[data-agy-theme] .surface-glass,
   body[data-agy-theme] .agy-selection-pill,
@@ -74,7 +74,11 @@
   .aglg-gallery-strip,
   .aglg-heatmap-tip,
   .aglg-merge-modal,
-  .aglg-att-drag-ghost {
+  .aglg-att-drag-ghost,
+  .aglg-surface-l1,
+  .aglg-surface-l2,
+  .aglg-surface-l3,
+  .aglg-surface-l4 {
     background: var(--studio-bg-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -84,19 +88,19 @@
 
   .surface-composer-card::after,
   [data-testid="user-input-step"] [data-testid="user-message-bubble"]::after,
-  html[data-aglg-color-mode="white"] :is([role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), body[data-agy-theme] .agy-dialog)::after,
-  html[data-aglg-color-mode="white"] :is([role="menu"]:not(.aglg-file-menu), [role="listbox"]:not(.aglg-dropdown-menu))::after,
+  html[data-aglg-color-mode="white"] :is([role="dialog"]:not([class*="aglg-"]), [role="alertdialog"]:not([class*="aglg-"]), body[data-agy-theme] .agy-dialog)::after,
+  html[data-aglg-color-mode="white"] :is([role="menu"]:not([class*="aglg-"]), [role="listbox"]:not([class*="aglg-"]))::after,
   html[data-aglg-color-mode="white"] .aglg-popover::after,
   html[data-aglg-color-mode="white"] .aglg-file-menu::after,
   html[data-aglg-color-mode="white"] .aglg-panel::after,
   html[data-aglg-glass="on"]:not([data-aglg-color-mode="white"]):not([data-aglg-ui-style="flat"])[data-aglg-specular="on"] :is(
     .surface-composer-card,
     [data-testid="user-input-step"] [data-testid="user-message-bubble"],
-    [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
-    [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay),
+    [role="dialog"]:not([class*="aglg-"]),
+    [role="alertdialog"]:not([class*="aglg-"]),
     body[data-agy-theme] .agy-dialog,
-    [role="menu"]:not(.aglg-file-menu),
-    [role="listbox"]:not(.aglg-dropdown-menu),
+    [role="menu"]:not([class*="aglg-"]),
+    [role="listbox"]:not([class*="aglg-"]),
     .aglg-popover,
     .aglg-panel
   )::after {
@@ -116,7 +120,7 @@
   .aglg-merge-overlay,
   .settings-modal-backdrop,
   body[data-agy-theme] [data-testid="modal-backdrop"],
-  body[data-agy-theme] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay), [role="alertdialog"]:not(.aglg-panel):not(.aglg-popover):not(.aglg-gallery-overlay)))::before {
+  body[data-agy-theme] :is(.fixed.inset-0, body > .absolute.inset-0, body > div > .absolute.inset-0, [data-modal-shell] > .absolute.inset-0):not([data-testid="modal-backdrop"] ~ *):has(:is(.agy-dialog, [role="dialog"]:not([class*="aglg-"]), [role="alertdialog"]:not([class*="aglg-"])))::before {
     background: var(--studio-backdrop-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -147,7 +151,11 @@
   .aglg-gallery-strip,
   .aglg-heatmap-tip,
   .aglg-merge-modal,
-  .aglg-att-drag-ghost {
+  .aglg-att-drag-ghost,
+  .aglg-surface-l1,
+  .aglg-surface-l2,
+  .aglg-surface-l3,
+  .aglg-surface-l4 {
     background: Canvas !important;
     color: CanvasText !important;
     border: 1px solid Highlight !important;
