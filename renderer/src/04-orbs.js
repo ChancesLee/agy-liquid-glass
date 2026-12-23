@@ -1210,7 +1210,7 @@
     for (const elNode of document.querySelectorAll('[data-aglg-root="composer"], [data-aglg-root="branch-bar"]')) {
       addUuid(elNode.dataset?.convId);
     }
-    addUuid(`${location.pathname}${location.search}${location.hash}`);
+    addUuid(extractConversationIdFromUrl(location));
     for (const scopeEl of document.querySelectorAll('[data-main-content-body="true"] [data-conversation-id]')) {
       addUuid(scopeEl.getAttribute?.('data-conversation-id'));
     }

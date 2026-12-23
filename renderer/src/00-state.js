@@ -27,6 +27,61 @@
   const PLUGIN_UPDATE_DAILY_STORAGE_KEY = 'aglg.pluginUpdateDaily';
   const USD_TO_CNY = 7.25;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const EXACT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const CONV_PATH_UUID_RE = /(?:^|\/)(?:c|conversations?|chats?|cascades?)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$|[?#])/i;
+  const SINGLE_UUID_PATH_RE = /^\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+  const PROJECT_PATH_UUID_RE = /(?:^|\/)(?:projects?|p)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$|[?#])/i;
+
+  function extractUuidFromQuery(search, paramNames) {
+    if (!search) return '';
+    try {
+      const qs = new URLSearchParams(search);
+      for (const name of paramNames) {
+        const val = String(qs.get(name) || '');
+        const m = val.match(UUID_RE);
+        if (m?.[0]) return m[0];
+      }
+    } catch {}
+    return '';
+  }
+
+  function extractConversationIdFromUrl(loc = (typeof location !== 'undefined' ? location : null)) {
+    if (!loc) return '';
+    const pathname = String(loc.pathname || '');
+    const search = String(loc.search || '');
+    const rawHash = String(loc.hash || '').replace(/^#/, '');
+    const hashQ = rawHash.indexOf('?');
+    const hashPath = hashQ >= 0 ? rawHash.slice(0, hashQ) : rawHash;
+    const hashSearch = hashQ >= 0 ? rawHash.slice(hashQ) : '';
+
+    const pathSegMatch = pathname.match(CONV_PATH_UUID_RE) || hashPath.match(CONV_PATH_UUID_RE);
+    if (pathSegMatch?.[1]) return pathSegMatch[1];
+
+    const convParams = ['conversationId', 'cascadeId', 'convId', 'chatId', 'c'];
+    const queryMatch = extractUuidFromQuery(search, convParams) || extractUuidFromQuery(hashSearch, convParams);
+    if (queryMatch) return queryMatch;
+
+    const singleMatch = pathname.match(SINGLE_UUID_PATH_RE) || hashPath.match(SINGLE_UUID_PATH_RE);
+    if (singleMatch?.[1]) return singleMatch[1];
+
+    return '';
+  }
+
+  function extractProjectIdFromUrl(loc = (typeof location !== 'undefined' ? location : null)) {
+    if (!loc) return '';
+    const pathname = String(loc.pathname || '');
+    const search = String(loc.search || '');
+    const rawHash = String(loc.hash || '').replace(/^#/, '');
+    const hashQ = rawHash.indexOf('?');
+    const hashPath = hashQ >= 0 ? rawHash.slice(0, hashQ) : rawHash;
+    const hashSearch = hashQ >= 0 ? rawHash.slice(hashQ) : '';
+
+    const pathSegMatch = pathname.match(PROJECT_PATH_UUID_RE) || hashPath.match(PROJECT_PATH_UUID_RE);
+    if (pathSegMatch?.[1]) return pathSegMatch[1];
+
+    const projParams = ['projectId', 'project'];
+    return extractUuidFromQuery(search, projParams) || extractUuidFromQuery(hashSearch, projParams);
+  }
   const VALID_ORB_STATES = new Set([
     'working', 'searching', 'solving', 'listening', 'connecting', 'weaving', 'composing', 'breathing', 'shaping',
     'swarming', 'executing', 'awaiting', 'imagining'

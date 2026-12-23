@@ -498,6 +498,10 @@
   var draftsHydratedFromHost = false;
   var draftsHostFetchInFlight = false;
   var draftsLegacyMigrated = false;
+  var draftsSyncVersion = 0;
+  var draftsPendingWrites = 0;
+  var draftsNeedsResync = false;
+  var DRAFT_CONV_PREFIX_RE = /(?:^|[:/])(?:c|conv|conversation|cascade|chat)[:/]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|[:/?#])/i;
 
   function getDraftStore() {
     return draftStore || (draftStore = window.__aglgDraftStore || (window.__aglgDraftStore = new Map()));
@@ -507,27 +511,51 @@
     return draftComposerListeners || (draftComposerListeners = new WeakSet());
   }
 
-  function normalizeDraftScopeKey(rawScopeKey, card) {
-    const pathname = typeof location !== 'undefined' ? String(location.pathname || '') : '';
-    const pathMatch = pathname.match(UUID_RE);
-    if (pathMatch) return pathMatch[0];
-    const convIdAttr = card?.querySelector?.('[data-aglg-root="composer"][data-conv-id]')?.dataset?.convId || '';
-    const convMatch = convIdAttr.match(UUID_RE);
-    if (convMatch) return convMatch[0];
-    const raw = String(rawScopeKey || '').trim();
-    const isHomeLike = /^\/(?:$|home|new)/i.test(pathname);
-    if (!isHomeLike) {
-      const rawMatch = raw.match(UUID_RE);
-      if (rawMatch) return rawMatch[0];
+  function normalizeDraftScopeKey(rawScopeKey, card, explicitConvId = '') {
+    const scopeAttr = card?.closest?.('[data-conversation-id]')?.getAttribute?.('data-conversation-id') || '';
+    const attrMatch = scopeAttr.match(UUID_RE);
+    if (attrMatch?.[0]) return attrMatch[0];
+
+    const explicitMatch = String(explicitConvId || '').match(UUID_RE);
+    if (explicitMatch?.[0]) return explicitMatch[0];
+
+    if (typeof detectConversationId === 'function') {
+      const detected = String(detectConversationId(card) || '').match(UUID_RE);
+      if (detected?.[0]) return detected[0];
     }
+
+    const inSidePanel = Boolean(card?.closest?.('[data-side-panel-body="true"]'));
+    if (!inSidePanel) {
+      const urlConvId = extractConversationIdFromUrl(location);
+      if (urlConvId) return urlConvId;
+    }
+
+    const raw = String(rawScopeKey || '').trim();
+    if (raw) {
+      const convPrefixed = raw.match(DRAFT_CONV_PREFIX_RE);
+      if (convPrefixed?.[1]) return convPrefixed[1];
+      return `draft:${raw.slice(0, 160)}`;
+    }
+
+    if (!inSidePanel) {
+      const projId = extractProjectIdFromUrl(location);
+      if (projId) return `new:project:${projId}`;
+    }
+
     return '__new__';
   }
 
   function normalizeLegacyScopeKey(rawKey) {
     const raw = String(rawKey || '').trim();
-    const m = raw.match(UUID_RE);
-    if (m) return m[0];
-    return '__new__';
+    if (!raw) return '__new__';
+    if (raw === '__new__' || raw.startsWith('draft:') || raw.startsWith('new:')) {
+      return raw.slice(0, 200);
+    }
+    if (EXACT_UUID_RE.test(raw)) return raw;
+    const convPrefixed = raw.match(DRAFT_CONV_PREFIX_RE);
+    if (convPrefixed?.[1]) return convPrefixed[1];
+    if (/project|workspace/i.test(raw)) return `draft:${raw.slice(0, 160)}`;
+    return raw.slice(0, 180);
   }
 
   function toPlainJsonValue(val, depth = 0) {
@@ -743,11 +771,20 @@
 
   async function hydrateDraftsFromHost(force = false) {
     if (state.disposed || typeof callHost !== 'function') return;
+    if (draftsPendingWrites > 0) {
+      draftsNeedsResync = true;
+      return;
+    }
     if (draftsHostFetchInFlight && !force) return;
+    const reqVer = draftsSyncVersion;
     draftsHostFetchInFlight = true;
     try {
       const diskMap = await callHost('drafts.get');
       if (state.disposed) return;
+      if (draftsPendingWrites > 0 || reqVer !== draftsSyncVersion) {
+        draftsNeedsResync = true;
+        return;
+      }
       if (diskMap && typeof diskMap === 'object' && !Array.isArray(diskMap)) {
         applyPersistedDraftsMap(diskMap);
       }
@@ -758,10 +795,20 @@
   }
 
   globalThis.__aglgApplyDrafts = persistedMap => {
-    if (!state.disposed) applyPersistedDraftsMap(persistedMap);
+    if (state.disposed) return;
+    if (draftsPendingWrites > 0) {
+      draftsNeedsResync = true;
+      return;
+    }
+    applyPersistedDraftsMap(persistedMap);
   };
   globalThis.__aglgReloadDrafts = () => {
-    if (!state.disposed) void hydrateDraftsFromHost(true);
+    if (state.disposed) return;
+    if (draftsPendingWrites > 0) {
+      draftsNeedsResync = true;
+      return;
+    }
+    void hydrateDraftsFromHost(true);
   };
 
   function getDraftsForScope(scopeKey) {
@@ -787,10 +834,28 @@
     store.set(scopeKey, trimmed);
     persistScopeDraftsLocal(scopeKey, trimmed);
     if (typeof callHost === 'function') {
+      draftsSyncVersion += 1;
+      draftsPendingWrites += 1;
+      const writeVer = draftsSyncVersion;
+      const finishWrite = (nextMap, ok) => {
+        draftsPendingWrites = Math.max(0, draftsPendingWrites - 1);
+        if (state.disposed) return;
+        if (draftsPendingWrites === 0) {
+          if (draftsNeedsResync || writeVer !== draftsSyncVersion) {
+            draftsNeedsResync = false;
+            void hydrateDraftsFromHost(true);
+          } else if (ok && nextMap && typeof nextMap === 'object' && !Array.isArray(nextMap)) {
+            applyPersistedDraftsMap(nextMap);
+          }
+        }
+      };
       void callHost('drafts.setScope', {
         scopeKey,
         list: trimmed.map(serializeDraftForPersistence)
-      }).catch(() => {});
+      }).then(
+        nextMap => finishWrite(nextMap, true),
+        () => finishWrite(null, false)
+      );
     }
     return trimmed;
   }
@@ -803,7 +868,8 @@
     const editable = card?.querySelector?.(getComposerEditableSelector());
     if (!editable || !editable.isConnected) return null;
 
-    let scopeKey = '';
+    let explicitConvId = '';
+    let rawDraftScopeKey = '';
     let mediaState = null;
     let mediaDispatch = null;
     let mediaRef = null;
@@ -811,10 +877,32 @@
 
     if (typeof getReactFiber === 'function') {
       let fiber = getReactFiber(card);
-      for (let d = 0; fiber && d < 24; d++, fiber = fiber.return) {
+      for (let d = 0; fiber && d < 40; d++, fiber = fiber.return) {
         const props = fiber.memoizedProps;
-        if (props && typeof props === 'object' && ('draftScopeKey' in props || 'cascadeId' in props)) {
-          scopeKey = String(props.draftScopeKey || props.cascadeId || '');
+        if (!props || typeof props !== 'object') continue;
+
+        if (!explicitConvId) {
+          const directId = props.conversationId || props.cascadeId;
+          if (typeof directId === 'string' && UUID_RE.test(directId)) {
+            explicitConvId = directId.match(UUID_RE)[0];
+          } else {
+            const provider = props.value?.cascadeContext?.state?.agentStateProvider;
+            if (provider) {
+              const snap = typeof provider.getState === 'function' ? provider.getState() : provider;
+              const snapId = snap?.conversationId || snap?.cascadeId;
+              if (typeof snapId === 'string' && UUID_RE.test(snapId)) {
+                explicitConvId = snapId.match(UUID_RE)[0];
+              }
+            }
+          }
+        }
+
+        if (!rawDraftScopeKey && typeof props.draftScopeKey === 'string') {
+          const trimmedKey = props.draftScopeKey.trim();
+          if (trimmedKey) rawDraftScopeKey = trimmedKey;
+        }
+
+        if (!mediaSetter && ('draftScopeKey' in props || 'cascadeId' in props)) {
           let h = fiber.memoizedState;
           const hooks = [];
           for (let i = 0; h && i < 140; i++, h = h.next) {
@@ -856,12 +944,13 @@
             mediaRef = fallbackRef;
             mediaSetter = fallbackSetter;
           }
-          if (scopeKey) break;
         }
+
+        if (explicitConvId && mediaSetter) break;
       }
     }
 
-    scopeKey = normalizeDraftScopeKey(scopeKey, card);
+    const scopeKey = normalizeDraftScopeKey(rawDraftScopeKey, card, explicitConvId);
 
     return {
       composerEl,
@@ -1722,6 +1811,10 @@
         if (tray.dataset.aglgPlacement !== placement) {
           tray.dataset.aglgPlacement = placement;
         }
+      }
+
+      if (activeDraftPopover && activeDraftPopover.composerEl === card && activeDraftPopover.scopeKey !== binding.scopeKey) {
+        closeDraftPopover(true);
       }
 
       syncDraftTrayEl(tray, binding);

@@ -4,8 +4,6 @@
   function detectConversationId(card) {
     const scopeAttr = card?.closest?.('[data-conversation-id]')?.getAttribute?.('data-conversation-id');
     if (scopeAttr && UUID_RE.test(scopeAttr)) return scopeAttr.match(UUID_RE)[0];
-    const pathMatch = `${location.pathname}${location.search}${location.hash}`.match(UUID_RE);
-    if (pathMatch) return pathMatch[0];
     if (card && typeof getReactFiber === 'function') {
       let fiber = getReactFiber(card);
       for (let depth = 0; fiber && depth < 40; fiber = fiber.return, depth++) {
@@ -24,6 +22,9 @@
           }
         }
       }
+    }
+    if (!card || !card.closest?.('[data-side-panel-body="true"]')) {
+      return extractConversationIdFromUrl(location);
     }
     return '';
   }
