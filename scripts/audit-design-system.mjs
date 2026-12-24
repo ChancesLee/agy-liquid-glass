@@ -151,12 +151,17 @@ const tokenChecks = [
   { name: 'Host: Pure White', blocks: hostBlocks, match: s => s.includes('data-aglg-color-mode="white"') && !s.includes('refract') },
   { name: 'Host: White Refract', blocks: hostBlocks, match: s => s.includes('data-aglg-glass-style="refract"') },
   { name: 'Host: Flat', blocks: hostBlocks, match: s => s.includes('data-aglg-ui-style="flat"') },
+  { name: 'Host: Cartoon Toy', blocks: hostBlocks, match: s => s.includes('data-aglg-cartoon="toy"') },
+  { name: 'Host: Cartoon Sticker', blocks: hostBlocks, match: s => s.includes('data-aglg-cartoon="sticker"') },
+  { name: 'Host: Cartoon Cel', blocks: hostBlocks, match: s => s.includes('data-aglg-cartoon="cel"') },
+  { name: 'Host: Cartoon Clay', blocks: hostBlocks, match: s => s.includes('data-aglg-cartoon="clay"') },
+  { name: 'Host: Cartoon Cozy Dark', blocks: hostBlocks, match: s => s.includes('data-aglg-cartoon="cozy-dark"') },
   { name: 'Fallback: Light', blocks: fallbackBlocks, match: s => !s.includes('data-aglg-color-mode="dark"') && !s.includes('onyx') },
   { name: 'Fallback: Dark', blocks: fallbackBlocks, match: s => s.includes('data-aglg-color-mode="dark"') },
   { name: 'Fallback: Onyx', blocks: fallbackBlocks, match: s => s.includes('data-aglg-dark-tone="onyx"') }
 ];
 
-console.log('=== 1. Token Contract (9 Theme States) ===');
+console.log('=== 1. Token Contract (14 Theme States) ===');
 for (const check of tokenChecks) {
   const blk = check.blocks.find(b => check.match(b.selector));
   if (!blk) {

@@ -7,10 +7,13 @@ const STYLES = join(ROOT, 'renderer', 'styles');
 const OUT = process.argv[2] || '/Users/leebylee/.gemini/antigravity/brain/1f8763cd-0ea0-4ee6-b134-ced4351a28be/vantage-design-system.html';
 
 const sharedCss = readFileSync(join(STYLES, '00-tokens-shared.css'), 'utf8');
+const keyframesCss = readFileSync(join(STYLES, '02-keyframes.css'), 'utf8');
 const hostTokensCss = readFileSync(join(STYLES, '01-tokens-host.css'), 'utf8');
 const fallbackTokensCss = readFileSync(join(STYLES, '06-tokens-fallback.css'), 'utf8');
 const primitivesCss = readFileSync(join(STYLES, '06b-primitives.css'), 'utf8');
 const chatCss = readFileSync(join(STYLES, '04-host-composer-chat.css'), 'utf8');
+const overlaysCss = readFileSync(join(STYLES, '05-host-overlays.css'), 'utf8');
+const layoutCss = readFileSync(join(STYLES, '10-layout-refinement.css'), 'utf8');
 
 function sliceSection(src, startMarker, endMarker) {
   const s = src.indexOf(startMarker);
@@ -24,20 +27,29 @@ const l1CardsCss = [
   sliceSection(chatCss, '[data-testid="agent-response"] pre:has(> .md-code-surface) {', '/* Subtle warm translucent scrollbars */')
 ].join('\n\n');
 
+const cartoonCss = [
+  sliceSection(overlaysCss, '/* ==========================================================================\n   2D Cartoon Themes — Unified Host Surface & Control Layer'),
+  sliceSection(layoutCss, '/* ==========================================================================\n   2D Cartoon Themes — Unified Widgets, Dashboard & Native Settings Layer')
+].join('\n\n');
+
 const html = `<!doctype html>
 <html lang="zh-CN" data-aglg-glass="on" data-aglg-color-mode="light" data-aglg-ui-style="default" data-aglg-layout="on">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vantage Design System — 9 态材质与组件样板</title>
+<title>Vantage Design System — 14 态材质与组件样板</title>
 <style>
 ${sharedCss}
+${keyframesCss}
 ${hostTokensCss}
 ${fallbackTokensCss}
 ${primitivesCss}
 
 /* Real repo L1 chat stream card rules */
 ${l1CardsCss}
+
+/* Real repo 2D Cartoon theme rules */
+${cartoonCss}
 
 /* Preview chrome only */
 * { box-sizing: border-box; }
@@ -61,6 +73,58 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) body {
 html:not([data-aglg-glass="on"]) body {
   background: var(--studio-bg-solid);
   background-image: none;
+}
+html[data-aglg-cartoon] body {
+  background-color: var(--aglg-c-bg);
+  background-image: var(--aglg-c-pattern);
+  background-size: var(--aglg-c-pattern-size);
+  background-repeat: repeat;
+  background-attachment: fixed;
+  font-family: var(--aglg-c-font);
+  color: var(--aglg-c-ink);
+}
+.ds-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 3px;
+  border-radius: var(--aglg-r-ctrl, 8px);
+  background: var(--studio-surface-2);
+}
+.ds-seg button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--aglg-r-micro, 6px);
+  background: transparent;
+  color: var(--studio-ink-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ds-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ds-range-row .aglg-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--studio-token-decision) 0%, var(--studio-token-decision) var(--aglg-range-fill, 64%), var(--studio-surface-2) var(--aglg-range-fill, 64%), var(--studio-surface-2) 100%);
+  outline: none;
+  cursor: pointer;
+}
+.ds-range-row .aglg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--studio-accent-bg);
+  cursor: pointer;
 }
 .ds-topbar {
   position: sticky;
@@ -240,6 +304,18 @@ html:not([data-aglg-glass="on"]) body {
           <div class="ds-row">
             <input class="aglg-input" style="flex:1;min-width:180px;" placeholder="搜索模型、会话或文件…" />
           </div>
+          <div class="ds-row">
+            <div class="aglg-theme-segmented ds-seg" role="group" aria-label="分段控件预览">
+              <button type="button" class="aglg-theme-seg-btn" aria-pressed="true">软糖</button>
+              <button type="button" class="aglg-theme-seg-btn" aria-pressed="false">赛璐璐</button>
+              <button type="button" class="aglg-theme-seg-btn" aria-pressed="false">贴纸</button>
+            </div>
+          </div>
+          <div class="ds-range-row">
+            <span class="ds-muted" style="min-width:28px;">弹性</span>
+            <input id="ds-demo-range" class="aglg-range" type="range" min="0" max="100" value="66" style="--aglg-range-fill:66%;" />
+            <span id="ds-demo-range-val" class="ds-mono" style="min-width:34px;text-align:right;">1.32</span>
+          </div>
         </div>
         <div class="aglg-surface-l2 ds-card-pad ds-col">
           <div style="font-weight:600;color:var(--studio-ink);">状态徽章与菜单项</div>
@@ -311,8 +387,13 @@ const STATES = [
   { id: 'refract', label: 'White Refract 折射', attrs: { glass: 'on', mode: 'white', tone: '', style: 'refract', ui: 'default' }, bodyClass: 'theme-light' },
   { id: 'flat-warm', label: 'Flat 暖石', attrs: { glass: 'on', mode: 'light', tone: '', style: '', ui: 'flat' }, bodyClass: 'theme-light' },
   { id: 'flat-dark', label: 'Flat 深色', attrs: { glass: 'on', mode: 'dark', tone: '', style: '', ui: 'flat' }, bodyClass: 'theme-dark dark' },
-  { id: 'flat-onyx', label: 'Flat 黑金', attrs: { glass: 'on', mode: 'dark', tone: 'onyx', style: '', ui: 'flat' }, bodyClass: 'theme-dark dark' },
-  { id: 'fb-light', label: 'Fallback 浅', attrs: { glass: 'off', mode: 'light', tone: '', style: '', ui: 'default' }, bodyClass: 'theme-light' },
+  { id: 'flat-onyx', label: 'Flat 黑金', attrs: { glass: 'on', mode: 'dark', tone: 'onyx', style: '', ui: 'flat', cartoon: '' }, bodyClass: 'theme-dark dark' },
+  { id: 'toy', label: '软糖多邻国', attrs: { glass: 'on', mode: 'white', tone: '', style: '', ui: 'cartoon', cartoon: 'toy' }, bodyClass: 'theme-light' },
+  { id: 'sticker', label: '奶油贴纸', attrs: { glass: 'on', mode: 'white', tone: '', style: '', ui: 'cartoon', cartoon: 'sticker' }, bodyClass: 'theme-light' },
+  { id: 'cel', label: '赛璐璐漫绘', attrs: { glass: 'on', mode: 'white', tone: '', style: '', ui: 'cartoon', cartoon: 'cel' }, bodyClass: 'theme-light' },
+  { id: 'clay', label: '软陶棉花糖', attrs: { glass: 'on', mode: 'white', tone: '', style: '', ui: 'cartoon', cartoon: 'clay' }, bodyClass: 'theme-light' },
+  { id: 'cozy-dark', label: '暗夜独立游戏', attrs: { glass: 'on', mode: 'dark', tone: '', style: '', ui: 'cartoon', cartoon: 'cozy-dark' }, bodyClass: 'theme-dark dark' },
+  { id: 'fb-light', label: 'Fallback 浅', attrs: { glass: 'off', mode: 'light', tone: '', style: '', ui: 'default', cartoon: '' }, bodyClass: 'theme-light' },
   { id: 'fb-dark', label: 'Fallback 深', attrs: { glass: 'off', mode: 'dark', tone: '', style: '', ui: 'default' }, bodyClass: 'theme-dark dark' },
   { id: 'fb-onyx', label: 'Fallback 黑金', attrs: { glass: 'off', mode: 'dark', tone: 'onyx', style: '', ui: 'default' }, bodyClass: 'theme-dark dark' }
 ];
@@ -341,6 +422,7 @@ function applyState(st) {
   setAttr(html, 'data-aglg-dark-tone', st.attrs.tone);
   setAttr(html, 'data-aglg-glass-style', st.attrs.style);
   setAttr(html, 'data-aglg-ui-style', st.attrs.ui);
+  setAttr(html, 'data-aglg-cartoon', st.attrs.cartoon);
   html.classList.toggle('dark', st.attrs.mode === 'dark');
   document.body.className = st.bodyClass;
   stateLabel.textContent = st.label;
@@ -366,6 +448,22 @@ for (const st of STATES) {
   switcher.appendChild(b);
 }
 applyState(STATES[0]);
+const dsRange = document.getElementById('ds-demo-range');
+const dsRangeVal = document.getElementById('ds-demo-range-val');
+if (dsRange && dsRangeVal) {
+  dsRange.addEventListener('input', () => {
+    const v = Number(dsRange.value);
+    dsRange.style.setProperty('--aglg-range-fill', v + '%');
+    dsRangeVal.textContent = (v / 50).toFixed(2);
+  });
+}
+for (const btn of document.querySelectorAll('.ds-seg button')) {
+  btn.addEventListener('click', () => {
+    for (const sibling of btn.parentElement.querySelectorAll('button')) {
+      sibling.setAttribute('aria-pressed', sibling === btn ? 'true' : 'false');
+    }
+  });
+}
 </script>
 </body>
 </html>
