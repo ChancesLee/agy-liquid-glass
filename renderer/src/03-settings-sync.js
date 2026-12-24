@@ -3,6 +3,8 @@
   // ---------------------------------------------------------------------------
   function resolveColorMode() {
     const mode = state.settings.themeMode;
+    if (mode === 'cozy-dark') return 'dark';
+    if (CARTOON_THEME_MODES.has(mode)) return 'white';
     if (mode === 'glass' || mode === 'white') return 'white';
     if (mode === 'onyx') return 'dark';
     if (mode === 'light' || mode === 'dark') return mode;
@@ -362,6 +364,7 @@
     delete document.documentElement.dataset.aglgConvSwitchStyle;
     delete document.documentElement.dataset.aglgColorMode;
     delete document.documentElement.dataset.aglgDarkTone;
+    delete document.documentElement.dataset.aglgCartoon;
     delete document.documentElement.dataset.aglgUiStyle;
     delete document.documentElement.dataset.aglgGlassStyle;
     delete document.documentElement.dataset.aglgSpecular;
@@ -433,8 +436,9 @@
     }
 
     const colorMode = resolveColorMode();
-    const darkTone = state.settings.themeMode === 'onyx' ? 'onyx' : '';
-    const glassStyle = state.settings.themeMode === 'glass' ? 'refract' : '';
+    const cartoonTheme = CARTOON_THEME_MODES.has(state.settings.themeMode) ? state.settings.themeMode : '';
+    const darkTone = (!cartoonTheme && state.settings.themeMode === 'onyx') ? 'onyx' : '';
+    const glassStyle = (!cartoonTheme && state.settings.themeMode === 'glass') ? 'refract' : '';
 
     document.documentElement.dataset.aglgGlass = glassOn ? 'on' : 'off';
     if (typeof syncSidebarScrollbarSuppression === 'function') {
@@ -454,7 +458,12 @@
     } else {
       delete document.documentElement.dataset.aglgDarkTone;
     }
-    const uiStyle = state.settings.uiStyle === 'flat' ? 'flat' : 'default';
+    if (cartoonTheme) {
+      document.documentElement.dataset.aglgCartoon = cartoonTheme;
+    } else {
+      delete document.documentElement.dataset.aglgCartoon;
+    }
+    const uiStyle = cartoonTheme ? 'cartoon' : (state.settings.uiStyle === 'flat' ? 'flat' : 'default');
     document.documentElement.dataset.aglgUiStyle = uiStyle;
     if (glassStyle) {
       document.documentElement.dataset.aglgGlassStyle = glassStyle;
@@ -462,7 +471,7 @@
       delete document.documentElement.dataset.aglgGlassStyle;
     }
     document.documentElement.dataset.aglgSpecular = state.settings.glassSpecular !== false ? 'on' : 'off';
-    syncSvgLensDefs(Boolean(glassOn && glassStyle === 'refract'));
+    syncSvgLensDefs(Boolean(glassOn && !cartoonTheme && glassStyle === 'refract'));
 
     const scale = Math.max(0.5, Math.min(1.3, (Number(state.settings.backdropIntensity) || 130) / 100));
     document.documentElement.style.setProperty('--aglg-glass-scale', String(scale));
@@ -474,8 +483,9 @@
 
   function setThemeMode(mode) {
     const normalized = mode === 'white' ? 'glass' : mode;
-    const clean = (normalized === 'auto' || normalized === 'glass' || normalized === 'light' || normalized === 'dark' || normalized === 'onyx') ? normalized : 'onyx';
-    if (clean === 'glass' || clean === 'onyx') {
+    const clean = VALID_THEME_MODES.has(normalized) ? normalized : 'onyx';
+    const needsFallback = clean === 'glass' || clean === 'onyx' || CARTOON_THEME_MODES.has(clean);
+    if (needsFallback) {
       state.awaitingThemePersist = clean;
     } else {
       state.awaitingThemePersist = '';
@@ -487,7 +497,7 @@
     syncSettingsUiAfterChange();
     return persistSettingsPatch({ themeMode: clean }, {
       onSettled: next => {
-        if (clean !== 'glass' && clean !== 'onyx') return;
+        if (!needsFallback) return;
         state.awaitingThemePersist = '';
         if (next && next.themeMode === clean) {
           state.staleSidecarThemeFallback = '';
@@ -500,7 +510,8 @@
           syncStyleTags();
           syncSettingsUiAfterChange();
           if (typeof showToast === 'function') {
-            showToast(`已临时应用${clean === 'onyx' ? '黑金' : '玻璃'}主题（后台服务尚未重启，重启 Antigravity 后可持久保存）`);
+            const label = CARTOON_THEME_LABELS[clean] || (clean === 'onyx' ? '黑金' : '玻璃');
+            showToast(`已临时应用${label}主题（后台服务尚未重启，重启 Antigravity 后可持久保存）`);
           }
         }
       }
@@ -821,11 +832,28 @@
     if (merged.themeMode === 'white') {
       merged.themeMode = 'glass';
     }
-    if (merged.themeMode === 'glass' || merged.themeMode === 'onyx') {
+    if (merged.themeMode === 'glass' || CARTOON_THEME_MODES.has(merged.themeMode)) {
       state.staleSidecarThemeFallback = '';
+    } else if (merged.themeMode === 'onyx') {
+      const storedTheme = firstApply ? readExplicitStoredThemeMode() : '';
+      if (state.awaitingThemePersist === 'onyx') {
+        state.staleSidecarThemeFallback = '';
+      } else {
+        const candidate = (CARTOON_THEME_MODES.has(state.awaitingThemePersist) && prevThemeMode === state.awaitingThemePersist)
+          ? state.awaitingThemePersist
+          : (CARTOON_THEME_MODES.has(state.staleSidecarThemeFallback) && prevThemeMode === state.staleSidecarThemeFallback)
+            ? state.staleSidecarThemeFallback
+            : (CARTOON_THEME_MODES.has(storedTheme) ? storedTheme : '');
+        if (candidate) {
+          merged.themeMode = candidate;
+          state.staleSidecarThemeFallback = candidate;
+        } else {
+          state.staleSidecarThemeFallback = '';
+        }
+      }
     } else if (merged.themeMode === 'auto') {
       const storedTheme = firstApply ? readExplicitStoredThemeMode() : '';
-      const isFallbackTheme = v => v === 'glass' || v === 'onyx';
+      const isFallbackTheme = v => v === 'glass' || v === 'onyx' || CARTOON_THEME_MODES.has(v);
       const candidate = (isFallbackTheme(state.awaitingThemePersist) && prevThemeMode === state.awaitingThemePersist)
         ? state.awaitingThemePersist
         : (isFallbackTheme(state.staleSidecarThemeFallback) && prevThemeMode === state.staleSidecarThemeFallback)

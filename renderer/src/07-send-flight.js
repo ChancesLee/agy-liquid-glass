@@ -48,6 +48,7 @@
   }
 
   function shouldUseGlassFlipFilter() {
+    if (document.documentElement.dataset.aglgCartoon) return false;
     if (document.documentElement.dataset.aglgUiStyle === 'flat') return false;
     try {
       return !window.matchMedia?.('(prefers-reduced-transparency: reduce)')?.matches;

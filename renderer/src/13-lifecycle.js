@@ -1052,7 +1052,7 @@
     const now = performance.now();
 
     const docData = document.documentElement.dataset;
-    if (docData.aglgGlass === 'on' && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on') {
+    if (docData.aglgGlass === 'on' && !docData.aglgCartoon && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on') {
       const surf = target?.closest?.(SPECULAR_GLASS_SELECTOR);
       if (surf && surf.isConnected) {
         if (surf !== cachedSpecularSurf || !cachedSpecularRect || (now - cachedSpecularTs) > 220) {
@@ -1078,7 +1078,7 @@
     const target = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
     if (!target) return;
     const docData = document.documentElement.dataset;
-    const wantSpecular = docData.aglgGlass === 'on' && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on';
+    const wantSpecular = docData.aglgGlass === 'on' && !docData.aglgCartoon && docData.aglgUiStyle !== 'flat' && docData.aglgSpecular === 'on';
     if (!wantSpecular) return;
     pendingPointerX = e.clientX;
     pendingPointerY = e.clientY;

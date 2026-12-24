@@ -88,11 +88,21 @@
   ]);
   const INTERNAL_ORB_STATES = new Set([...VALID_ORB_STATES, 'step_done', 'step_pending']);
 
+  const CARTOON_THEME_MODES = new Set(['toy', 'sticker', 'cel', 'clay', 'cozy-dark']);
+  const VALID_THEME_MODES = new Set(['auto', 'glass', 'light', 'dark', 'onyx', ...CARTOON_THEME_MODES]);
+  const CARTOON_THEME_LABELS = Object.freeze({
+    toy: '软糖多邻国',
+    sticker: '奶油贴纸',
+    cel: '赛璐璐漫绘',
+    clay: '软陶棉花糖',
+    'cozy-dark': '暗夜独立游戏'
+  });
+
   function readExplicitStoredThemeMode() {
     try {
       const v = localStorage.getItem(THEME_STORAGE_KEY);
       if (v === 'white') return 'glass';
-      if (v === 'auto' || v === 'glass' || v === 'light' || v === 'dark' || v === 'onyx') return v;
+      if (VALID_THEME_MODES.has(v)) return v;
     } catch {}
     return '';
   }

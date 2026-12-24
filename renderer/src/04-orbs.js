@@ -901,7 +901,19 @@
     return resolved;
   }
 
+  const CARTOON_ORB_INK_SPECS = Object.freeze({
+    toy: { dark: false, tint: { r: 44, g: 52, b: 66 } },
+    sticker: { dark: false, tint: { r: 70, g: 60, b: 53 } },
+    cel: { dark: false, tint: { r: 30, g: 36, b: 54 } },
+    clay: { dark: false, tint: { r: 56, g: 62, b: 91 } },
+    'cozy-dark': { dark: true, tint: { r: 246, g: 248, b: 255 } }
+  });
+
   function resolveOrbInkSpec(orbState = 'working', glassOnOverride = null, colorModeOverride = null) {
+    const cartoonTheme = document.documentElement.dataset.aglgCartoon || '';
+    if (cartoonTheme && CARTOON_ORB_INK_SPECS[cartoonTheme]) {
+      return CARTOON_ORB_INK_SPECS[cartoonTheme];
+    }
     const glassOn = glassOnOverride !== null ? glassOnOverride : document.documentElement.dataset.aglgGlass === 'on';
     const colorMode = colorModeOverride || document.documentElement.dataset.aglgColorMode || resolveColorMode();
     if (glassOn) {
