@@ -12,6 +12,7 @@ const hostTokensCss = readFileSync(join(STYLES, '01-tokens-host.css'), 'utf8');
 const fallbackTokensCss = readFileSync(join(STYLES, '06-tokens-fallback.css'), 'utf8');
 const primitivesCss = readFileSync(join(STYLES, '06b-primitives.css'), 'utf8');
 const chatCss = readFileSync(join(STYLES, '04-host-composer-chat.css'), 'utf8');
+const dashboardCss = readFileSync(join(STYLES, '08-dashboard.css'), 'utf8');
 const overlaysCss = readFileSync(join(STYLES, '05-host-overlays.css'), 'utf8');
 const layoutCss = readFileSync(join(STYLES, '10-layout-refinement.css'), 'utf8');
 
@@ -28,6 +29,7 @@ const l1CardsCss = [
 ].join('\n\n');
 
 const cartoonCss = [
+  sliceSection(dashboardCss, '/* 2D Cartoon Theme Heatmap & Bar Palettes', '.aglg-activity-head {'),
   sliceSection(overlaysCss, '/* ==========================================================================\n   2D Cartoon Themes — Unified Host Surface & Control Layer'),
   sliceSection(layoutCss, '/* ==========================================================================\n   2D Cartoon Themes — Unified Widgets, Dashboard & Native Settings Layer')
 ].join('\n\n');
@@ -78,11 +80,62 @@ html[data-aglg-cartoon] body {
   background-color: var(--aglg-c-bg);
   background-image: var(--aglg-c-pattern);
   background-size: var(--aglg-c-pattern-size);
+  background-position: var(--aglg-c-pattern-pos);
   background-repeat: repeat;
   background-attachment: fixed;
   font-family: var(--aglg-c-font);
   color: var(--aglg-c-ink);
 }
+.ds-switch-demo {
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--studio-line-strong);
+  cursor: pointer;
+}
+.ds-switch-demo[aria-checked="true"] {
+  background: var(--studio-token-decision);
+}
+.ds-switch-demo .aglg-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 200ms ease;
+}
+.ds-switch-demo[aria-checked="true"] .aglg-switch-thumb {
+  transform: translateX(14px);
+}
+.ds-quota-demo {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--studio-surface-2);
+  overflow: hidden;
+}
+.ds-quota-demo .aglg-quota-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--studio-token-decision);
+}
+.ds-hm-demo {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ds-hm-demo .aglg-heatmap-cell {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--aglg-hm-0, var(--studio-surface-2));
+}
+.ds-hm-demo .aglg-heatmap-cell[data-level="1"] { background: var(--aglg-hm-1, var(--aglg-status-ok-bg)); }
+.ds-hm-demo .aglg-heatmap-cell[data-level="2"] { background: var(--aglg-hm-2, var(--aglg-status-ok)); opacity: 0.65; }
+.ds-hm-demo .aglg-heatmap-cell[data-level="3"] { background: var(--aglg-hm-3, var(--aglg-status-ok)); opacity: 0.85; }
+.ds-hm-demo .aglg-heatmap-cell[data-level="4"] { background: var(--aglg-hm-4, var(--aglg-status-ok)); }
 .ds-seg {
   display: inline-flex;
   align-items: center;
@@ -316,6 +369,17 @@ html[data-aglg-cartoon] body {
             <input id="ds-demo-range" class="aglg-range" type="range" min="0" max="100" value="66" style="--aglg-range-fill:66%;" />
             <span id="ds-demo-range-val" class="ds-mono" style="min-width:34px;text-align:right;">1.32</span>
           </div>
+          <div class="ds-row" style="gap:14px;">
+            <button type="button" class="aglg-switch ds-switch-demo" role="switch" aria-checked="true" aria-label="开关预览"><span class="aglg-switch-thumb"></span></button>
+            <div class="aglg-quota-track ds-quota-demo" style="flex:1;min-width:120px;"><div class="aglg-quota-fill" style="width:68%;"></div></div>
+            <div class="aglg-activity-card ds-hm-demo" aria-label="热力图色阶预览">
+              <span class="aglg-heatmap-cell" data-level="0"></span>
+              <span class="aglg-heatmap-cell" data-level="1"></span>
+              <span class="aglg-heatmap-cell" data-level="2"></span>
+              <span class="aglg-heatmap-cell" data-level="3"></span>
+              <span class="aglg-heatmap-cell" data-level="4"></span>
+            </div>
+          </div>
         </div>
         <div class="aglg-surface-l2 ds-card-pad ds-col">
           <div style="font-weight:600;color:var(--studio-ink);">状态徽章与菜单项</div>
@@ -462,6 +526,11 @@ for (const btn of document.querySelectorAll('.ds-seg button')) {
     for (const sibling of btn.parentElement.querySelectorAll('button')) {
       sibling.setAttribute('aria-pressed', sibling === btn ? 'true' : 'false');
     }
+  });
+}
+for (const sw of document.querySelectorAll('.ds-switch-demo')) {
+  sw.addEventListener('click', () => {
+    sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
   });
 }
 </script>
