@@ -112,6 +112,58 @@ html:not([data-aglg-glass="on"]):not([data-aglg-color-mode="dark"]):not(.dark) .
   --aglg-cm-variable: #0F172A;
 }
 
+/* Cartoon Cozy Dark (Indigo Starfield + Candy Syntax) */
+html[data-aglg-cartoon="cozy-dark"] .aglg-merge-overlay {
+  --aglg-merge-editor-bg: #1b1e33;
+  --aglg-merge-gutter-bg: #17192b;
+  --aglg-merge-active-line: rgba(255, 255, 255, 0.05);
+  --aglg-merge-selection: rgba(255, 209, 102, 0.24);
+  --aglg-merge-bracket-bg: rgba(96, 165, 250, 0.22);
+  --aglg-merge-left-bg: rgba(96, 165, 250, 0.16);
+  --aglg-merge-right-bg: rgba(74, 222, 128, 0.15);
+  --aglg-merge-conflict-bg: rgba(255, 117, 143, 0.18);
+  --aglg-merge-resolved-bg: rgba(74, 222, 128, 0.13);
+  --aglg-merge-hunk-bar-bg: #2a223a;
+  --aglg-merge-hunk-bar-resolved-bg: #1b2c35;
+  --aglg-cm-keyword: #60a5fa;
+  --aglg-cm-string: #4ade80;
+  --aglg-cm-comment: #8590b8;
+  --aglg-cm-function: #ffd166;
+  --aglg-cm-type: #fde68a;
+  --aglg-cm-number: #ffad66;
+  --aglg-cm-property: #ff758f;
+  --aglg-cm-operator: #cbd5f5;
+  --aglg-cm-tag: #ff758f;
+  --aglg-cm-variable: #f6f8ff;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-merge-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-merge-modal {
+  border-radius: var(--aglg-r-modal) !important;
+  background: var(--aglg-c-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: var(--aglg-c-bw) solid var(--aglg-c-bd) !important;
+  box-shadow: var(--aglg-c-panel-shadow) !important;
+  animation: aglg-cartoon-pop-in 0.2s cubic-bezier(0.22, 1.32, 0.42, 1) backwards !important;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-merge-tool-btn {
+  border-radius: var(--aglg-r-ctrl) !important;
+  border: var(--aglg-c-bw) solid var(--aglg-c-bd) !important;
+  box-shadow: var(--aglg-c-ctrl-shadow) !important;
+  font-weight: 800;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-merge-tool-btn:active:not(:disabled) {
+  transform: var(--aglg-c-btn-active-tx) !important;
+  box-shadow: none !important;
+}
+
 .aglg-merge-modal {
   display: flex;
   flex-direction: column;

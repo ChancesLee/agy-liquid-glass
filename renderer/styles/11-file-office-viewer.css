@@ -732,6 +732,37 @@ html[data-aglg-ui-style="flat"]:not([data-aglg-color-mode="white"]) :is(
   border: 1px solid var(--studio-line-faint) !important;
 }
 
+/* ==========================================================================
+   2D Cartoon Themes — File Context Menu & Office/PDF Viewer Drawer
+   ========================================================================== */
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] :is(.aglg-file-menu, .aglg-fallback-drawer, .aglg-office-preview) {
+  border-radius: var(--aglg-r-card) !important;
+  background: var(--aglg-c-surface) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: var(--aglg-c-bw) solid var(--aglg-c-bd) !important;
+  box-shadow: var(--aglg-c-panel-shadow) !important;
+  color: var(--aglg-c-ink) !important;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-file-menu-item {
+  border-radius: var(--aglg-r-ctrl) !important;
+  font-weight: 700;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] :is(
+  .aglg-doc-action-btn,
+  .aglg-doc-icon-btn,
+  .aglg-doc-search-input,
+  .aglg-xlsx-tab
+) {
+  border-radius: var(--aglg-r-ctrl) !important;
+  border: var(--aglg-c-bw) solid var(--aglg-c-bd-soft) !important;
+  box-shadow: none !important;
+  font-weight: 700;
+}
+
 /* Temporary GPU backdrop-filter pause during conversation switch & side-panel split transitions */
 html[data-aglg-transitioning="1"] :is(
   .surface-composer-card,
