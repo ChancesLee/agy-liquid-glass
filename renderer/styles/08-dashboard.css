@@ -2700,10 +2700,72 @@ html[data-aglg-color-mode="white"] .aglg-theme-swatch-check {
 }
 
 .aglg-theme-swatch-name {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--studio-ink);
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Authentic 2D cartoon swatch previews */
+.aglg-theme-swatch[data-theme-id="toy"] .aglg-theme-swatch-preview {
+  border: 2px solid #dde3ee;
+  box-shadow: 0 3px 0 #d5dceb;
+}
+
+.aglg-theme-swatch[data-theme-id="toy"] .aglg-theme-swatch-bar {
+  border: 1.5px solid #dde3ee;
+  box-shadow: 0 2px 0 #cfd7e6;
+}
+
+.aglg-theme-swatch[data-theme-id="sticker"] .aglg-theme-swatch-preview {
+  background-image: radial-gradient(rgba(130, 114, 98, 0.24) 1.2px, transparent 1.2px) !important;
+  background-size: 10px 10px !important;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 1px #e4dbcb, 0 3px 0 rgba(126, 108, 92, 0.14);
+}
+
+.aglg-theme-swatch[data-theme-id="sticker"] .aglg-theme-swatch-bar {
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px #e4dbcb, 0 2px 0 rgba(126, 108, 92, 0.13);
+}
+
+.aglg-theme-swatch[data-theme-id="cel"] .aglg-theme-swatch-preview {
+  background-image: radial-gradient(rgba(30, 36, 54, 0.12) 1.1px, transparent 1.1px) !important;
+  background-size: 9px 9px !important;
+  border: 2px solid #1e2436;
+  box-shadow: 2.5px 2.5px 0 #1e2436;
+}
+
+.aglg-theme-swatch[data-theme-id="cel"] .aglg-theme-swatch-bar {
+  border: 1.5px solid #1e2436;
+  box-shadow: 1.5px 1.5px 0 #1e2436;
+}
+
+.aglg-theme-swatch[data-theme-id="clay"] .aglg-theme-swatch-preview {
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: inset -2px -3px 0 rgba(124, 134, 184, 0.16), inset 2px 2px 0 #ffffff, 0 5px 10px rgba(96, 108, 162, 0.16);
+}
+
+.aglg-theme-swatch[data-theme-id="clay"] .aglg-theme-swatch-bar {
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: inset -1.5px -1.5px 0 rgba(124, 134, 184, 0.14), inset 1.5px 1.5px 0 #ffffff;
+}
+
+.aglg-theme-swatch[data-theme-id="cozy-dark"] .aglg-theme-swatch-preview {
+  background-image: radial-gradient(rgba(255, 224, 150, 0.28) 1.1px, transparent 1.1px) !important;
+  background-size: 13px 13px !important;
+  border: 2px solid #393f66;
+  box-shadow: 0 3px 0 #0d0f1d;
+}
+
+.aglg-theme-swatch[data-theme-id="cozy-dark"] .aglg-theme-swatch-bar {
+  border: 1.5px solid #0d0f1d;
+  box-shadow: 0 2px 0 #0d0f1d;
 }
 
 html[data-aglg-color-mode="white"] .aglg-theme-swatch {

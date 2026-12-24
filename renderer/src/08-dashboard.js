@@ -2626,7 +2626,12 @@
       { id: 'onyx', name: '黑金', stage: '#120f0d', card: '#29221c', accent: '#e7b56b', ink: '#f6f1e9' },
       { id: 'light', name: '暖石', stage: '#49453f', card: '#6e6860', accent: '#8dd4b3', ink: '#fcfbf8' },
       { id: 'glass', name: '玻璃', stage: 'linear-gradient(135deg, #dbeafe 0%, #e0e7ff 50%, #ccfbf1 100%)', card: 'rgb(255 255 255 / 88%)', accent: '#0d9488', ink: '#0f172a' },
-      { id: 'auto', name: '自动', stage: '#eef2f7', card: '#f1f5f9', accent: '#0d9488', ink: '#0f172a' }
+      { id: 'auto', name: '自动', stage: '#eef2f7', card: '#f1f5f9', accent: '#0d9488', ink: '#0f172a' },
+      { id: 'toy', name: '软糖多邻国', stage: '#fafbfd', card: '#ffffff', accent: '#58a6ff', ink: '#2c3442' },
+      { id: 'sticker', name: '奶油贴纸', stage: '#fbf8f1', card: '#fffdf8', accent: '#a78bfa', ink: '#463c35' },
+      { id: 'cel', name: '赛璐璐漫绘', stage: '#f7f3e9', card: '#fffdf7', accent: '#ffde59', ink: '#1e2436' },
+      { id: 'clay', name: '软陶棉花糖', stage: '#eef0fa', card: '#f8f9ff', accent: '#8f9bff', ink: '#383e5b' },
+      { id: 'cozy-dark', name: '暗夜独立游戏', stage: '#17192b', card: '#232640', accent: '#ffd166', ink: '#f6f8ff' }
     ];
 
     const themeSwatchButtons = themeSwatchMeta.map(opt => {
@@ -2695,28 +2700,33 @@
       control: el('div', { className: 'aglg-theme-grid', role: 'group', 'aria-label': '主题' }, ...themeSwatchButtons)
     });
 
-    const uiStyleDescEl = el('div', { className: 'aglg-setting-desc' },
-      s.themeMode === 'glass' ? '「玻璃」主题固定使用液态折射材质' : '默认（玻璃磨砂光效）或扁平（零模糊实色）'
-    );
+    const getUiStyleDescText = st => {
+      if (CARTOON_THEME_MODES.has(st.themeMode)) return '2D 卡通主题固定使用纯矢量卡通材质';
+      if (st.themeMode === 'glass') return '「玻璃」主题固定使用液态折射材质';
+      return '默认（玻璃磨砂光效）或扁平（零模糊实色）';
+    };
+    const isUiStyleLocked = st => st.themeMode === 'glass' || CARTOON_THEME_MODES.has(st.themeMode);
+    const uiStyleDescEl = el('div', { className: 'aglg-setting-desc' }, getUiStyleDescText(s));
     const uiStyleRowEl = settingRow({
       headNode: el('div', { className: 'aglg-setting-meta' },
         el('div', { className: 'aglg-setting-label' }, 'UI 效果'),
         uiStyleDescEl
       ),
       control: el('div', { className: 'aglg-theme-segmented', role: 'group', 'aria-label': 'UI 效果' }, ...uiStyleButtons),
-      className: s.themeMode === 'glass' ? 'aglg-setting-group-disabled' : ''
+      className: isUiStyleLocked(s) ? 'aglg-setting-group-disabled' : ''
     });
     controlSyncFns.push(() => {
-      const isGlass = state.settings.themeMode === 'glass';
-      uiStyleDescEl.textContent = isGlass ? '「玻璃」主题固定使用液态折射材质' : '默认（玻璃磨砂光效）或扁平（零模糊实色）';
-      uiStyleRowEl.className = isGlass ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+      uiStyleDescEl.textContent = getUiStyleDescText(state.settings);
+      uiStyleRowEl.className = isUiStyleLocked(state.settings) ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
     });
 
     const getBlurDescText = st => {
+      if (CARTOON_THEME_MODES.has(st.themeMode)) return '2D 卡通模式下已禁用背景模糊';
       if (st.themeMode === 'glass') return '已在下方光学引擎独立控制';
       if (st.uiStyle === 'flat') return '扁平模式下已禁用背景模糊';
       return '微调浮层与面板毛玻璃强度（50%–130%）';
     };
+    const isBlurLocked = st => st.themeMode === 'glass' || st.uiStyle === 'flat' || CARTOON_THEME_MODES.has(st.themeMode);
     const blurDescEl = el('div', { className: 'aglg-setting-desc' }, getBlurDescText(s));
     const blurRowEl = settingRow({
       headNode: el('div', { className: 'aglg-setting-meta' },
@@ -2724,12 +2734,11 @@
         blurDescEl
       ),
       control: el('div', { className: 'aglg-range-wrap' }, rangeInput, rangeValEl),
-      className: (s.themeMode === 'glass' || s.uiStyle === 'flat') ? 'aglg-setting-group-disabled' : ''
+      className: isBlurLocked(s) ? 'aglg-setting-group-disabled' : ''
     });
     controlSyncFns.push(() => {
-      const isFlatOrGlass = state.settings.themeMode === 'glass' || state.settings.uiStyle === 'flat';
       blurDescEl.textContent = getBlurDescText(state.settings);
-      blurRowEl.className = isFlatOrGlass ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
+      blurRowEl.className = isBlurLocked(state.settings) ? 'aglg-setting-row aglg-setting-group-disabled' : 'aglg-setting-row';
     });
 
     const createOpticsSliderRow = ({ key, label, desc, min, max, step, fallback, format, noBorder = false }) => {
@@ -2773,7 +2782,7 @@
       });
     };
 
-    const isSpecularGlassActive = () => state.settings.uiStyle !== 'flat';
+    const isSpecularGlassActive = () => state.settings.uiStyle !== 'flat' && !CARTOON_THEME_MODES.has(state.settings.themeMode);
     const specularRowEl = settingRow({
       title: '光标镜面高光',
       desc: '鼠标掠过弹窗与面板边缘时激活微光轮廓',
