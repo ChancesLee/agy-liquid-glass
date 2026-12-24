@@ -902,11 +902,11 @@
   }
 
   const CARTOON_ORB_INK_SPECS = Object.freeze({
-    toy: { dark: false, tint: { r: 44, g: 52, b: 66 } },
-    sticker: { dark: false, tint: { r: 70, g: 60, b: 53 } },
+    toy: { dark: false, tint: { r: 43, g: 124, b: 224 } },
+    sticker: { dark: false, tint: { r: 139, g: 108, b: 232 } },
     cel: { dark: false, tint: { r: 30, g: 36, b: 54 } },
-    clay: { dark: false, tint: { r: 56, g: 62, b: 91 } },
-    'cozy-dark': { dark: true, tint: { r: 246, g: 248, b: 255 } }
+    clay: { dark: false, tint: { r: 108, g: 121, b: 230 } },
+    'cozy-dark': { dark: true, tint: { r: 255, g: 209, b: 102 } }
   });
 
   function resolveOrbInkSpec(orbState = 'working', glassOnOverride = null, colorModeOverride = null) {

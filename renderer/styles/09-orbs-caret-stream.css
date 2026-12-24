@@ -386,6 +386,17 @@ html[data-aglg-color-mode="white"] .aglg-smooth-caret::before {
   background: radial-gradient(ellipse at center, rgb(59 130 246 / 24%) 0%, transparent 72%);
 }
 
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-smooth-caret {
+  width: 2.5px;
+  background: var(--aglg-c-caret);
+  box-shadow: none !important;
+}
+
+html[data-aglg-cartoon][data-aglg-ui-style="cartoon"] .aglg-smooth-caret::before {
+  content: none !important;
+  display: none !important;
+}
+
 .aglg-smooth-caret[data-visible="1"] {
   opacity: 1;
   transition:
@@ -728,6 +739,19 @@ html[data-aglg-smooth-stream="on"] [data-main-content-body="true"] :is([data-tes
     animation: none !important;
     -webkit-mask-image: none !important;
     mask-image: none !important;
+  }
+
+  /* 2D Cartoon Themes: replace neon blur/halo liquid streaming with crisp zero-blur reveal */
+  html[data-aglg-cartoon][data-aglg-ui-style="cartoon"][data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(span[style*="fade-in"], button.inline-pill[style*="fade-in"]) {
+    animation-name: aglg-stream-fluid-tok !important;
+    animation-duration: calc(420ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: ease-out !important;
+  }
+
+  html[data-aglg-cartoon][data-aglg-ui-style="cartoon"][data-aglg-smooth-stream="on"]:is([data-aglg-stream-style="liquid"], :not([data-aglg-stream-style])) :is([data-testid="planner-response-text"], [data-testid="progress-update-response-text"], [data-markdown-root]) :is(pre, blockquote, div:has(> table))[style*="fade-in"] {
+    animation-name: aglg-stream-block-wipe !important;
+    animation-duration: calc(460ms / var(--aglg-stream-speed, 0.8)) !important;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 }
 
