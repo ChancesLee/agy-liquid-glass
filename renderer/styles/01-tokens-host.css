@@ -1131,13 +1131,17 @@ html[data-aglg-cartoon="toy"][data-aglg-ui-style="cartoon"][data-aglg-color-mode
   --aglg-c-err-lip: #d92d2d;
   --aglg-c-pattern: none;
   --aglg-c-pattern-size: auto;
+  --aglg-c-pattern-pos: 0 0;
+  --aglg-c-divider-style: dashed;
+  --aglg-c-tray-bd: #cfd8e8;
+  --aglg-c-caret: #2b7ce0;
   --aglg-c-panel-shadow: 0 6px 0 #d5dceb;
   --aglg-c-card-shadow: 0 4px 0 #d5dceb;
   --aglg-c-ctrl-shadow: 0 3px 0 #cfd7e6;
   --aglg-c-btn-border: 2px solid #2b7ce0;
-  --aglg-c-btn-shadow: 0 3.5px 0 #2b7ce0;
+  --aglg-c-btn-shadow: inset 0 2.5px 0 rgba(255, 255, 255, 0.34), 0 3.5px 0 #2b7ce0;
   --aglg-c-btn-active-tx: translateY(2.5px);
-  --aglg-c-btn-active-shadow: 0 1px 0 #2b7ce0;
+  --aglg-c-btn-active-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.24), 0 1px 0 #2b7ce0;
   --aglg-c-seg-track-shadow: none;
   --aglg-c-seg-active-bg: #58a6ff;
   --aglg-c-seg-active-ink: #ffffff;
@@ -1155,7 +1159,10 @@ html[data-aglg-cartoon="toy"][data-aglg-ui-style="cartoon"][data-aglg-color-mode
   --aglg-c-thumb-shadow: 0 3px 0 #2b7ce0;
   --aglg-c-bubble-bg: #eef6ff;
   --aglg-c-bubble-border: 2px solid #9ac7ff;
-  --aglg-c-bubble-shadow: 0 4px 0 #9ac7ff;
+  --aglg-c-bubble-shadow: inset 0 -4px 0 rgba(43, 124, 224, 0.14), inset 0 3px 0 rgba(255, 255, 255, 0.85), 0 4px 0 #9ac7ff;
+  --aglg-c-icon-sw: 2.25;
+  --aglg-c-pill-shadow: 0 2px 0 #cfd7e6;
+  --aglg-c-logo-drop: drop-shadow(0 4px 0 #cfd7e6);
 }
 
 /* 2. sticker — 奶油贴纸 */
@@ -1351,13 +1358,17 @@ html[data-aglg-cartoon="sticker"][data-aglg-ui-style="cartoon"][data-aglg-color-
   --aglg-c-err-lip: #d66960;
   --aglg-c-pattern: radial-gradient(rgba(130, 114, 98, 0.18) 1.5px, transparent 1.5px);
   --aglg-c-pattern-size: 18px 18px;
+  --aglg-c-pattern-pos: 0 0;
+  --aglg-c-divider-style: dashed;
+  --aglg-c-tray-bd: #dfd3c0;
+  --aglg-c-caret: #8b6ce8;
   --aglg-c-panel-shadow: 0 0 0 3.5px #ffffff, 0 8px 0 rgba(126, 108, 92, 0.14);
   --aglg-c-card-shadow: 0 0 0 2.5px #ffffff, 0 5px 0 rgba(126, 108, 92, 0.13);
   --aglg-c-ctrl-shadow: 0 0 0 2.5px #ffffff, 0 4px 0 rgba(126, 108, 92, 0.13);
   --aglg-c-btn-border: 2.5px solid #ffffff;
-  --aglg-c-btn-shadow: 0 0 0 1px #e4dbcb, 0 4px 0 #8b6ce8;
+  --aglg-c-btn-shadow: inset 0 2.5px 0 rgba(255, 255, 255, 0.32), 0 0 0 1px #e4dbcb, 0 4px 0 #8b6ce8;
   --aglg-c-btn-active-tx: translateY(2.5px);
-  --aglg-c-btn-active-shadow: 0 0 0 1px #e4dbcb, 0 1.5px 0 #8b6ce8;
+  --aglg-c-btn-active-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px #e4dbcb, 0 1.5px 0 #8b6ce8;
   --aglg-c-seg-track-shadow: none;
   --aglg-c-seg-active-bg: #ffffff;
   --aglg-c-seg-active-ink: #463c35;
@@ -1375,7 +1386,10 @@ html[data-aglg-cartoon="sticker"][data-aglg-ui-style="cartoon"][data-aglg-color-
   --aglg-c-thumb-shadow: 0 0 0 1px #e4dbcb, 0 3px 0 rgba(126, 108, 92, 0.18);
   --aglg-c-bubble-bg: #fffdf8;
   --aglg-c-bubble-border: 2.5px solid #ffffff;
-  --aglg-c-bubble-shadow: 0 0 0 1.5px #e4dbcb, 0 5px 0 rgba(126, 108, 92, 0.14);
+  --aglg-c-bubble-shadow: inset 0 -4px 0 rgba(126, 108, 92, 0.08), 0 0 0 1.5px #e4dbcb, 0 5px 0 rgba(126, 108, 92, 0.14);
+  --aglg-c-icon-sw: 2.25;
+  --aglg-c-pill-shadow: 0 0 0 1.5px #e4dbcb, 0 2px 0 rgba(126, 108, 92, 0.14);
+  --aglg-c-logo-drop: drop-shadow(0 4px 0 rgba(126, 108, 92, 0.18));
 }
 
 /* 3. cel — 赛璐璐漫绘 */
@@ -1571,13 +1585,17 @@ html[data-aglg-cartoon="cel"][data-aglg-ui-style="cartoon"][data-aglg-color-mode
   --aglg-c-err-lip: #1e2436;
   --aglg-c-pattern: radial-gradient(rgba(30, 36, 54, 0.08) 1.4px, transparent 1.4px);
   --aglg-c-pattern-size: 16px 16px;
+  --aglg-c-pattern-pos: 0 0;
+  --aglg-c-divider-style: solid;
+  --aglg-c-tray-bd: #1e2436;
+  --aglg-c-caret: #1e2436;
   --aglg-c-panel-shadow: 5px 5px 0 #1e2436;
   --aglg-c-card-shadow: 4px 4px 0 #1e2436;
   --aglg-c-ctrl-shadow: 3px 3px 0 #1e2436;
   --aglg-c-btn-border: 2.5px solid #1e2436;
-  --aglg-c-btn-shadow: 3px 3px 0 #1e2436;
+  --aglg-c-btn-shadow: inset 0 2.5px 0 rgba(255, 255, 255, 0.34), 3px 3px 0 #1e2436;
   --aglg-c-btn-active-tx: translate(2px, 2px);
-  --aglg-c-btn-active-shadow: 1px 1px 0 #1e2436;
+  --aglg-c-btn-active-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.24), 1px 1px 0 #1e2436;
   --aglg-c-seg-track-shadow: none;
   --aglg-c-seg-active-bg: #ffde59;
   --aglg-c-seg-active-ink: #1e2436;
@@ -1595,7 +1613,10 @@ html[data-aglg-cartoon="cel"][data-aglg-ui-style="cartoon"][data-aglg-color-mode
   --aglg-c-thumb-shadow: 2px 2px 0 #1e2436;
   --aglg-c-bubble-bg: #dcf8f9;
   --aglg-c-bubble-border: 2.5px solid #1e2436;
-  --aglg-c-bubble-shadow: 4px 4px 0 #1e2436;
+  --aglg-c-bubble-shadow: inset -4px -5px 0 rgba(30, 36, 54, 0.13), inset 0 3px 0 rgba(255, 255, 255, 0.65), 4px 4px 0 #1e2436;
+  --aglg-c-icon-sw: 2.5;
+  --aglg-c-pill-shadow: 2px 2px 0 #1e2436;
+  --aglg-c-logo-drop: drop-shadow(4px 4px 0 #1e2436);
 }
 
 /* 4. clay — 软陶棉花糖 */
@@ -1791,6 +1812,10 @@ html[data-aglg-cartoon="clay"][data-aglg-ui-style="cartoon"][data-aglg-color-mod
   --aglg-c-err-lip: #de667c;
   --aglg-c-pattern: none;
   --aglg-c-pattern-size: auto;
+  --aglg-c-pattern-pos: 0 0;
+  --aglg-c-divider-style: dashed;
+  --aglg-c-tray-bd: rgba(124, 134, 184, 0.28);
+  --aglg-c-caret: #6c79e6;
   --aglg-c-panel-shadow: inset -5px -6px 0 rgba(124, 134, 184, 0.14), inset 5px 5px 0 #ffffff, 0 16px 32px rgba(96, 108, 162, 0.16);
   --aglg-c-card-shadow: inset -3px -4px 0 rgba(124, 134, 184, 0.14), inset 3px 3px 0 #ffffff, 0 10px 22px rgba(96, 108, 162, 0.14);
   --aglg-c-ctrl-shadow: inset -2px -3px 0 rgba(124, 134, 184, 0.14), inset 2px 2px 0 #ffffff, 0 6px 14px rgba(96, 108, 162, 0.14);
@@ -1816,6 +1841,9 @@ html[data-aglg-cartoon="clay"][data-aglg-ui-style="cartoon"][data-aglg-color-mod
   --aglg-c-bubble-bg: #f8f9ff;
   --aglg-c-bubble-border: 2px solid rgba(255, 255, 255, 0.92);
   --aglg-c-bubble-shadow: inset -3px -4px 0 rgba(124, 134, 184, 0.14), inset 3px 3px 0 #ffffff, 0 10px 20px rgba(96, 108, 162, 0.15);
+  --aglg-c-icon-sw: 2.25;
+  --aglg-c-pill-shadow: inset -1.5px -2px 0 rgba(124, 134, 184, 0.14), inset 1.5px 1.5px 0 #ffffff, 0 4px 10px rgba(96, 108, 162, 0.14);
+  --aglg-c-logo-drop: drop-shadow(0 8px 14px rgba(96, 108, 162, 0.22));
 }
 
 /* 5. cozy-dark — 暗夜独立游戏 */
@@ -2009,15 +2037,19 @@ html[data-aglg-cartoon="cozy-dark"][data-aglg-ui-style="cartoon"][data-aglg-colo
   --aglg-c-info-lip: #2e6ec2;
   --aglg-c-err: #ff758f;
   --aglg-c-err-lip: #c8425e;
-  --aglg-c-pattern: radial-gradient(rgba(255, 224, 150, 0.18) 1.4px, transparent 1.4px);
-  --aglg-c-pattern-size: 28px 28px;
+  --aglg-c-pattern: radial-gradient(rgba(255, 209, 102, 0.36) 1.9px, transparent 1.9px), radial-gradient(rgba(166, 184, 255, 0.22) 1.3px, transparent 1.3px);
+  --aglg-c-pattern-size: 74px 62px, 46px 54px;
+  --aglg-c-pattern-pos: 0 0, 23px 29px;
+  --aglg-c-divider-style: solid;
+  --aglg-c-tray-bd: #393f66;
+  --aglg-c-caret: #ffd166;
   --aglg-c-panel-shadow: 0 6px 0 #0d0f1d;
   --aglg-c-card-shadow: 0 4px 0 #0d0f1d;
   --aglg-c-ctrl-shadow: 0 3px 0 #0d0f1d;
   --aglg-c-btn-border: 2.5px solid #c79522;
-  --aglg-c-btn-shadow: 0 3.5px 0 #c79522;
+  --aglg-c-btn-shadow: inset 0 2.5px 0 rgba(255, 255, 255, 0.26), 0 3.5px 0 #c79522;
   --aglg-c-btn-active-tx: translateY(2.5px);
-  --aglg-c-btn-active-shadow: 0 1px 0 #c79522;
+  --aglg-c-btn-active-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.18), 0 1px 0 #c79522;
   --aglg-c-seg-track-shadow: none;
   --aglg-c-seg-active-bg: #ffd166;
   --aglg-c-seg-active-ink: #1e2238;
@@ -2035,6 +2067,9 @@ html[data-aglg-cartoon="cozy-dark"][data-aglg-ui-style="cartoon"][data-aglg-colo
   --aglg-c-thumb-shadow: 0 3px 0 #0d0f1d;
   --aglg-c-bubble-bg: #232640;
   --aglg-c-bubble-border: 2.5px solid #3f558c;
-  --aglg-c-bubble-shadow: 0 4px 0 #0d0f1d;
+  --aglg-c-bubble-shadow: inset 0 -4px 0 rgba(13, 15, 29, 0.34), inset 0 2.5px 0 rgba(255, 255, 255, 0.08), 0 4px 0 #0d0f1d;
+  --aglg-c-icon-sw: 2.5;
+  --aglg-c-pill-shadow: 0 2px 0 #0d0f1d;
+  --aglg-c-logo-drop: drop-shadow(0 4px 0 #0d0f1d);
 }
 
