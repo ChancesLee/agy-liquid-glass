@@ -1108,7 +1108,7 @@ html[data-aglg-cartoon="toy"][data-aglg-ui-style="cartoon"][data-aglg-color-mode
   --aglg-status-err-bg: #ffecec;
   --aglg-status-info-bg: #eef6ff;
 
-  --aglg-c-font: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+  --aglg-c-font: ui-rounded, "SF Pro Rounded", "Yuanti SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
   --aglg-c-bg: #fafbfd;
   --aglg-c-surface: #ffffff;
   --aglg-c-surface-alt: #f1f4f9;
@@ -1335,7 +1335,7 @@ html[data-aglg-cartoon="sticker"][data-aglg-ui-style="cartoon"][data-aglg-color-
   --aglg-status-err-bg: #fdeeee;
   --aglg-status-info-bg: #f3f7ff;
 
-  --aglg-c-font: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+  --aglg-c-font: ui-rounded, "SF Pro Rounded", "Yuanti SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
   --aglg-c-bg: #fbf8f1;
   --aglg-c-surface: #fffdf8;
   --aglg-c-surface-alt: #f2ece0;
@@ -1562,7 +1562,7 @@ html[data-aglg-cartoon="cel"][data-aglg-ui-style="cartoon"][data-aglg-color-mode
   --aglg-status-err-bg: #ffe2e4;
   --aglg-status-info-bg: #dcf8f9;
 
-  --aglg-c-font: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+  --aglg-c-font: ui-rounded, "SF Pro Rounded", "Yuanti SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
   --aglg-c-bg: #f7f3e9;
   --aglg-c-surface: #fffdf7;
   --aglg-c-surface-alt: #ece5d5;
@@ -1789,7 +1789,7 @@ html[data-aglg-cartoon="clay"][data-aglg-ui-style="cartoon"][data-aglg-color-mod
   --aglg-status-err-bg: #ffeaf0;
   --aglg-status-info-bg: #e6f1ff;
 
-  --aglg-c-font: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+  --aglg-c-font: ui-rounded, "SF Pro Rounded", "Yuanti SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
   --aglg-c-bg: #eef0fa;
   --aglg-c-surface: #f8f9ff;
   --aglg-c-surface-alt: #e4e8f6;
@@ -2016,7 +2016,7 @@ html[data-aglg-cartoon="cozy-dark"][data-aglg-ui-style="cartoon"][data-aglg-colo
   --aglg-status-err-bg: #2a223a;
   --aglg-status-info-bg: #1e2644;
 
-  --aglg-c-font: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+  --aglg-c-font: ui-rounded, "SF Pro Rounded", "Yuanti SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
   --aglg-c-bg: #17192b;
   --aglg-c-surface: #232640;
   --aglg-c-surface-alt: #1b1e33;

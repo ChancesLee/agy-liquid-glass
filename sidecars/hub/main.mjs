@@ -57,6 +57,7 @@ import { createUpdaterMonitor } from '../../lib/updater-progress.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, '..', '..');
+const CARTOON_THEME_MODES = new Set(['toy', 'sticker', 'cel', 'clay', 'cozy-dark']);
 const getAssets = createAssetLoader(PLUGIN_ROOT);
 const getMergeEditorBundle = createMergeEditorLoader(PLUGIN_ROOT);
 
@@ -92,11 +93,16 @@ function buildSwarmI18nExpression(i18nBundle, enabled) {
 
 function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'onyx', uiStyle = 'default') {
   const scale = Math.max(0.5, Math.min(1.3, (Number(intensity) || 130) / 100));
-  const explicitMode = themeMode === 'glass'
-    ? 'white'
-    : (themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx' ? (themeMode === 'onyx' ? 'dark' : themeMode) : '');
-  const darkTone = themeMode === 'onyx' ? 'onyx' : '';
-  const effectiveUiStyle = (uiStyle === 'flat' && themeMode !== 'glass') ? 'flat' : '';
+  const cartoonTheme = CARTOON_THEME_MODES.has(themeMode) ? themeMode : '';
+  const explicitMode = cartoonTheme
+    ? (cartoonTheme === 'cozy-dark' ? 'dark' : 'white')
+    : (themeMode === 'glass'
+      ? 'white'
+      : (themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx' ? (themeMode === 'onyx' ? 'dark' : themeMode) : ''));
+  const darkTone = (!cartoonTheme && themeMode === 'onyx') ? 'onyx' : '';
+  const effectiveUiStyle = cartoonTheme
+    ? 'cartoon'
+    : ((uiStyle === 'flat' && themeMode !== 'glass') ? 'flat' : '');
   return `(() => {
     const id = 'agy-liquid-glass-style';
     let s = document.getElementById(id);
@@ -104,6 +110,7 @@ function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'onyx'
       s?.remove();
       delete document.documentElement.dataset.aglgColorMode;
       delete document.documentElement.dataset.aglgDarkTone;
+      delete document.documentElement.dataset.aglgCartoon;
       delete document.documentElement.dataset.aglgUiStyle;
       return;
     }
@@ -119,6 +126,11 @@ function buildSwarmCssExpression(hostCss, enabled, intensity, themeMode = 'onyx'
       document.documentElement.dataset.aglgDarkTone = ${JSON.stringify(darkTone)};
     } else {
       delete document.documentElement.dataset.aglgDarkTone;
+    }
+    if (${JSON.stringify(cartoonTheme)}) {
+      document.documentElement.dataset.aglgCartoon = ${JSON.stringify(cartoonTheme)};
+    } else {
+      delete document.documentElement.dataset.aglgCartoon;
     }
     if (${JSON.stringify(effectiveUiStyle)}) {
       document.documentElement.dataset.aglgUiStyle = ${JSON.stringify(effectiveUiStyle)};
@@ -382,10 +394,13 @@ ${isFlat ? `[class*="bg-[var(--card)]"] {
 
 function buildEmbedGlassExpression(enabled, themeMode, intensity, uiStyle = 'default') {
   const scale = String(Math.max(0.5, Math.min(1.3, (Number(intensity) || 130) / 100)));
-  const isFlat = uiStyle === 'flat' && themeMode !== 'glass';
-  const mode = themeMode === 'auto' || themeMode === 'glass' || themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx'
-    ? themeMode
-    : 'onyx';
+  const isCartoon = CARTOON_THEME_MODES.has(themeMode);
+  const isFlat = uiStyle === 'flat' && themeMode !== 'glass' && !isCartoon;
+  const mode = isCartoon
+    ? (themeMode === 'cozy-dark' ? 'dark' : 'glass')
+    : ((themeMode === 'auto' || themeMode === 'glass' || themeMode === 'light' || themeMode === 'dark' || themeMode === 'onyx')
+      ? themeMode
+      : 'onyx');
 
   const cssMap = mode === 'auto'
     ? {
@@ -479,7 +494,7 @@ async function removeOnNewDocumentScript(entry, timeoutMs = 1500) {
 
 async function disposeAllConnectedTargets({ closeClients = false, timeoutMs = 1500 } = {}) {
   const restoreEmbedExpr = buildEmbedGlassExpression(false, 'auto', 100, 'default');
-  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndelete document.documentElement.dataset.aglgColorMode;\ndelete document.documentElement.dataset.aglgDarkTone;\ndelete document.documentElement.dataset.aglgUiStyle;\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
+  const swarmDisposeExpr = "document.getElementById('agy-liquid-glass-style')?.remove();\ndelete document.documentElement.dataset.aglgColorMode;\ndelete document.documentElement.dataset.aglgDarkTone;\ndelete document.documentElement.dataset.aglgCartoon;\ndelete document.documentElement.dataset.aglgUiStyle;\ndocument.documentElement.style.removeProperty('--aglg-glass-scale');\nglobalThis.__aglgI18n?.dispose?.();";
   const jobs = [];
 
   for (const entry of hubClients.values()) {
@@ -758,8 +773,9 @@ async function handleRpcMethod(method, params = {}, client = null) {
 async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, updateTargets = true } = {}) {
   lastBroadcastSettingsJson = JSON.stringify(settingsObj);
   const assets = getAssets();
+  const shouldSendFullCss = Boolean(sendFullCss || assets.cssChanged);
   const applySettingsExpr = `globalThis.__aglgApplySettings?.(${JSON.stringify(settingsObj)});`;
-  const hubExpr = sendFullCss
+  const hubExpr = shouldSendFullCss
     ? `globalThis.__aglgApplyCss?.(${JSON.stringify(assets.css)}, ${JSON.stringify(settingsObj.enabled && settingsObj.glassThemeEnabled)}, ${JSON.stringify(settingsObj.backdropIntensity)});\n${applySettingsExpr}`
     : applySettingsExpr;
 
@@ -772,16 +788,21 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
     void entry.client.send('Runtime.evaluate', { expression: hubExpr }).catch(() => {});
   }
 
-  if (!updateTargets && !sendFullCss) return;
+  if (!updateTargets && !shouldSendFullCss) return;
 
-  const swarmExplicitMode = settingsObj.themeMode === 'glass'
-    ? 'white'
-    : (settingsObj.themeMode === 'light' || settingsObj.themeMode === 'dark' || settingsObj.themeMode === 'onyx'
-      ? (settingsObj.themeMode === 'onyx' ? 'dark' : settingsObj.themeMode)
-      : '');
-  const swarmDarkTone = settingsObj.themeMode === 'onyx' ? 'onyx' : '';
-  const swarmUiStyle = (settingsObj.uiStyle === 'flat' && settingsObj.themeMode !== 'glass') ? 'flat' : '';
-  const swarmCssExpr = sendFullCss
+  const swarmCartoon = CARTOON_THEME_MODES.has(settingsObj.themeMode) ? settingsObj.themeMode : '';
+  const swarmExplicitMode = swarmCartoon
+    ? (swarmCartoon === 'cozy-dark' ? 'dark' : 'white')
+    : (settingsObj.themeMode === 'glass'
+      ? 'white'
+      : (settingsObj.themeMode === 'light' || settingsObj.themeMode === 'dark' || settingsObj.themeMode === 'onyx'
+        ? (settingsObj.themeMode === 'onyx' ? 'dark' : settingsObj.themeMode)
+        : ''));
+  const swarmDarkTone = (!swarmCartoon && settingsObj.themeMode === 'onyx') ? 'onyx' : '';
+  const swarmUiStyle = swarmCartoon
+    ? 'cartoon'
+    : ((settingsObj.uiStyle === 'flat' && settingsObj.themeMode !== 'glass') ? 'flat' : '');
+  const swarmCssExpr = shouldSendFullCss
     ? buildSwarmCssExpression(assets.hostCss, settingsObj.enabled && settingsObj.glassThemeEnabled, settingsObj.backdropIntensity, settingsObj.themeMode, settingsObj.uiStyle)
     : `(() => {
       if (${JSON.stringify(Boolean(settingsObj.enabled && settingsObj.glassThemeEnabled))}) {
@@ -795,6 +816,11 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
         } else {
           delete document.documentElement.dataset.aglgDarkTone;
         }
+        if (${JSON.stringify(swarmCartoon)}) {
+          document.documentElement.dataset.aglgCartoon = ${JSON.stringify(swarmCartoon)};
+        } else {
+          delete document.documentElement.dataset.aglgCartoon;
+        }
         if (${JSON.stringify(swarmUiStyle)}) {
           document.documentElement.dataset.aglgUiStyle = ${JSON.stringify(swarmUiStyle)};
         } else {
@@ -803,6 +829,7 @@ async function broadcastSettingsAndCss(settingsObj, { sendFullCss = true, update
       } else {
         delete document.documentElement.dataset.aglgColorMode;
         delete document.documentElement.dataset.aglgDarkTone;
+        delete document.documentElement.dataset.aglgCartoon;
         delete document.documentElement.dataset.aglgUiStyle;
       }
       document.documentElement.style.setProperty('--aglg-glass-scale', ${JSON.stringify(String(Math.max(0.5, Math.min(1.3, (Number(settingsObj.backdropIntensity) || 130) / 100))))});
