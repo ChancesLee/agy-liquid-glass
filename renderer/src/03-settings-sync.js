@@ -496,9 +496,17 @@
     syncStyleTags();
     syncSettingsUiAfterChange();
     return persistSettingsPatch({ themeMode: clean }, {
-      onSettled: next => {
+      onSettled: (next, err) => {
+        if (state.awaitingThemePersist === clean) {
+          state.awaitingThemePersist = '';
+        }
+        if (err) {
+          if (typeof showToast === 'function') {
+            showToast(`切换主题失败：${err?.message || '后台通信异常'}`, true);
+          }
+          return;
+        }
         if (!needsFallback) return;
-        state.awaitingThemePersist = '';
         if (next && next.themeMode === clean) {
           state.staleSidecarThemeFallback = '';
           return;
