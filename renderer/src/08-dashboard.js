@@ -286,7 +286,7 @@
   }
 
   function findHostProviders() {
-    const src = document.querySelector('[aria-label="Message input"], [data-agy-original-aria-label="Message input"]')
+    const src = findAllComposerEditables()[0]
       || document.querySelector('a[href="/customizations"]')
       || document.querySelector('#root')?.firstElementChild
       || document.body?.firstElementChild;

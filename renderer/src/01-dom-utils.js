@@ -236,3 +236,32 @@
     }
   };
 
+  function findComposerInputInCard(card, { allowTextarea = true } = {}) {
+    if (!card?.querySelector) return null;
+    const pick = sel => {
+      for (const node of card.querySelectorAll(sel)) {
+        if (!node.closest?.('[data-aglg-root]')) return node;
+      }
+      return null;
+    };
+    return pick('div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"]')
+      || pick('[data-lexical-editor="true"][contenteditable="true"], [role="textbox"][contenteditable="true"]')
+      || pick('[contenteditable="true"]')
+      || (allowTextarea ? pick('textarea') : null);
+  }
+
+  function findAllComposerEditables(root = document) {
+    if (!root?.querySelectorAll) return [];
+    const found = new Set();
+    for (const container of root.querySelectorAll('.surface-composer-card, .surface-composer')) {
+      if (container.closest?.('[data-aglg-root]')) continue;
+      const inp = findComposerInputInCard(container, { allowTextarea: false });
+      if (inp) found.add(inp);
+    }
+    for (const node of root.querySelectorAll('div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], [data-lexical-editor="true"][contenteditable="true"]')) {
+      if (node.closest?.('[data-aglg-root], [role="dialog"], .agy-dialog, [data-testid="agent-response"], [data-testid="user-input-step"]')) continue;
+      found.add(node);
+    }
+    return [...found];
+  }
+

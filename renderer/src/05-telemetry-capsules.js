@@ -846,8 +846,12 @@
         showToast('当前会话正在回复中，请稍后再压缩', true);
         return;
       }
-      const card = anchorEl?.closest?.('.surface-composer-card') || document.querySelector('.surface-composer-card');
-      const input = card?.querySelector?.('div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], .surface-composer textarea');
+      const rawCard = anchorEl?.closest?.('.surface-composer-card')
+        || anchorEl?.closest?.('.surface-composer')
+        || document.querySelector('.surface-composer-card')
+        || document.querySelector('.surface-composer');
+      const input = findComposerInputInCard(rawCard) || findAllComposerEditables()[0] || null;
+      const card = rawCard || input?.closest?.('.surface-composer-card, .surface-composer') || input?.parentElement || null;
       if (!card || !input) {
         showToast('未找到当前会话输入框', true);
         return;
@@ -955,7 +959,10 @@
         if ((savedDraft || savedFallbackText) && !state.disposed) {
           const restoreCard = card?.isConnected
             ? card
-            : (anchorEl?.closest?.('.surface-composer-card') || document.querySelector('.surface-composer-card'));
+            : (anchorEl?.closest?.('.surface-composer-card')
+              || anchorEl?.closest?.('.surface-composer')
+              || document.querySelector('.surface-composer-card')
+              || document.querySelector('.surface-composer'));
           if (restoreCard?.isConnected) {
             const restoreBinding = typeof resolveComposerDraftBinding === 'function'
               ? resolveComposerDraftBinding(restoreCard)
@@ -963,7 +970,7 @@
             if (savedDraft && restoreBinding && typeof applyDraftSnapshot === 'function') {
               applyDraftSnapshot(restoreBinding, savedDraft);
             } else if (savedFallbackText) {
-              const restoreInput = restoreCard.querySelector?.('div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"], .surface-composer textarea');
+              const restoreInput = findComposerInputInCard(restoreCard);
               if (restoreInput) setComposerInputText(restoreInput, savedFallbackText);
             }
           }
@@ -1539,7 +1546,7 @@
   }
 
   function readLiveExecutionStatus(convId) {
-    const inputs = [...document.querySelectorAll('[aria-label="Message input"], [data-agy-original-aria-label="Message input"]')];
+    const inputs = findAllComposerEditables();
     const targetSrcs = inputs.length
       ? inputs
       : [document.querySelector('#root')?.firstElementChild, document.body?.firstElementChild].filter(Boolean);

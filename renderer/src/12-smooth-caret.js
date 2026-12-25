@@ -5,7 +5,6 @@
   // Smooth Glowing Caret for Composer Input
   // ---------------------------------------------------------------------------
   const caretEntries = new Map(); // inputEl -> entry
-  const COMPOSER_INPUT_SELECTOR = 'div[aria-label="Message input"][contenteditable="true"], div[data-agy-original-aria-label="Message input"][contenteditable="true"]';
   const CARET_STRUCTURAL_SELECTOR = 'ol, ul, li, blockquote, pre, code, h1, h2, h3, h4, h5, h6';
 
   function isComposerEmpty(input, entry) {
@@ -296,7 +295,7 @@
       return;
     }
 
-    for (const input of document.querySelectorAll(COMPOSER_INPUT_SELECTOR)) {
+    for (const input of findAllComposerEditables()) {
       if (caretEntries.has(input)) continue;
       const hostEl = input.parentElement;
       if (!hostEl) continue;
