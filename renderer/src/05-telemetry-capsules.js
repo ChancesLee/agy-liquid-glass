@@ -1478,18 +1478,6 @@
       const convId = detectConversationId(card);
       mountedAny = true;
 
-      if (modelBtn.dataset.aglgMounted === '1') {
-        const existingGroup = card.querySelector('[data-aglg-root="composer"]');
-        if (existingGroup) {
-          if (!existingGroup.querySelector('[data-aglg-pill="quota"]')) {
-            existingGroup.append(createQuotaButton(existingGroup));
-          }
-          if (existingGroup.dataset.convId !== convId) existingGroup.dataset.convId = convId;
-          updateComposerGroup(existingGroup, convId);
-          continue;
-        }
-      }
-
       let anchor = modelBtn;
       while (anchor.parentElement && getComputedStyle(anchor.parentElement).display !== 'flex') {
         anchor = anchor.parentElement;
@@ -1497,7 +1485,8 @@
       const parent = anchor.parentElement;
       if (!parent) continue;
 
-      let group = parent.querySelector(':scope > [data-aglg-root="composer"]');
+      let group = parent.querySelector(':scope > [data-aglg-root="composer"]')
+        || card.querySelector('[data-aglg-root="composer"]');
       if (!group) {
         const ctxBtn = el('button', {
           type: 'button',
@@ -1534,7 +1523,10 @@
         if (!group.querySelector('[data-aglg-pill="quota"]')) {
           group.append(createQuotaButton(group));
         }
-        group.dataset.convId = convId;
+        if (group.parentElement !== parent || anchor.nextSibling !== group) {
+          parent.insertBefore(group, anchor.nextSibling);
+        }
+        if (group.dataset.convId !== convId) group.dataset.convId = convId;
       }
 
       modelBtn.dataset.aglgMounted = '1';
